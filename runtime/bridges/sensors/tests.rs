@@ -244,7 +244,10 @@ fn samples_reach_the_listeners_and_are_counted() {
     assert_eq!((c.samples[0].load(Relaxed), c.samples[1].load(Relaxed), c.samples[3].load(Relaxed)), (2, 1, 1));
     assert_eq!((c.frames.load(Relaxed), c.dropped.load(Relaxed), c.last_millilux.load(Relaxed)), (1, 1, 312_500));
     // an attribute event or an empty sample is no sample
-    h.take(Kind::Light, &sns_report(&ACC, &[(128, vec![]), (1025, vec![])]), &mut m, None, None);
+    assert!(!h.take(Kind::Light, &sns_report(&ACC, &[(128, vec![]), (1025, vec![])]), &mut m, None, None));
+    // a hub error event reports itself (the caller re-asks the stream)
+    let err = sns_report(&ACC, &[(130, Writer::new().varint(1, 4).done())]);
+    assert!(h.take(Kind::Accel, &err, &mut m, None, None));
     assert_eq!(c.samples[3].load(Relaxed), 1);
     // the stats line says the minute's counts
     let log = crate::log::Capture::start();

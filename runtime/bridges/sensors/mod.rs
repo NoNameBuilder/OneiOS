@@ -198,6 +198,8 @@ struct Sensor {
     active: bool,
     /// its socket failed: no more streaming from it
     dead: bool,
+    /// last re-ask after a hub error event (rate limit)
+    last_reask: Option<Instant>,
 }
 
 /// One request's answer, and what came with it, on a socket of the open's: (response's result, SUID events, attribute
@@ -343,6 +345,7 @@ pub fn list(
                 txn: 1,
                 active: false,
                 dead: false,
+                last_reask: None,
             };
             let a = s
                 .ask(&service, &sns::SUID_LOOKUP, sns::MSG_SUID_REQ, &sns::suid_req(dt, false, false), timeout, |a| {
@@ -424,6 +427,7 @@ impl Hub {
                 txn: 1,
                 active: false,
                 dead: false,
+                last_reask: None,
             };
             // the light sensors all (to take the front one), the others the default one
             let lookup = sns::suid_req(kind.data_type(), false, kind != Kind::Light);
@@ -660,7 +664,29 @@ impl Hub {
                         continue;
                     }
                     let kind = s.kind;
-                    self.take(kind, &buf[..p.len], &mut m, motion.as_ref(), light.as_ref());
+                    let hub_error = self.take(kind, &buf[..p.len], &mut m, motion.as_ref(), light.as_ref());
+                    // The hub tore this stream down (errors 4/6 on every client at once, first 20F66 boot): motion
+                    // froze for up to a minute until the hub restarted it. Re-ask at once instead of waiting, at
+                    // most once per 5 s per sensor.
+                    if hub_error {
+                        let s = &mut sensors[i];
+                        let due = s.last_reask.map_or(true, |t| t.elapsed() >= Duration::from_secs(5));
+                        if due && s.active && !s.dead {
+                            s.last_reask = Some(Instant::now());
+                            let service = self.found.service;
+                            s.stop(&service);
+                            if let Err(e) = s.start(&service, self.rate(s.kind)) {
+                                br_error!(
+                                    "sensors: {}: the stream could not be re-asked after the hub's error: {}",
+                                    s.kind.name(),
+                                    xh_core::sys::error_text(&e)
+                                );
+                                s.dead = true;
+                            } else {
+                                br_info!("sensors: {}: stream re-asked after the hub's error event", s.kind.name());
+                            }
+                        }
+                    }
                 }
             }
             if Instant::now() >= next_stats {
@@ -684,7 +710,9 @@ impl Hub {
     }
 
     /// One datagram of a sensor's socket.
-    fn take(&self, kind: Kind, d: &[u8], m: &mut Motion, motion: Option<&MotionFn>, light: Option<&LightFn>) {
+    /// True when the datagram carried a hub error event (the hub tore this stream down).
+    fn take(&self, kind: Kind, d: &[u8], m: &mut Motion, motion: Option<&MotionFn>, light: Option<&LightFn>) -> bool {
+        let mut hub_error = false;
         match sns::parse(d) {
             Some(Sns::Response { result, error, .. }) if result != 0 => {
                 if self.counts.refused.fetch_add(1, Relaxed) < 8 {
@@ -692,9 +720,10 @@ impl Hub {
                 }
             }
             Some(Sns::Report { payload, .. }) => {
-                let Some((_, events)) = sns::events(payload) else { return };
+                let Some((_, events)) = sns::events(payload) else { return hub_error };
                 for e in events {
                     if e.msg_id == sns::MSG_ERROR_EVENT {
+                        hub_error = true;
                         br_info!("sensors: {}: the hub's error event {:?}", kind.name(), sns::error_event(e.payload));
                         continue;
                     }
@@ -738,6 +767,7 @@ impl Hub {
             }
             _ => {}
         }
+        hub_error
     }
 
     /// The 60 s line: what came in the last minute (nothing when nothing came and nothing changed).

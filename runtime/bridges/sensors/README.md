@@ -87,6 +87,10 @@ brightness bridge's listener (`Bright::als_feed`: a change of a tenth or 1 lux, 
 - **Close:** at xnuhost's stop every stream is disabled and the sockets closed (a SIGKILL closes them too).
 - **A failed socket** (the hub's restart, `ENETRESET`): that sensor streams no more, one error line. [I] An ADSP restart
   during a session is rare; the next session finds it again.
+- **A hub error event** (msg 130, field 1 = the error): the hub tore that stream down. The bridge re-asks the stream
+  at once (disable + config again, at most once per 5 s per sensor) instead of waiting for the hub to restart it on
+  its own. First seen on the S25's first 20F66 boot (log 9): errors 4/6 on every client at once, motion frozen up to
+  a minute. Host-tested (`take` returns true on an error event); phone proof is the `stream re-asked` line.
 
 **CPU:** about 125 wake-ups a second of the bridge's thread while iOS's display is on (50 accelerometer, 50 gyroscope,
 25 magnetometer reports; the light a few a second at most), each a `recvfrom` and a protobuf parse of under 200 bytes,
