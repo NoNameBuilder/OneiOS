@@ -581,3 +581,10 @@
 # (0068, every 20F66 image) the probe looks for AGXMetalA11.bundle. bsd/kern/kern_exec.c is 0031's code.
 # README.md, "0110".
 0110-gpu-addon-probe-ios16.patch
+# 0111 (fix/rootdomain-grant, 2026-12-09): IOPMrootDomain publishes NativeSandboxGrantProcess "*" so the
+# sandbox MACF check admits any opener of RootDomainUserClient. Without it, mediaserverd's open was refused
+# on the S25's first 20F66 boot (log 9, twice): the root domain carries no grant, so 0033 left the open to
+# the guest's sandbox profile, which denies it here. Same per-service grant as the audio devices
+# (staged/audio.rs) and the button haptics stand-in. iokit/Kernel/IOPMrootDomain.cpp is no other patch's.
+# README.md, "0111".
+0111-rootdomain-sandbox-grant.patch

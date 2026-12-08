@@ -2551,3 +2551,15 @@ it: the fault, the rule, the sandbox, the lines).
   probe looks for AGXMetalA11.bundle, else AGXMetalG18P.bundle as before.
 - **The proof**: `stage 5, status 0` on a 20F66 boot. Not booted yet (2026-12-09; kernel built on the host,
   no qemu boot).
+
+## 0111-rootdomain-sandbox-grant.patch (fix/rootdomain-grant, 2026-12-09)
+
+- **The fault** (the S25's first 20F66 boot, log 9): `IOUC RootDomainUserClient failed MACF in process pid 28,
+  mediaserverd`, twice. The root domain carries no `NativeSandboxGrantProcess`, so 0033's
+  grant-decides rule leaves the open to the guest's sandbox profile, which denies mediaserverd here.
+- **The fix**: `IOPMrootDomain` publishes the grant `"*"` next to its user-client class key (hosted only).
+  Same per-service grant as the audio devices (staged/audio.rs in 0.1.38) and the button haptics stand-in
+  (`drivers/haptics/OneiOSButtonHaptics.cpp`, same log: backboardd's open refused). Power-state requests
+  stay gated by IOPMrootDomain's own checks; the grant only stands in for the sandbox's open verdict.
+- **The proof**: no `RootDomainUserClient failed MACF` line on a 20F66 boot. Not booted yet (2026-12-09;
+  patch dry-run clean on the build tree; kernel rebuild pending).

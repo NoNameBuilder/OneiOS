@@ -2290,7 +2290,11 @@ with `"Button Haptics Asset Interface" = 1`; its user client takes every call (s
 `ONEIOS BUTTON HAPTICS: off (...)` or `ONEIOS BUTTON HAPTICS: on: AppleSPUHapticsAudioDriver published ...`, then
 `user client N (type 0) opened by backboardd`, `backboardd calls selector N (call N; ...)` (the first 4 calls of each
 selector), `backboardd sets KEY` (each new key).
-Tested: compiled with the drivers (`oneios-tool kernel drivers --check`, 17 sources). **Whether it brings the power key
+Tested: compiled with the drivers (`oneios-tool kernel drivers --check`, 17 sources). The stand-in publishes
+the sandbox grant `NativeSandboxGrantProcess = "*"` (2026-12-09): on the S25's first 20F66 boot backboardd's
+open was refused (`IOUC OneiOSButtonHapticsClient failed MACF in process pid 54, backboardd`, the client torn
+down right after `newUserClient` logged the open), so ButtonResolver never saw a usable service; the grant
+stands in for the sandbox's verdict as for the audio devices. **Whether it brings the power key
 back is not known**: the power key worked before `/product/haptics`, and nothing above reads the node, so the stand-in
 helps only if the blocked path above is the one the press takes. The next boots decide (A/B):
 

@@ -227,6 +227,11 @@ oneios_button_haptics_start(void)
 		bzero(service->fMemory->getBytesNoCopy(), OBH_MEMORY);
 		service->setName(OBH_NAME);
 		service->setProperty(OBH_PROPERTY, one);
+		/* The sandbox's MACF check refused backboardd's open without a grant (S25 16.5 log 9: "IOUC
+		 * OneiOSButtonHapticsClient failed MACF in process pid 54, backboardd", client torn down after
+		 * newUserClient): ButtonResolver never got ready. "*" admits any opener, as for the audio devices
+		 * (staged/audio.rs); this stand-in plays nothing and takes every call. */
+		service->setProperty("NativeSandboxGrantProcess", "*");
 		service->setProperty("OneiOSNote", "a stand-in for the always-on processor's button haptics (drivers/haptics/OneiOSButtonHaptics.cpp)");
 		ok = service->attach(nub);
 	}
