@@ -4,7 +4,7 @@
 #   runtime/build.sh STAGE        cargo build --release --target aarch64-linux-android, then stage, stripped:
 #                                   static (crt-static): bin/xnuhost (the task stub is inside it), bin/gpuctl, and the
 #                                     phone checks bin/bridgectl, bin/wifictl, bin/brightctl, bin/batteryctl,
-#                                     bin/thermalctl, bin/sensorctl, bin/displayctl, and the display helper's launcher bin/oneios-display
+#                                     bin/thermalctl, bin/sensorctl, bin/simctl, bin/displayctl, and the display helper's launcher bin/oneios-display
 #                                   dynamic (they need Android's libraries): bin/oneios-audio (libaaudio), bin/oneios-camera
 #                                     and bin/camctl (camera2ndk, mediandk, binder_ndk), bin/oneios-encoder and bin/encctl
 #                                     (mediandk), bin/liboneios-display.so (the JNI library, -z defs)
@@ -73,8 +73,8 @@ stage() { # DIR NAME...: strip each built NAME into STAGE/bin
 # whether the sensor hub is reachable over QRTR; `stream` streams it for N s). Each folder's README has the
 # commands and what a good run prints.
 cargo_static -p xnuhost --bins
-cargo_static -p onebridges --bin bridgectl --bin wifictl --bin brightctl --bin batteryctl --bin thermalctl --bin sensorctl
-stage "$STATIC_DIR" xnuhost gpuctl bridgectl wifictl brightctl batteryctl thermalctl sensorctl
+cargo_static -p onebridges --bin bridgectl --bin wifictl --bin brightctl --bin batteryctl --bin thermalctl --bin sensorctl --bin simctl
+stage "$STATIC_DIR" xnuhost gpuctl bridgectl wifictl brightctl batteryctl thermalctl sensorctl simctl
 # Dynamic: the helpers that call Android's own libraries (AAudio, Camera2, MediaCodec) and their phone checks
 # (runtime/bridges/camera/README.md, runtime/bridges/encoder/README.md).
 cargo_dynamic -p onebridges --bin oneios-audio

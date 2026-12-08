@@ -40,7 +40,7 @@ for Android, and the kernel-side drivers compile and link-check against the kern
 | Host device (2026-11-21) | - | `runtime/bridges/hw/host_device.rs`: which known phone xnuhost runs on (properties, soc0, the device tree) and its defaults from one table; `host-device=auto\|none\|NAME` (section 7h) | host-tested; not run on a phone |
 | Touch screen and buttons | `kernel/patches/oneios-hosted/hid`: UniXNU's NativeHidInput (digitizer, buttons) under the collection's `IOHIDDevice`, UniXNU-droidvm's virtio-input transport with the side keys | xnuhost's `input.rs` (evdev, no grab) and `virtio_input.rs`; `input_script.rs` for a host with no panel | built; in a PC boot backboardd opens both services and scripted touches and keys are queued for it as HID events; never run on the phone (section 7b) |
 | S Pen (the S24 Ultra image writes `pen=auto`; xnuhost's switch default is off; guest `oneios-pen=1`) | the HID archive's third NativeHidInput, Digitizer / Stylus (`staged/hid_pen.rs`): backboardd's pencil digitizer; the transport's pen code (UniXNU-droidvm, unchanged) | xnuhost's `pen.rs`: one replaceable lookup by bits (`pen::lookup`), evdev read only, no grab, a second virtio-input device `/arm-io/input-1` | built; host-tested; PC boot with the demo script's pen: backboardd "*** acquired pencil digitizer", its touchstats count the strokes as pencil touches (section 7f); the owner's first drawing in Notes on the phone worked (2026-11-22); a rebuilt image lost the hand-added `pen=auto` and the pen stopped (2026-11-25), so the root tweak writes it now |
-| Cellular | none: the guest's tree leaves `/baseband` out (`adt.absent`), and iOS's side is Apple's own baseband over PCIe/SPMI (`AppleBasebandPCI`, `AppleBasebandM20`/`N71`, `AppleBasebandSPMIHEB`), not a generic modem | none: the phone's modem is Qualcomm's (SM8750), driven on the Android side by Samsung's RIL and QMI (`secril_config_svc`, `rild`), a different bus and protocol from the guest's | **not provided** as cellular: no calls, SMS or a cellular interface; CommCenter runs its non-cellular job and idles. **Data over the phone's active network** (mobile data included) is provided by `wifi=cell` (section 3.4b): a made-up joined network over the old TAP route and `oneios-net.sh`'s NAT; needs `/dev/tun` and root; host-tested and host-booted nowhere yet. Section 7i |
+| Cellular | none: the guest's tree leaves `/baseband` out (`adt.absent`), and iOS's side is Apple's own baseband over PCIe/SPMI (`AppleBasebandPCI`, `AppleBasebandM20`/`N71`, `AppleBasebandSPMIHEB`), not a generic modem | the phone's modem is Qualcomm's (SM8750), driven on the Android side by Samsung's RIL and QMI (`secril_config_svc`, `rild`), a different bus and protocol from the guest's; host side `runtime/bridges/telephony.rs` (`simctl`) reads UIM/NAS QMI over QRTR beside One UI — SIM card status, NAS signal and serving system from the real modem [U: not run on the S25 yet] | **not provided** as cellular in the guest: no calls, SMS or a cellular interface; CommCenter runs its non-cellular job and idles. **Data over the phone's active network** (mobile data included) is provided by `wifi=cell` (section 3.4b): a made-up joined network over the old TAP route and `oneios-net.sh`'s NAT; needs `/dev/tun` and root; host-tested and host-booted nowhere yet. Section 7i |
 
 Common pieces:
 
@@ -4710,16 +4710,24 @@ is not a path into iOS. [F] the vendor image; [I] the session boundary.
 loads `com.apple.CommCenter-noncellular.plist` under the same label. CommCenter then runs and idles: it neither
 crash-loops nor holds the boot (5 minutes of a PC boot, no exit; `docs/userland.md` section 4). The status bar has
 no carrier; Settings has no working Cellular pane; no modem kext is started, because there is no PCIe/SPMI device
-for it to match. [F] a PC boot's launchd log.
+for it to match. [F] a PC boot's launchd log. The SIM and radio state themselves are readable on the host:
+`runtime/bridges/telephony.rs` + `simctl` (2026-12-09) allocate QMI clients for UIM (service 11) and NAS (3) over
+QRTR beside One UI and read card status, signal and serving system from the real modem, as rild does. [U] not yet
+run on the S25: `simctl` beside One UI is the proof (its lines settle the QMICTL framing). Reading the SIM is not
+the remaining boundary; feeding iOS cellular state is (next paragraph).
 
-**Why a translation layer is not the answer.** The guest would need an emulated Apple baseband: a PCIe function with
-Apple's BHIDevice protocol, an SPMI/HEB endpoint, the OCP billboard handshake, Apple's baseband firmware ABI (the
-"M20"/"N71" split says the firmware and protocol vary per modem generation), then QMI↔Apple translation for SIM,
-registration, SMS and IMS. That is a baseband emulator plus a cellular stack, not a host bridge: there is no prior
-art in any iOS-on-Android port (the SM8750 ports in `docs/pa1q.md` list the modem as "not started"), and the
-entitlements for calls and SMS are Apple's and the carrier's. It is not planned, and the absence is deliberate: a
-half-started baseband stack would crash-loop CommCenter and could make the boot worse, which the non-cellular job
-avoids.
+**Why a translation layer is not the answer (as a bridge).** The guest would need an emulated Apple baseband: a PCIe
+function with Apple's BHIDevice protocol, an SPMI/HEB endpoint, the OCP billboard handshake, Apple's baseband
+firmware ABI (the "M20"/"N71" split says the firmware and protocol vary per modem generation), then QMI↔Apple
+translation for SIM, registration, SMS and IMS. That is a baseband emulator plus a cellular stack, not a host
+bridge: there is no prior art in any iOS-on-Android port (the SM8750 ports in `docs/pa1q.md` list the modem as
+"not started"), and the entitlements for calls and SMS are Apple's and the carrier's. It is not planned, and the
+absence is deliberate: a half-started baseband stack would crash-loop CommCenter and could make the boot worse,
+which the non-cellular job avoids. What changed 2026-12-09: the QMI half (SIM presence, identity, registration,
+signal) is a host bridge after all (`telephony.rs`, above) — the modem answers it directly. The remaining
+boundary is feeding that state into iOS: CommCenter-noncellular has no cellular numbers to show, and replacing
+its data source (or emulating BHIDevice for the cellular job) is the unbuilt part. `wifi=cell` remains the
+deliberate sidestep for data only; it is not SIM support and is not presented as such.
 
 **What is possible, and now built (`wifi=cell`, 2026-11-25; section 3.4b).** Data over the phone's own uplink: a
 made-up, already-joined open network (`OneiOS uplink`) in the guest's station, whose frames go to the old TAP route

@@ -66,3 +66,7 @@ path = "tools/wifictl.rs"
 [[bin]]
 name = "sensorctl"
 path = "tools/sensorctl.rs"
+# simctl: the modem's SIM/cellular state over QMI (telephony.rs)
+[[bin]]
+name = "simctl"
+path = "tools/simctl.rs"

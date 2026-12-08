@@ -31,5 +31,7 @@ pub mod sensors;
 pub mod switches;
 /// Temperatures and thermal steps.
 pub mod thermal;
+/// The modem's SIM and cellular state over QMI (QRTR), for simctl and a future bridge.
+pub mod telephony;
 /// Wi-Fi.
 pub mod wifi;
