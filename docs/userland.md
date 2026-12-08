@@ -676,7 +676,14 @@ when the instance's "ran" byte is set. So each dying daemon was launched through
 configured again after `run`. No shipped executable imports that SPI and no code in the cache branches to it, so
 the caller is a framework; which one, and why, needs one crash report (`.ips`: its Application Specific
 Information and backtrace). Not fixed (2026-12-09); hosted 0107's port policy does not cover it (it is a guard
-abort, not EXC_GUARD).
+abort, not EXC_GUARD). Host re-check (2026-12-09, `out/ios16-cache` from `inputs/20F66`): the trap pc resolves
+to `libxpc __xpc_api_misuse + 0x4c`; every `_xpc_service_instance_set_*` guard (`set_path`, `set_environment`,
+`set_binpref`, `set_cwd`, `set_endpoint`, `set_start_suspended`, `set_context`) has **no** direct `b`/`bl`
+caller anywhere in the cache (`oneios-tool sym callers`), so the configuring call reaches them through dyld
+stubs from binaries outside the cache (launchd/xpcproxy in the rootfs, not the cryptex volumes). The crashing
+processes (locationd respawning, WeatherIntents, NewsTag, IntentsExtension, CacheDeleteExtension,
+WirelessRadioManager, com.apple.mobile.*) die within 40 s of first spawn. Static analysis is exhausted here;
+the next evidence is one `.ips`.
 
 The same boot's silence is separate and is fixed in the kernel now: `IOUC DroidVMAudioUserClient failed MACF in
 process pid 28, mediaserverd` (7 times). The audio devices published no `NativeSandboxGrantProcess`, so
