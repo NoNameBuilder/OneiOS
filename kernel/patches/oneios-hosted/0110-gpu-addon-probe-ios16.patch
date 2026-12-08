@@ -1,7 +1,7 @@
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -10620,9 +10620,16 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+@@ -10620,9 +10620,18 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
  	 */
  	static const char seed_source[] = "/private/var/oneios/addons/Extensions";
  	const int from_addon = native_gpu_addon_files > 0;
