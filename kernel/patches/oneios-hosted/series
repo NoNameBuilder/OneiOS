@@ -594,3 +594,9 @@
 # accept and drop the key: hosted coredumps never leave the guest filesystem and the KDP corefile path is
 # never written. iokit/bsddev/IOKitBSDInit.cpp is no other patch's. README.md, "0112".
 0112-coredump-key-accept.patch
+# 0113 (fix/nvram-sync, 2026-12-09): IONVRAMCHRPHandler::serializeVariables failed every sync with
+# kIOReturnNotReady because no NVRAM controller exists in hosted builds (S25 16.5 log 9: "No
+# _nvramController", "serializeVariables failed, ret=0xe00002d8"). Hosted builds accept the sync
+# (variables stay in the registry for the session), mirroring IONVRAMV3Handler's no-controller path.
+# iokit/Kernel/IONVRAMCHRPHandler.cpp is no other patch's. README.md, "0113".
+0113-nvram-sync-accept.patch

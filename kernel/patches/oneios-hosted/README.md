@@ -2577,3 +2577,18 @@ it: the fault, the rule, the sandbox, the lines).
   corefile is the upgrade.
 - **The proof**: no `Failed to handle the new encryption key` line on a 20F66 boot. Not booted yet
   (2026-12-09; dry-run clean on the build tree).
+
+## 0113-nvram-sync-accept.patch (fix/nvram-sync, 2026-12-09)
+
+- **The fault** (the S25's first 20F66 boot, log 9, line 480): `IONVRAMCHRPHandler.cpp:sync:928 -
+  serializeVariables failed, ret=0xe00002d8` after `[System Event] [Subsystem: nvram] [Event: sync]
+  triggered`, preceded by `No _nvramController`. `serializeVariables` requires an `IONVRAMController`
+  (set by `setController`, called by a real SRAM/effaceable NVRAM service); no such service exists in a
+  hosted build, so every NVRAM sync failed `kIOReturnNotReady` and the sync caller reported failure.
+- **The fix**: hosted builds return success from `serializeVariables` when there is no controller,
+  exactly what `IONVRAMV3Handler` already does on its no-controller path (`ret` stays
+  `kIOReturnSuccess` there). Variables remain in the registry for the session; nothing was persisted
+  before either, so behaviour is unchanged apart from the failure. ponytail: a hosted NVRAM controller
+  service persisting to the Data volume is the upgrade.
+- **The proof**: no `No _nvramController` / `serializeVariables failed` lines on a 20F66 boot. Not
+  booted yet (2026-12-09; dry-run clean on the build tree).
