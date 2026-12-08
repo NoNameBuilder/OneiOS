@@ -663,6 +663,30 @@ boot 1). Nothing to supply.
   assertion `!sMemoryManagerInitialized`, `iomfb_fdr_loader` exit 1.
 
 
+### The S25 16.5 boot's crash loop: libxpc's configure-after-run guard, and the audio MACF refusal (2026-11-27/12-09)
+
+The S25's first 20F66 boot (log 9) killed 64 processes at one instruction: pc `0x1e2839894`, lr `pc-8`,
+x0 `0x44`; launchd wrote `Process[N] crashed: <name>. Too many corpses being created.` (WirelessRadioManager,
+locationd repeatedly, WeatherIntents, NewsTag, IntentsExtension, VoiceM, CacheDeleteExtension, `com.apple.mobile.*`).
+With the boot's cache slide `0x11b00000` the pc is `__xpc_api_misuse+0x4c` in libxpc: x0 is its vsnprintf's
+return, 68 = `"XPC API Misuse: "` (15) + a 53-byte reason. The only 53-byte reason passed to `__xpc_api_misuse`
+in the 20F66 cache is `Attempt to configure a service after it has been run.`, the guard of
+`_xpc_service_instance_set_path` and its siblings (`set_environment`/`dup2`/`set_cwd`/`set_endpoint`): they abort
+when the instance's "ran" byte is set. So each dying daemon was launched through an `xpc_service_instance`
+configured again after `run`. No shipped executable imports that SPI and no code in the cache branches to it, so
+the caller is a framework; which one, and why, needs one crash report (`.ips`: its Application Specific
+Information and backtrace). Not fixed (2026-12-09); hosted 0107's port policy does not cover it (it is a guard
+abort, not EXC_GUARD).
+
+The same boot's silence is separate and is fixed in the kernel now: `IOUC DroidVMAudioUserClient failed MACF in
+process pid 28, mediaserverd` (7 times). The audio devices published no `NativeSandboxGrantProcess`, so
+`native_sandbox_grant` could not stand in for the sandbox and mediaserverd never opened the Speaker: 60 s,
+0 frames in, `speaker closed after 60 s of silence`. The staged `DroidVMAudio.cpp` now publishes the grant (`*`)
+on every device (fix-audio-macf, `staged/audio.rs`); proof on the phone is the absence of the MACF line and
+frames counted by the helper. The GPU's `frames +0` in the same log is the old (536-byte `_MTLDevice` test)
+plug-in's `0x68f2` "no device" ending backboardd's first discovery; the 0.1.37 plug-in takes the class-exists
+path. Its proof is `oneios-gpu-report` frames moving and no `0x414768f2` after `0x4149` opens.
+
 ## 11. What else costs performance or reliability (audit of 2026-11-22)
 
 Inputs: the session folder `out/session-logs/2026-11-22/kbd-debug/` (not in git): iOS's log of the boot
