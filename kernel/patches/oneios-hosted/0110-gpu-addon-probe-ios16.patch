@@ -1,10 +1,11 @@
 diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
 --- a/bsd/kern/kern_exec.c
 +++ b/bsd/kern/kern_exec.c
-@@ -10620,9 +10620,18 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+@@ -10620,10 +10620,19 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
  	 */
  	static const char seed_source[] = "/private/var/oneios/addons/Extensions";
- 	const int from_addon = native_gpu_addon_files > 0;
+ 	/* 0090: only an addon that carries the Metal plug-in (files under addons/) takes the folder from the seed's. */
+ 	const int from_addon = oneios_addon_metal_files > 0;
 +	/*
 +	 * OneiOS hosted (0110): the sealed entry probed through the union is this image's own driver. 0031 named
 +	 * iPhone18,2's AGXMetalG18P.bundle; a 20F66 image (oneios-legacy-registered-ports=1, 0068) seals
