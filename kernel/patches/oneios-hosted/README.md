@@ -2539,3 +2539,15 @@ it: the fault, the rule, the sandbox, the lines).
   `Process[N] crashed: webbookmarksd`. Built into the release kernel `xnu-12377.121.6-ios-27.0.1-24A446-181d8bf2d60a` (`release-kernel-a56`
   `0888d97`, with 0108; prelink audit 0 failures; docs/releases.md); not booted (no A56 here, no
   qemu boot).
+
+## 0110-gpu-addon-probe-ios16.patch (fix/ios16-addon-probe, 2026-12-09)
+
+- **The fault** (the S25's first 20F66 boot, log 9): `oneios-gpu-addon: /private/var/ngpu/addons over
+  /System/Library/Extensions: stage 3, status 2`. 0031's mount probe looks for the sealed driver through the
+  union, named for iPhone18,2 (AGXMetalG18P.bundle). The 20F66 iPhone10,3 image seals AGXMetalA11.bundle, so
+  the probe failed after the union mounted and stage 5 (the plug-in visible) never ran. The log read as a
+  failed mount; it was a wrong name.
+- **The fix**: with `oneios-legacy-registered-ports=1` (0068; every 20F66 image's boot arguments carry it) the
+  probe looks for AGXMetalA11.bundle, else AGXMetalG18P.bundle as before.
+- **The proof**: `stage 5, status 0` on a 20F66 boot. Not booted yet (2026-12-09; kernel built on the host,
+  no qemu boot).

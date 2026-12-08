@@ -38,7 +38,14 @@ pub const AUDIO: &[(&str, &str)] = &[
      "        if (!isActuator) droidvm_audio_periods = droidvm_audio_periods + 1;\n"),
     ("    DroidVMAudioDevice *device = OSTypeAlloc(DroidVMAudioDevice);\n",
      concat!("    DroidVMAudioDevice *device = OSTypeAlloc(DroidVMAudioDevice);\n",
-             "    if (device) device->isActuator = oneios_publishing_actuator;   // OneiOS: before initRole sizes the ring\n")),
+             "    if (device) device->isActuator = oneios_publishing_actuator;   // OneiOS: before initRole sizes the ring\n",
+             // fix-audio-macf (2026-12-09): the device names its grantees, as the GPU accelerator does
+             // (DroidVMGpu.cpp's NativeSandboxGrantProcess; IOUserClient.cpp's native_sandbox_grant).
+             // Without it mediaserverd's open of the Speaker/Actuator user clients fails the sandbox's
+             // MACF check ("IOUC DroidVMAudioUserClient failed MACF in process mediaserverd", 20F66 log 9):
+             // iOS publishes the device but never plays. "*" is the GPU's list: the HAL that opens these
+             // devices lives inside mediaserverd (audiomxd), and every device here is ours alone.
+             "    if (device) device->setProperty(\"NativeSandboxGrantProcess\", \"*\");   // OneiOS (fix-audio-macf)\n")),
     ("    setNumber(e, \"output latency\", Latency);\n",
      "    setNumber(e, \"output latency\", isActuator ? Latency : oneios_output_latency);   // OneiOS: the host path's latency\n"),
     (concat!("    bool speaker = publishDevice(resources, false, \"Speaker\", \"droidvm-audio-out\");\n",
@@ -481,6 +488,14 @@ mod tests {
         let body = &body[body.find("= {").unwrap() + 3..body.find("};").unwrap()];
         body.lines().map(|l| l.split("//").next().unwrap()).flat_map(|l| l.split(','))
             .filter_map(|n| n.trim().parse().ok()).collect()
+    }
+
+    /// fix-audio-macf: every published audio device carries the sandbox grant, or mediaserverd's open of its
+    /// user client fails MACF (20F66 log 9: "IOUC DroidVMAudioUserClient failed MACF", 0 frames played).
+    #[test]
+    fn devices_carry_the_sandbox_grant() {
+        let text: String = AUDIO.iter().map(|(_, r)| *r).collect();
+        assert!(text.contains("setProperty(\"NativeSandboxGrantProcess\", \"*\")"), "grant missing");
     }
 
     /// fix-audio-curve: the staged tables are UniXNU-sheng's curve, -36 x (1 - v/128)^2 dB, step 0 silent.

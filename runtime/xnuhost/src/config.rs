@@ -2230,6 +2230,13 @@ pub const SCALE_FIXUPS_3X: &[(&str, &[&str])] = &[
             "dyld_shared_cache_arm64e.01,3f9d758,280080520895889a,680080521f2003d5", // mov w8, #1; cinc x8, x8, hi -> mov w8, #3; nop
         ],
     ),
+    (
+        "20F66",
+        &[
+            "dyld_shared_cache_arm64.03,15e2d10,0010201e,0010211e", // fmov s0, #2.0 -> fmov s0, #3.0 (the virtual device's floor)
+            "dyld_shared_cache_arm64.03,15e2d00,0095889a,60008052", // cinc x0, x8, hi -> mov w0, #3 (the height path's answer)
+        ],
+    ),
 ];
 
 /// xh_scale_fixups: -[CADisplayMode preferredScale] of QuartzCore, read in 24A446's cache and 24B156's

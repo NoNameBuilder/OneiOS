@@ -768,16 +768,38 @@ fn pack(files: &[AddonFile]) -> Result<Vec<u8>> {
     Ok(blob)
 }
 
+/// The CDHash lines of an addon's files: one `CDHASH NAME` line for each Mach-O slice in it.
+fn cdhash_lines(files: &[(String, u32, Vec<u8>)]) -> String {
+    let mut cdhashes = String::new();
+    for (name, _, data) in files {
+        if let Ok(slices) = oneios_tweaks::macho::describe(data) {
+            for s in slices {
+                cdhashes += &format!("{} {name}\n", s.cdhash);
+            }
+        }
+    }
+    cdhashes
+}
+
 /// `ios gpuaddon BUNDLE OUTPUT`: the Metal bundle alone as the boot addon (byte for byte what it was before
-/// `ios addon`).
+/// `ios addon`), and OUTPUT.cdhashes as `ios addon` writes it.
 pub fn gpuaddon(bundle: &Path, output: &Path, gl: Option<&Path>) -> Result<()> {
     let mut files = metal_files(bundle)?;
     if let Some(gl) = gl {
         files.extend(gl_files(gl)?);
     }
+    let cdhashes = cdhash_lines(&files);
     let blob = pack(&files)?;
     std::fs::write(output, &blob).with_context(|| output.display().to_string())?;
-    println!("metal: {}: {} files, {} bytes", output.display(), files.len(), blob.len());
+    let list = format!("{}.cdhashes", output.display());
+    std::fs::write(&list, &cdhashes).with_context(|| list.clone())?;
+    println!(
+        "metal: {}: {} files, {} bytes; {} CDHashes in {list}",
+        output.display(),
+        files.len(),
+        blob.len(),
+        cdhashes.lines().count()
+    );
     Ok(())
 }
 
@@ -800,14 +822,7 @@ pub fn addon(output: &Path, metal: Option<&Path>, camera: Option<&Path>, gl: Opt
     if let Some(dir) = camera {
         files.extend(camera_files(dir)?);
     }
-    let mut cdhashes = String::new();
-    for (name, _, data) in &files {
-        if let Ok(slices) = oneios_tweaks::macho::describe(data) {
-            for s in slices {
-                cdhashes += &format!("{} {name}\n", s.cdhash);
-            }
-        }
-    }
+    let cdhashes = cdhash_lines(&files);
     let blob = pack(&files)?;
     std::fs::write(output, &blob).with_context(|| output.display().to_string())?;
     let list = format!("{}.cdhashes", output.display());

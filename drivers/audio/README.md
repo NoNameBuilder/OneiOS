@@ -66,3 +66,10 @@ dB to the step (a third of iOS's volume about -16 dB, half -9 dB, step 0 silent)
 curve and gives the dB in tenths, and `OneiOSAudio.c`'s report says where the volume settled after a change: `ONEIOS
 AUDIO: speaker volume N of 128 (-X.Y dB applied, gain N of 65536) after N changes (N since the last report); curve
 ...`. `docs/hardware.md` section 6, "The volume curve".
+
+Since 2026-12-09 (fix-audio-macf) every published device (Speaker, Mic, Actuator) carries
+`NativeSandboxGrantProcess` = `*` (staged/audio.rs, at the device allocation in `publishDevice`): the grant of
+`native_sandbox_grant` (IOUserClient.cpp), as the GPU accelerator carries it. Without it the open of the
+device's user client fails the sandbox's MACF check in mediaserverd ("IOUC DroidVMAudioUserClient failed
+MACF in process mediaserverd", the S25's first 20F66 boot): iOS published the device and played nothing
+(60 s, 0 frames). Proof on the phone: no MACF line, and the host helper's speaker line counts frames in.
