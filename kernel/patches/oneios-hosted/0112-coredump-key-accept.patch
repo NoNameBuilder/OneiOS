@@ -1,0 +1,18 @@
+diff --git a/iokit/bsddev/IOKitBSDInit.cpp b/iokit/bsddev/IOKitBSDInit.cpp
+--- a/iokit/bsddev/IOKitBSDInit.cpp
++++ b/iokit/bsddev/IOKitBSDInit.cpp
+@@ -1477,6 +1477,14 @@
+ 		return kIOReturnBadArgument;
+ 	}
+ 
++#if XNU_HOSTED
++	/* OneiOS hosted (0112): no polled KDP corefile exists here, so the check below refused every
++	 * coredump encryption key with kIOReturnNotReady (S25 16.5 log 9: "Failed to handle the new
++	 * encryption key. Error 0xe00002d8" from the kern.coredump_encryption_key sysctl, ReportCrash
++	 * told EFAULT). Accept and drop the key: hosted coredumps never leave the guest filesystem, and
++	 * the KDP corefile path is never written. ponytail: upgrade is wiring the polled corefile. */
++	return kIOReturnSuccess;
++#endif
+ 	if (kIOReturnSuccess != gIOPolledCoreFileOpenRet) {
+ 		return kIOReturnNotReady;
+ 	}

@@ -588,3 +588,9 @@
 # (staged/audio.rs) and the button haptics stand-in. iokit/Kernel/IOPMrootDomain.cpp is no other patch's.
 # README.md, "0111".
 0111-rootdomain-sandbox-grant.patch
+# 0112 (fix/coredump-key, 2026-12-09): IOProvideCoreFileAccess returned kIOReturnNotReady in hosted builds
+# (no polled KDP corefile exists), so the kern.coredump_encryption_key sysctl failed ReportCrash's new key
+# with EFAULT ("Failed to handle the new encryption key. Error 0xe00002d8", S25 16.5 log 9). Hosted builds
+# accept and drop the key: hosted coredumps never leave the guest filesystem and the KDP corefile path is
+# never written. iokit/bsddev/IOKitBSDInit.cpp is no other patch's. README.md, "0112".
+0112-coredump-key-accept.patch

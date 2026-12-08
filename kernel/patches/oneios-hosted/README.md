@@ -2563,3 +2563,17 @@ it: the fault, the rule, the sandbox, the lines).
   stay gated by IOPMrootDomain's own checks; the grant only stands in for the sandbox's open verdict.
 - **The proof**: no `RootDomainUserClient failed MACF` line on a 20F66 boot. Not booted yet (2026-12-09;
   patch dry-run clean on the build tree; kernel rebuild pending).
+
+## 0112-coredump-key-accept.patch (fix/coredump-key, 2026-12-09)
+
+- **The fault** (the S25's first 20F66 boot, log 9): `Failed to handle the new encryption key. Error
+  0xe00002d8` (= kIOReturnNotReady) and the sysctl returned EFAULT to ReportCrash. The printer is
+  `sysctl_coredump_encryption_key_update` (bsd/kern/sys_generic.c); the refusal is
+  `IOProvideCoreFileAccess`'s `gIOPolledCoreFileOpenRet` check — no polled KDP corefile is ever opened in a
+  hosted build.
+- **The fix**: hosted builds accept and drop the key in `IOProvideCoreFileAccess`. Hosted coredumps never
+  leave the guest filesystem and the KDP corefile path is never written, so no encrypted corefile can be
+  produced either way; the accept just stops failing ReportCrash's key update. ponytail: wiring the polled
+  corefile is the upgrade.
+- **The proof**: no `Failed to handle the new encryption key` line on a 20F66 boot. Not booted yet
+  (2026-12-09; dry-run clean on the build tree).
