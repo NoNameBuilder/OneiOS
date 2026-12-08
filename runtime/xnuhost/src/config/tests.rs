@@ -1127,20 +1127,36 @@ fn display_mode() {
     one(&mut c.text_fixups);
     scale_fixups(Some("24B156"), 2, &mut c.text_fixups);
     assert_eq!(c.text_fixups.len_bytes(), 17);
-    // every build's entries: two, in .01, each a change of whole instructions that keeps the length
+    // every build's entries: two, each a change of whole instructions that keeps the length; iOS 27 builds
+    // name .01 of the arm64e cache, 20F66 (arm64) .03 of the arm64 cache
     for (build, fixups) in SCALE_FIXUPS_3X {
         assert_eq!(fixups.len(), 2, "{build}");
+        let file = if *build == "20F66" { "dyld_shared_cache_arm64.03" } else { "dyld_shared_cache_arm64e.01" };
         for f in fixups.iter() {
             let p: Vec<&str> = f.split(',').collect();
             assert!(
                 p.len() == 4
-                    && p[0] == "dyld_shared_cache_arm64e.01"
+                    && p[0] == file
                     && p[2].len() == p[3].len()
                     && p[2].len() % 8 == 0,
                 "{build}: {f}"
             );
         }
     }
+    // 20F66 (iPhone10,3, arm64): the two @3x answers at .03+0x15e2d10 (fmov s0, #3.0) and +0x15e2d00 (mov w0, #3)
+    one(&mut c.text_fixups);
+    scale_fixups(Some("20F66"), 3, &mut c.text_fixups);
+    let f = c.text_fixups.entries();
+    assert_eq!(
+        f[1..],
+        [
+            "dyld_shared_cache_arm64.03,15e2d10,0010201e,0010211e",
+            "dyld_shared_cache_arm64.03,15e2d00,0095889a,60008052"
+        ]
+    );
+    one(&mut c.text_fixups);
+    scale_fixups(Some("20F66"), 2, &mut c.text_fixups);
+    assert_eq!(c.text_fixups.len_bytes(), 17);
     let _ = fs::remove_dir_all(&dir);
 }
 
