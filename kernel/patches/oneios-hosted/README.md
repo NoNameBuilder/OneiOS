@@ -2592,3 +2592,18 @@ it: the fault, the rule, the sandbox, the lines).
   service persisting to the Data volume is the upgrade.
 - **The proof**: no `No _nvramController` / `serializeVariables failed` lines on a 20F66 boot. Not
   booted yet (2026-12-09; dry-run clean on the build tree).
+
+## 0114-panic-log-buffer.patch (fix/panic-buffer, 2026-12-09)
+
+- **The fault** (the S25's first 20F66 boot, log 9, lines 185/188): `debug_log_init: Error!!
+  gPanicBase is still not initialized` twice, right after the mig-table init. On arm64 `debug_log_init`
+  returns at once when `gPanicBase` is 0, leaving `debug_buf_base/ptr/size` unset for the whole boot, so
+  no embedded panic log could ever be collected. `gPanicBase` is set only by `check_for_panic_log`
+  (pexpert/arm/pe_init.c) from a DT `/pram` node's `reg` plus `/chosen/embedded-panic-log-size` — iBoot
+  territory the hosted tree never had.
+- **The fix**: in `debug_log_init`, hosted builds set `gPanicBase`, `gPanicSize` and `panic_info` to a
+  static 0x80000 buffer (the size iBoot hands over on phones) when no region was found, then fall
+  through the normal arm64 setup. No allocation timing risk, and `ext_paniclog_init` then runs as on
+  hardware. ponytail: a real DT pram region owned by the loader is the upgrade.
+- **The proof**: no `gPanicBase is still not initialized` lines on a 20F66 boot. Not booted yet
+  (2026-12-09; dry-run clean on the build tree).

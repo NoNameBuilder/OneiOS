@@ -600,3 +600,9 @@
 # (variables stay in the registry for the session), mirroring IONVRAMV3Handler's no-controller path.
 # iokit/Kernel/IONVRAMCHRPHandler.cpp is no other patch's. README.md, "0113".
 0113-nvram-sync-accept.patch
+# 0114 (fix/panic-buffer, 2026-12-09): debug_log_init bailed on arm64 because gPanicBase stayed 0 - the
+# hosted tree has no iBoot panic region (no /pram node, no chosen/embedded-panic-log-size), so the panic
+# log buffer was never set (S25 16.5 log 9: "Error!! gPanicBase is still not initialized" x2). Hosted
+# builds point gPanicBase/gPanicSize/panic_info at a static 0x80000 buffer in debug_log_init.
+# README.md, "0114".
+0114-panic-log-buffer.patch
