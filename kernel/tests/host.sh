@@ -817,4 +817,49 @@ if command -v "${CC:-cc}" > /dev/null; then
 else
   echo "skipped: 0129 test (no ${CC:-cc})"
 fi
+# Hosted 0131-0134 (the S25/iOS16 fork's patches, 2026-12-09): the 20F66 addon's sealed-entry probe, and the
+# three hosted early-accepts that kept log 9's boot failing at the coredump key, the NVRAM sync and the panic
+# log buffer. Each must stand in the series, stay inside #if XNU_HOSTED where it has one, and sit before the
+# stock refusal it replaces (a merge that drops or reorders one brings the log-9 failure back silently).
+p0131=kernel/patches/oneios-hosted/0131-gpu-addon-probe-ios16.patch
+grep -qFx '0131-gpu-addon-probe-ios16.patch' kernel/patches/oneios-hosted/series || fail "0131: missing from series"
+grep -qF 'PE_parse_boot_argn("oneios-legacy-registered-ports"' "$p0131" &&
+  grep -qF '"/System/Library/Extensions/AGXMetalA11.bundle"' "$p0131" &&
+  grep -qF '"/System/Library/Extensions/AGXMetalG18P.bundle"' "$p0131" &&
+  grep -qF 'sealed,' "$p0131" ||
+  fail "0131: the addon probe must pick the sealed bundle by oneios-legacy-registered-ports (A11 on 20F66, G18P otherwise) and pass it to the mount"
+ok "0131: the GPU addon's sealed-entry probe follows the image's own driver (AGXMetalA11 on 20F66)"
+
+p0132=kernel/patches/oneios-hosted/0132-coredump-key-accept.patch
+grep -qFx '0132-coredump-key-accept.patch' kernel/patches/oneios-hosted/series || fail "0132: missing from series"
+gate132=$(grep -n '^+#if XNU_HOSTED$' "$p0132" | head -1 | cut -d: -f1)
+ret132=$(grep -n '^+	return kIOReturnSuccess;$' "$p0132" | head -1 | cut -d: -f1)
+stock132=$(grep -n 'gIOPolledCoreFileOpenRet' "$p0132" | head -1 | cut -d: -f1)
+[ -n "$gate132" ] && [ -n "$ret132" ] && [ -n "$stock132" ] && [ "$gate132" -lt "$ret132" ] && [ "$ret132" -lt "$stock132" ] ||
+  fail "0132: the hosted coredump-key accept must return kIOReturnSuccess inside #if XNU_HOSTED before the polled-corefile refusal"
+ok "0132: hosted builds accept and drop the coredump encryption key instead of kIOReturnNotReady"
+
+p0133=kernel/patches/oneios-hosted/0133-nvram-sync-accept.patch
+grep -qFx '0133-nvram-sync-accept.patch' kernel/patches/oneios-hosted/series || fail "0133: missing from series"
+gate133=$(grep -n '^+#if XNU_HOSTED$' "$p0133" | head -1 | cut -d: -f1)
+acc133=$(grep -n '_nvramController == nullptr' "$p0133" | head -1 | cut -d: -f1)
+stock133=$(grep -n 'require_action(_nvramController != nullptr' "$p0133" | head -1 | cut -d: -f1)
+grep -qF 'ret = kIOReturnSuccess;' "$p0133" && grep -qF 'goto exit;' "$p0133" ||
+  fail "0133: the no-controller accept must set kIOReturnSuccess and goto exit"
+[ -n "$gate133" ] && [ -n "$acc133" ] && [ -n "$stock133" ] && [ "$gate133" -lt "$acc133" ] && [ "$acc133" -lt "$stock133" ] ||
+  fail "0133: the hosted NVRAM accept must sit inside #if XNU_HOSTED before the stock require_action refusal"
+ok "0133: hosted builds accept an NVRAM sync with no controller instead of kIOReturnNotReady"
+
+p0134=kernel/patches/oneios-hosted/0134-panic-log-buffer.patch
+grep -qFx '0134-panic-log-buffer.patch' kernel/patches/oneios-hosted/series || fail "0134: missing from series"
+gate134=$(grep -n '^+#if XNU_HOSTED$' "$p0134" | head -1 | cut -d: -f1)
+buf134=$(grep -n 'static char oneios_panic_buf\[0x80000\];' "$p0134" | head -1 | cut -d: -f1)
+bail134=$(grep -n 'debug_log_init: Error!! gPanicBase is still not initialized' "$p0134" | head -1 | cut -d: -f1)
+grep -qF 'gPanicSize = (unsigned int)sizeof(oneios_panic_buf);' "$p0134" &&
+  grep -qF 'panic_info = (struct embedded_panic_header *)oneios_panic_buf;' "$p0134" ||
+  fail "0134: the static panic buffer must set gPanicBase, gPanicSize and panic_info"
+[ -n "$gate134" ] && [ -n "$buf134" ] && [ -n "$bail134" ] && [ "$gate134" -lt "$buf134" ] && [ "$buf134" -lt "$bail134" ] ||
+  fail "0134: the hosted panic buffer must be installed inside #if XNU_HOSTED before the not-initialized bail"
+ok "0134: hosted debug_log_init falls back to a static 0x80000 panic log buffer"
+
 echo "all $pass tests passed"
