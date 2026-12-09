@@ -292,6 +292,13 @@ static TABLE: [HostDevice; 11] = [
         platforms: &["sun"],
         config: &[
             "panel-fallback=1440x3120@120",
+            // Guest frame [I]: the Ultra row's set for the same 1440x3120 panel (1179x2556 @3x, subtype 2556, 60 Hz);
+            // corner-radius stays unset [U] (unmeasured on this panel). Rollback: drop the five lines.
+            "width=1179",
+            "height=2556",
+            "scale=3",
+            "artwork-subtype=2556",
+            "hz=60",
             // oneios-fault-around=8 at the string's end [I]: as on galaxy-s25 (the Ultra row's [F], hosted 0046+0050). Rollback: drop it.
             "boot-args-add=oneios-hid-buttons-builtin=1 oneios-button-haptics=1 oneios-malloc-reclaim=backboardd,SpringBoard oneios-icons-generation=8 oneios-disable-jobs-add=com.apple.PerfPowerServices,com.apple.mediaanalysisd,com.apple.mediaanalysisd.service,com.apple.intelligenceflowd,com.apple.intelligenceplatformd oneios-airfair-deadline=1 oneios-gpu-role=1 oneios-screenrec=1 oneios-prewarm=1 oneios-prewarm-archive=1 oneios-prox=1 oneios-baro=1 oneios-fault-around=8",
             "hw-backend-haptics=treble",

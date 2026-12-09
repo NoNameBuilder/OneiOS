@@ -245,6 +245,13 @@ fn host_device() {
     assert!(
         s25p.config.contains(&"panel-fallback=1440x3120@120") && !s25p.config.iter().any(|c| c.contains("1080x2340"))
     );
+    // Guest frame [I] from the Ultra row (same panel); corner-radius deliberately unset [U].
+    assert!(
+        ["width=1179", "height=2556", "scale=3", "artwork-subtype=2556", "hz=60"]
+            .iter()
+            .all(|k| s25p.config.contains(k))
+            && !s25p.config.iter().any(|c| c.starts_with("corner-radius="))
+    );
     assert!(s25p.config.iter().any(|c| c.starts_with("boot-args-add=")
         && c.contains("oneios-hid-buttons-builtin=1")
         && c.contains("oneios-button-haptics=1")
