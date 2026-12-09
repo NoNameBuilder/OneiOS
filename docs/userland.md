@@ -1092,6 +1092,20 @@ DVTInstrumentsFoundation's GOT (its `_DTUVLaunchPreviewShell` loads every guard 
 link it) and one unattributed cluster no `adrp` pair in the cache forms. `_xpc_main` itself calls none of
 the guards in its first 0x300 bytes.
 
+Rootfs pass (2026-12-09, later): the 20F66 rootfs dmg (`inputs/20F66`, UDIF converted with
+`oneios-tool image udif-raw`, read with `apfs-ls`/`apfs-copy`, no mount) gave the two binaries the libexec
+binds scan could not cover. `llvm-nm -u` on `/sbin/launchd` (537 undefined symbols) and
+`/usr/libexec/xpcproxy` (148) shows no `_xpc_service_instance_*` import in either; `sym callers` on
+`_xpc_main` (0x1d0d328d0) finds no direct `b`/`bl` in the cache either. `/usr/libexec/locationd` (2844
+undefined symbols) likewise imports neither `_xpc_main` nor any guard, and its file bytes contain no
+pointer to `set_path` (0x1d0d41090), `set_environment` (0x1d0d4110c) or `set_endpoint` (0x1d0d412ac).
+`sym ptrs` on `set_path` finds exactly two pointer slots in the whole cache (0x213471b38, 0x2251bf578),
+neither inside a named cache image at slide 0. The configuring call therefore reaches the guards neither
+from launchd, xpcproxy, the dying daemons' own imports, nor any direct branch in the cache; it is made
+through a framework-internal or dyld-resolver path that only a crash report's backtrace can name. Static
+analysis ends here; the next evidence is still one `.ips` from the next boot, and the suppression in
+`docs/s25.md` stands meanwhile.
+
 The same boot's silence is separate and is fixed in the kernel now: `IOUC DroidVMAudioUserClient failed MACF in
 process pid 28, mediaserverd` (7 times). The audio devices published no `NativeSandboxGrantProcess`, so
 `native_sandbox_grant` could not stand in for the sandbox and mediaserverd never opened the Speaker: 60 s,
