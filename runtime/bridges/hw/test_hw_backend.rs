@@ -156,6 +156,14 @@ fn host_device() {
             && s25u.config.iter().any(|c| c.starts_with("boot-args-add=") && c.contains("oneios-fault-around=8"))
             && s25u.takeover
     );
+    // Galaxy S25 / S25+: oneios-fault-around=8 [I] from the Ultra row's [F] above (hosted 0046+0050, "on SM8750").
+    for name in ["galaxy-s25", "galaxy-s25-plus"] {
+        let d = host_find(name).unwrap();
+        assert!(
+            d.config.iter().any(|c| c.starts_with("boot-args-add=") && c.contains("oneios-fault-around=8")),
+            "{name}"
+        );
+    }
     assert!(std::ptr::eq(host_find("GALAXY-A56").unwrap(), &t[7]) && host_find("pixel").is_none());
     assert!(std::ptr::eq(host_find("XIAOMI-MI-A3").unwrap(), &t[8]));
     assert!(std::ptr::eq(host_find("GALAXY-FLIP6").unwrap(), &t[9]));
