@@ -875,4 +875,14 @@ grep -qF 'extern volatile uint32_t droidvm_virtio_retire_on_offer;' "$disp" &&
   fail "display: legacy-ports images must retire virtio swaps at the host answer (retire_on_offer=0 unless oneios-retire-on-offer=1), and the late-probe line must print it"
 ok "display: 20F66 swaps retire at the host copy answer, not at offer (oneios-retire-on-offer=1 rolls back)"
 
+# Hosted HID publish (OneiOSHidInput.cpp): the audio MACF panic (2026-12-09) was setProperty on a device whose
+# init() had not run (registry lock still null). publish() must keep device->init() before attach+start, or the
+# HID devices' start()-time setProperty calls (HIDDefaultBehavior, Built-In, ...) fault the same way.
+hid=kernel/patches/oneios-hosted/hid/OneiOSHidInput.cpp
+init_hid=$(grep -n '!device->init() || !device->attach(resource)' "$hid" | head -1 | cut -d: -f1)
+start_hid=$(grep -n 'if (!device->start(resource))' "$hid" | head -1 | cut -d: -f1)
+[ -n "$init_hid" ] && [ -n "$start_hid" ] && [ "$init_hid" -lt "$start_hid" ] ||
+  fail "hid publish: device->init() must run before device->start(resource) (setProperty in start needs the registry lock init creates)"
+ok "hid publish: init() before start, so start-time setProperty cannot fault on a null registry lock"
+
 echo "all $pass tests passed"
