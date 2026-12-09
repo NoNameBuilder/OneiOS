@@ -256,6 +256,7 @@ fn host_device() {
                 "ONEIOS_THERMAL_SOC_SAMPLES=3",
                 "ONEIOS_CPU_FAST_FIRST=1",
                 "ONEIOS_CPU_PIN_CORE_CTL=1",
+                "ONEIOS_CPU_ALL_P=1",
             ]
             && s25p.takeover
     );
