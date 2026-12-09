@@ -189,13 +189,19 @@ mod tests {
     }
 
     /// This checkout's records make the fork's kb folders, when the fork is beside the checkout (app/).
+    /// The count is fetch-dependent (bc75327: it passed only where a third fileset had been hand-copied in;
+    /// upstream XnuPrelink main carries fileset-26C5035r, the pin in get-references.sh does not), so assert
+    /// the six core records and the 24A446 fixture every fetch must give, not an exact total.
     #[test]
     fn every_build_has_its_records() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../..");
         for build in ["24A446", "24B156"] {
             let files = sources(&repo, build).unwrap();
+            for core in ["profile.toml", "reviewed.json", "lead.json", "user.json", "pairs.json", "stubs.json"] {
+                assert!(files.iter().any(|(n, _)| n == core), "{build}: {core} in {files:?}");
+            }
             assert!(files.iter().any(|(n, _)| n == "match/fixtures/fileset-24A446-symbols.json"), "{build}");
-            assert_eq!(files.len(), 9, "{build}: {files:?}");
+            assert!(files.len() >= 8, "{build}: {files:?}");
         }
     }
 }
