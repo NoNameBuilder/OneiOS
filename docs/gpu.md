@@ -2134,9 +2134,11 @@ constructor before QuartzCore's `dispatch_once` `CADeviceUseCompression` check, 
 `abi/memory.rs`) honors `idle_ms` via per-slab `empty_since` timestamps so `watchIdleMemory()`'s 2 s timer does not
 evict active between-frame slabs. Staged frontend
 edits (`oneios-tool ios metal-stage-edit`) route `NBRenderEncoder::textureBarrier` and render-targets-only
-`memoryBarrierWithScope:` to weak `nmb_encoder_texture_barrier`, keep `backboardd`'s `native-metal-encode` thread on
+`memoryBarrierWithScope:` to weak_import `nmb_encoder_texture_barrier` (plain `weak` on a Mach-O undefined
+declaration links as a hard undefined symbol: mirror CI 48269216870 failed with 7 undefined `_nmb_*` on the
+legacy 624bab3 ios16 bridge, which has none of the rt barrier/swizzle entry points), keep `backboardd`'s `native-metal-encode` thread on
 `QOS_CLASS_USER_INTERACTIVE` by default instead of fixed-priority `SCHED_RR` 54 (fixing XNU's 1 s fixed-priority spin
-fail-safe; `/private/var/ngpu/debug/encode-priority` still opts in), forward `MTLTextureDescriptor.swizzle` to the weak `nmb_*_swizzle` entry
+fail-safe; `/private/var/ngpu/debug/encode-priority` still opts in), forward `MTLTextureDescriptor.swizzle` to the weak_import `nmb_*_swizzle` entry
 points, compute block-row lengths in `replaceRegion:`/`getBytes:` (fixing the 4× OOB read on 4×4 ASTC format 204
 icons), retain `watchIdleMemory`'s dispatch timer statically under ARC, count two-plane YCbCr surfaces in `backboardd`
 in use only from commit to completion (`ONEIOS_SURFACE_USE`), implement `__waitUntilCompletedAsync:` for Swift async

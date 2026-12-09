@@ -645,9 +645,9 @@ fn frontend_camera_edits() -> Vec<(&'static str, String, &'static str)> {
             "- (void)memoryBarrierWithScope:(MTLBarrierScope)s {(void)s;}\n@end\n",
             concat!(
                 "// OneiOS (oneios-tool ios metal-stage-edit): forward intra-encoder memory barriers to the rt bridge\n",
-                "// (weak so the 624bab3 bridge still links unchanged). Without this, compute dispatches and render-pass\n",
+                "// (weak_import so the 624bab3 bridge still links unchanged). Without this, compute dispatches and render-pass\n",
                 "// attachment feedback reads after the first feedback_moves never called memory_barrier().\n",
-                "extern \"C\" bool nmb_encoder_memory_barrier(NmbEncoder *) __attribute__((weak));\n",
+                "extern \"C\" bool nmb_encoder_memory_barrier(NmbEncoder *) __attribute__((weak_import));\n",
                 "- (void)memoryBarrierWithScope:(MTLBarrierScope)s {(void)s;if(nmb_encoder_memory_barrier)ENCODE([self check:nmb_encoder_memory_barrier(self.handle) what:\"memoryBarrier\"]);}\n",
                 "- (void)memoryBarrierWithResources:(const id<MTLResource> __unsafe_unretained [])r count:(NSUInteger)n {(void)r;(void)n;if(nmb_encoder_memory_barrier)ENCODE([self check:nmb_encoder_memory_barrier(self.handle) what:\"memoryBarrierWithResources\"]);}\n",
                 "- (uint64_t)globalTraceObjectID {return (uint64_t)(uintptr_t)self;}\n",
@@ -666,7 +666,7 @@ fn frontend_camera_edits() -> Vec<(&'static str, String, &'static str)> {
                 "// writes before later reads in the pass), not the full memory barrier; weak, and the full one where the bridge has none\n",
                 "// (the 624bab3 bridge and an rt bridge before it). An empty scope is no barrier. A scope with buffers or textures, and\n",
                 "// memoryBarrierWithResources: (its resources may be buffers or textures), stay the full memory barrier.\n",
-                "extern \"C\" bool nmb_encoder_texture_barrier(NmbEncoder *) __attribute__((weak));\n",
+                "extern \"C\" bool nmb_encoder_texture_barrier(NmbEncoder *) __attribute__((weak_import));\n",
                 "static bool (*nbRenderTargetBarrier())(NmbEncoder *) {return nmb_encoder_texture_barrier?nmb_encoder_texture_barrier:nmb_encoder_memory_barrier;}\n",
                 "- (void)memoryBarrierWithScope:(MTLBarrierScope)s afterStages:(MTLRenderStages)a beforeStages:(MTLRenderStages)b {(void)a;(void)b;if(!s)return;",
                 "if((s&~(MTLBarrierScope)4)==0){bool (*f)(NmbEncoder *)=nbRenderTargetBarrier();if(f)ENCODE([self check:f(self.handle) what:\"memoryBarrier(renderTargets)\"]);return;}",
@@ -694,13 +694,13 @@ fn frontend_camera_edits() -> Vec<(&'static str, String, &'static str)> {
                 "// OneiOS (NativeMetal 0003, Droid-VM/macOS-DroidVM 4f77b11 / NativeMetal 43f78ae): two-plane YCbCr video/camera surfaces\n",
                 "// in backboardd are counted in use only while a command buffer reads them (commit -> finish) instead of for the texture's life.\n",
                 "static bool dvmBlockFormat(MTLPixelFormat format, NSUInteger &bytes, NSUInteger &width, NSUInteger &height);\n",
-                "// OneiOS: weak rt bridge entry points forwarding MTLTextureDescriptor.swizzle (RenderBox sets swizzle on icons, masks,\n",
+                "// OneiOS: weak_import rt bridge entry points forwarding MTLTextureDescriptor.swizzle (RenderBox sets swizzle on icons, masks,\n",
                 "// glyphs, and ASTC assets). Weak so the legacy 624bab3 bridge still links unchanged.\n",
-                "extern \"C\" NmbTexture *nmb_texture_new_swizzle(NmbDevice *,const struct NmbTextureDescriptor *,uint32_t) __attribute__((weak));\n",
-                "extern \"C\" NmbTexture *nmb_texture_new_on_buffer_swizzle(NmbBuffer *,const struct NmbTextureDescriptor *,uint64_t,uint64_t,bool,uint32_t) __attribute__((weak));\n",
-                "extern \"C\" NmbTexture *nmb_texture_new_on_surface_swizzle(NmbBuffer *,const struct NmbTextureDescriptor *,uint64_t,uint64_t,uint32_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint32_t) __attribute__((weak));\n",
-                "extern \"C\" NmbTexture *nmb_texture_new_linear_swizzle(NmbBuffer *,const struct NmbTextureDescriptor *,uint64_t,uint64_t,uint64_t,uint32_t) __attribute__((weak));\n",
-                "extern \"C\" NmbTexture *nmb_heap_new_texture_swizzle(const NmbHeap *,const struct NmbTextureDescriptor *,uint64_t,uint32_t) __attribute__((weak));\n",
+                "extern \"C\" NmbTexture *nmb_texture_new_swizzle(NmbDevice *,const struct NmbTextureDescriptor *,uint32_t) __attribute__((weak_import));\n",
+                "extern \"C\" NmbTexture *nmb_texture_new_on_buffer_swizzle(NmbBuffer *,const struct NmbTextureDescriptor *,uint64_t,uint64_t,bool,uint32_t) __attribute__((weak_import));\n",
+                "extern \"C\" NmbTexture *nmb_texture_new_on_surface_swizzle(NmbBuffer *,const struct NmbTextureDescriptor *,uint64_t,uint64_t,uint32_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint32_t) __attribute__((weak_import));\n",
+                "extern \"C\" NmbTexture *nmb_texture_new_linear_swizzle(NmbBuffer *,const struct NmbTextureDescriptor *,uint64_t,uint64_t,uint64_t,uint32_t) __attribute__((weak_import));\n",
+                "extern \"C\" NmbTexture *nmb_heap_new_texture_swizzle(const NmbHeap *,const struct NmbTextureDescriptor *,uint64_t,uint32_t) __attribute__((weak_import));\n",
                 "static uint32_t nbSwizzleWord(MTLTextureDescriptor *d) {\n",
                 " if(!d)return 0;\n",
                 " const MTLTextureSwizzleChannels s=d.swizzle;\n",
@@ -2082,9 +2082,14 @@ mod tests {
     /// thread's fixed priority only with the debug file.
     fn check_barrier_and_priority(text: &str) {
         assert_eq!(
-            text.matches("extern \"C\" bool nmb_encoder_texture_barrier(NmbEncoder *) __attribute__((weak));").count(),
+            text.matches("extern \"C\" bool nmb_encoder_texture_barrier(NmbEncoder *) __attribute__((weak_import));")
+                .count(),
             1
         );
+        // Mach-O: plain `weak` on an undefined declaration still links as a hard undefined symbol (CI 48269216870:
+        // 7 undefined _nmb_* on the legacy ios16 bridge); only weak_import lets the null checks below stand.
+        assert_eq!(text.matches("__attribute__((weak_import))").count(), 7);
+        assert_eq!(text.matches("__attribute__((weak));").count(), 0);
         assert!(
             text.contains("return nmb_encoder_texture_barrier?nmb_encoder_texture_barrier:nmb_encoder_memory_barrier;")
         );
