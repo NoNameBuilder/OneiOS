@@ -124,6 +124,7 @@ fi
 # ---- display, touch, buttons ----
 run display_size sh -c 'wm size; wm density'
 run display_modes sh -c 'dumpsys display 2>&1 | grep -E "DisplayDeviceInfo|supportedModes|mBaseDisplayInfo|renderFrameRate|mActiveModeId|defaultModeId" | cut -c1-1200 | head -12'
+run display_corners sh -c 'dumpsys window windows 2>&1 | grep -i -E "rounded|corner" | head -20; cmd overlay list 2>&1 | grep -i -E "corner|rounded" | head -20'
 run display_drm sh -c 'for m in /sys/class/drm/card*-*/modes; do echo "== $m"; head -20 "$m"; done 2>&1'
 : > "$OUT/display_backlight.txt"
 for d in /sys/class/backlight/*; do [ -d "$d" ] && dump_dir "$d" display_backlight; done
