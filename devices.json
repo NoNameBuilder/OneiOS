@@ -50,6 +50,7 @@
         "pa1q"
       ],
       "images": [
+        "20F66",
         "24B156",
         "24A446"
       ],
@@ -58,7 +59,7 @@
         "SM-S931"
       ],
       "name": "galaxy-s25",
-      "note": "On the Galaxy S25 this app makes and starts iOS 27.2.1 (24B156) with OneiOS's galaxy-s25 host row (1080x2340@120 fallback); this switch, its watchdog hand-off and the return to One UI in place are not verified on a Galaxy S25 here. A return that fails restarts the phone into One UI.",
+      "note": "On the Galaxy S25 (the S25 fork's phone) this app starts iOS 16.5 (20F66) with OneiOS's galaxy-s25 host row (1080x2340@120 fallback); sessions boot there (OneiOS docs/s25.md). A return that fails restarts the phone into One UI.",
       "platforms": [
         "sun"
       ],
@@ -66,7 +67,7 @@
         "SM8750"
       ],
       "takeover": true,
-      "tested": false
+      "tested": true
     },
     {
       "devices": [

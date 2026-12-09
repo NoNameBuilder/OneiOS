@@ -81,12 +81,16 @@ fn images_json() -> Vec<Value> {
 }
 
 fn device_tested(name: &str) -> bool {
-    name == "galaxy-s24-ultra"
+    // galaxy-s25: the S25 fork's phone (docs/s25.md: first booted session 2026-11-23).
+    // tested=true drops the app's not-this-phone tick gate for it.
+    matches!(name, "galaxy-s24-ultra" | "galaxy-s25")
 }
 
 fn device_images(name: &str) -> &'static [&'static str] {
     match name {
         "galaxy-a56" => &["20F66"],
+        // The S25 fork boots iOS 16.5 (20F66) first; the iOS 27 builds stay offered.
+        "galaxy-s25" => &["20F66", "24B156", "24A446"],
         _ => &["24B156", "24A446"],
     }
 }
@@ -97,7 +101,7 @@ fn device_note(name: &str) -> Option<&'static str> {
         "galaxy-s26-ultra" => Some("On the Galaxy S26 Ultra iOS ran only in another fork's root-only test, never through this switch; its watchdog hand-off and the return to One UI in place are not verified there. A return that fails restarts the phone into One UI."),
         "galaxy-s25-ultra" => Some("On the Galaxy S25 Ultra this app makes and starts iOS 27.2.1 (24B156) with OneiOS's galaxy-s25-ultra host row; another fork reports sessions and a return in place on an SM-S938B, but this switch, its watchdog hand-off and the return to One UI in place are not verified on a Galaxy S25 Ultra here. A return that fails restarts the phone into One UI."),
         "galaxy-s25-plus" => Some("On the Galaxy S25+ this app makes and starts iOS 27.2.1 (24B156) with OneiOS's galaxy-s25-plus host row (1440x3120@120 fallback); this switch, its watchdog hand-off and the return to One UI in place are not verified on a Galaxy S25+ here. A return that fails restarts the phone into One UI."),
-        "galaxy-s25" => Some("On the Galaxy S25 this app makes and starts iOS 27.2.1 (24B156) with OneiOS's galaxy-s25 host row (1080x2340@120 fallback); this switch, its watchdog hand-off and the return to One UI in place are not verified on a Galaxy S25 here. A return that fails restarts the phone into One UI."),
+        "galaxy-s25" => Some("On the Galaxy S25 (the S25 fork's phone) this app starts iOS 16.5 (20F66) with OneiOS's galaxy-s25 host row (1080x2340@120 fallback); sessions boot there (OneiOS docs/s25.md). A return that fails restarts the phone into One UI."),
         "galaxy-s23" => Some("On the Galaxy S23 this app makes and starts iOS 27.2.1 (24B156) with OneiOS's galaxy-s23 host row (1080x2340@120 fallback; the SM-S911 base, dm1q, SM8550 — the S23+ and S23 Ultra have no OneiOS host row yet); this switch, its watchdog hand-off and the return to One UI in place are not verified on a Galaxy S23 here. A return that fails restarts the phone into One UI."),
         "galaxy-s26" | "galaxy-s26-exynos" => Some("On the Galaxy S26 this app makes and starts iOS 27.2.1 (24B156) with OneiOS's galaxy-s26 / galaxy-s26-exynos host row (1080x2340@120 fallback); another fork reports a session and a return in place on the SC-51G, but this switch, its watchdog hand-off and the return to One UI in place are not verified on a Galaxy S26 here. A return that fails restarts the phone into One UI."),
         "galaxy-a56" => Some("On the Galaxy A56 this app makes and starts iOS 16.5 (20F66), not iOS 27. iOS 16.5 reached the lock screen there only in another fork (Musicalista/OneiOS-A56), and touch did not work there; this app's A56 path has not run on an A56 yet. A return that fails restarts the phone into One UI."),
@@ -168,5 +172,9 @@ mod tests {
         assert_eq!(s23["tested"], false);
         assert!(s23["note"].as_str().is_some_and(|n| n.contains("Galaxy S23")));
         assert_eq!(v["images"].as_array().unwrap().len(), 3);
+        // The S25 fork's phone: tested (no not-this-phone tick gate) and offered iOS 16.5 first.
+        let s25 = v["devices"].as_array().unwrap().iter().find(|d| d["name"] == "galaxy-s25").expect("galaxy-s25 row");
+        assert_eq!(s25["tested"], true);
+        assert_eq!(s25["images"][0], "20F66");
     }
 }
