@@ -254,12 +254,15 @@ static TABLE: [HostDevice; 11] = [
             "thermal-cap-uclamp-max=320",
             "thermal-cap-dwell-ms=60000",
         ],
+        // ONEIOS_CPU_ALL_P=1 [I]: the galaxy-s25-ultra row's [F] (session 19, no Oryon core lent as a fake E vCPU);
+        // the same homogeneous SM8750 topology that spilled 20,000-28,000 times per 30 s there. Rollback: drop the line.
         env: &[
             "ONEIOS_THERMAL_SOC_TRIPS=1",
             "ONEIOS_THERMAL_SOC_SAMPLES=3",
             "ONEIOS_THERMAL_SKIN=39,42,44,46,47",
             "ONEIOS_CPU_FAST_FIRST=1",
             "ONEIOS_CPU_PIN_CORE_CTL=1",
+            "ONEIOS_CPU_ALL_P=1",
         ],
         takeover: true,
     },
