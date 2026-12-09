@@ -279,7 +279,7 @@ pub fn stage_edit(root: &Path, hooks: &Path, jobs: &str, knows: bool, rt: bool) 
     let (b, e) = (text.find(begin).unwrap_or(0), text.find(end).unwrap_or(0));
     std::fs::write(&frontend, format!("{}{}", &text[..b], &text[e..]))?;
     println!("metal: staged NativeBridgeMetalFrontend.mm: its supportsFamily: caller block removed; build-adreno-metal-plugin.py inserts the base's (RenderBox, WebGPU, ANGLE)");
-    edit(root, "drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm", &frontend_camera_edits())?;
+    edit(root, "drivers/AdrenoMetal/NativeBridgeMetalFrontend.mm", &frontend_camera_edits(rt))?;
     edit(root, "drivers/AdrenoMetal/PrimeShaders.h", &prime_shaders_edits())?;
     edit(root, "drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm", &pool_row_edits())?;
     edit(root, "drivers/AdrenoMetal/NativeAdrenoMetalPlugin.mm", &client_cache_edits())?;
@@ -537,8 +537,8 @@ const ENCODE_PRIORITY_ONEIOS: &str = concat!(
     "}\n"
 );
 
-fn frontend_camera_edits() -> Vec<(&'static str, String, &'static str)> {
-    vec![
+fn frontend_camera_edits(rt: bool) -> Vec<(&'static str, String, &'static str)> {
+    let mut edits: Vec<(&'static str, String, &'static str)> = vec![
         (
             "static NSString *lastError() {return [NSString stringWithUTF8String:nmb_last_error()];}\n",
             concat!(
@@ -1390,7 +1390,53 @@ fn frontend_camera_edits() -> Vec<(&'static str, String, &'static str)> {
             .into(),
             "append opt-in render pipeline prewarm (SOURCE@SPECIALIZED), opt-in async binary-archive compile, and always-on shader-cache proof line",
         ),
-    ]
+    ];
+    // Non-rt bridges (legacy 624bab3, the ios16/20F66 build) have none of the rt barrier/swizzle entry points, and
+    // Xcode 27 ld64 refuses even weak_import undefined symbols in a -bundle (mirror CI 48269216870, 48278605223:
+    // 7 undefined _nmb_*). Drop the rt-only forwarding pairs whole (the pinned frontend's own no-op barrier methods
+    // and unswizzled texture creation stand, as on the pre-upstream ios16 build); in the mixed helpers pair, drop
+    // only the swizzle declarations and nbSwizzleWord.
+    if !rt {
+        const RT_ONLY: [&str; 7] = [
+            "nmb_encoder_memory_barrier",
+            "nmb_encoder_texture_barrier",
+            "nmb_texture_new_swizzle",
+            "nmb_texture_new_on_buffer_swizzle",
+            "nmb_texture_new_on_surface_swizzle",
+            "nmb_texture_new_linear_swizzle",
+            "nmb_heap_new_texture_swizzle",
+        ];
+        for (_, new, _) in edits.iter_mut() {
+            if !new.contains("static uint32_t nbSwizzleWord(MTLTextureDescriptor *d) {") {
+                continue;
+            }
+            let mut kept = String::new();
+            let mut in_word = false;
+            for line in new.lines() {
+                if line.contains("weak_import rt bridge") || line.contains("ASTC assets). Weak so") {
+                    continue;
+                }
+                if line.starts_with("static uint32_t nbSwizzleWord") {
+                    in_word = true;
+                    continue;
+                }
+                if in_word {
+                    if line == "}" {
+                        in_word = false;
+                    }
+                    continue;
+                }
+                if RT_ONLY.iter().any(|s| line.contains(s)) {
+                    continue;
+                }
+                kept.push_str(line);
+                kept.push('\n');
+            }
+            *new = kept;
+        }
+        edits.retain(|(_, new, _)| !RT_ONLY.iter().any(|s| new.contains(s)));
+    }
+    edits
 }
 
 /// Key shader priming (`PrimeShaders.h::buildId`) by Turnip's `-Dtu-build-id` (`OneiOSTurnipBuild.h`, written by
@@ -2128,11 +2174,44 @@ mod tests {
     fn render_target_barriers_and_encode_priority() {
         let dir = std::env::temp_dir().join(format!("oneios-ios-barrier-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("d")).unwrap();
-        let edits = frontend_camera_edits();
+        let edits = frontend_camera_edits(true);
         let stand_in: String = edits.iter().map(|(old, _, _)| format!("{old}\n/* between */\n")).collect();
         std::fs::write(dir.join("d/F.mm"), &stand_in).unwrap();
         edit(&dir, "d/F.mm", &edits).unwrap();
         check_barrier_and_priority(&std::fs::read_to_string(dir.join("d/F.mm")).unwrap());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// Non-rt (legacy ios16 bridge): no rt-only barrier/swizzle forwarding at all (Xcode 27 ld64 refuses the
+    /// weak_import undefined symbols in a -bundle, CI 48278605223), but the mixed helpers pair keeps its
+    /// commandUse/surface-use/block-row parts.
+    #[test]
+    fn non_rt_frontend_edits_drop_rt_only_forwarding() {
+        let dir = std::env::temp_dir().join(format!("oneios-ios-nonrt-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("d")).unwrap();
+        let edits = frontend_camera_edits(false);
+        for (_, new, _) in &edits {
+            for sym in [
+                "nmb_encoder_memory_barrier",
+                "nmb_encoder_texture_barrier",
+                "nmb_texture_new_swizzle",
+                "nmb_texture_new_on_buffer_swizzle",
+                "nmb_texture_new_on_surface_swizzle",
+                "nmb_texture_new_linear_swizzle",
+                "nmb_heap_new_texture_swizzle",
+                "nbSwizzleWord",
+                "nbRenderTargetBarrier",
+            ] {
+                assert!(!new.contains(sym), "non-rt edit still references {sym}");
+            }
+        }
+        let stand_in: String = edits.iter().map(|(old, _, _)| format!("{old}\n/* between */\n")).collect();
+        std::fs::write(dir.join("d/F.mm"), &stand_in).unwrap();
+        edit(&dir, "d/F.mm", &edits).unwrap();
+        let text = std::fs::read_to_string(dir.join("d/F.mm")).unwrap();
+        assert!(text.contains("@property(nonatomic) BOOL commandUse;"));
+        assert!(text.contains("static bool surfaceUseByCommand(IOSurfaceRef surface) {"));
+        assert!(text.contains("static uint64_t nbRegionRows(uint64_t format,NSUInteger height) {"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -2152,7 +2231,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("oneios-ios-frontend-pin-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("d")).unwrap();
         std::fs::write(dir.join("d/F.mm"), format!("{}{}", &text[..b], &text[e..])).unwrap();
-        edit(&dir, "d/F.mm", &frontend_camera_edits()).unwrap();
+        edit(&dir, "d/F.mm", &frontend_camera_edits(true)).unwrap();
         check_barrier_and_priority(&std::fs::read_to_string(dir.join("d/F.mm")).unwrap());
         // Also verify client_cache_edits and pool_row_edits against the pinned NativeAdrenoMetalPlugin.mm.
         let plugin =
@@ -2189,7 +2268,7 @@ mod tests {
     fn the_camera_edits_apply_once_each() {
         let dir = std::env::temp_dir().join(format!("oneios-ios-frontend-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("d")).unwrap();
-        let edits = frontend_camera_edits();
+        let edits = frontend_camera_edits(true);
         let stand_in: String = edits.iter().map(|(old, _, _)| format!("{old}\n/* between */\n")).collect();
         std::fs::write(dir.join("d/F.mm"), &stand_in).unwrap();
         edit(&dir, "d/F.mm", &edits).unwrap();
@@ -2260,7 +2339,7 @@ mod tests {
             eprintln!("skipped: no {} (scripts/setup/get-references.sh NativeMetal)", upstream.display());
             return;
         };
-        for (old, _, why) in frontend_camera_edits() {
+        for (old, _, why) in frontend_camera_edits(true) {
             assert_eq!(text.matches(old).count(), 1, "{why}: {old:?}");
         }
     }

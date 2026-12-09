@@ -2134,9 +2134,12 @@ constructor before QuartzCore's `dispatch_once` `CADeviceUseCompression` check, 
 `abi/memory.rs`) honors `idle_ms` via per-slab `empty_since` timestamps so `watchIdleMemory()`'s 2 s timer does not
 evict active between-frame slabs. Staged frontend
 edits (`oneios-tool ios metal-stage-edit`) route `NBRenderEncoder::textureBarrier` and render-targets-only
-`memoryBarrierWithScope:` to weak_import `nmb_encoder_texture_barrier` (plain `weak` on a Mach-O undefined
-declaration links as a hard undefined symbol: mirror CI 48269216870 failed with 7 undefined `_nmb_*` on the
-legacy 624bab3 ios16 bridge, which has none of the rt barrier/swizzle entry points), keep `backboardd`'s `native-metal-encode` thread on
+`memoryBarrierWithScope:` to weak_import `nmb_encoder_texture_barrier` on rt builds only (non-rt builds drop
+the barrier/swizzle forwarding pairs whole: the legacy 624bab3 ios16 bridge has none of the rt entry points,
+and Xcode 27 ld64 refuses even weak_import undefined symbols in a `-bundle` — mirror CI 48269216870 and
+48278605223, 7 undefined `_nmb_*`; a null-returning stub would also break the swizzle fallback, whose guard is
+the entry-point pointer, so the pinned frontend's no-op barriers and unswizzled texture creation stand there),
+keep `backboardd`'s `native-metal-encode` thread on
 `QOS_CLASS_USER_INTERACTIVE` by default instead of fixed-priority `SCHED_RR` 54 (fixing XNU's 1 s fixed-priority spin
 fail-safe; `/private/var/ngpu/debug/encode-priority` still opts in), forward `MTLTextureDescriptor.swizzle` to the weak_import `nmb_*_swizzle` entry
 points, compute block-row lengths in `replaceRegion:`/`getBytes:` (fixing the 4× OOB read on 4×4 ASTC format 204
