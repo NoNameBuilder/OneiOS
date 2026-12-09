@@ -17,6 +17,7 @@ extern kmod_info_t g_kernel_kmod_info;
         droidvm_audio_periods = droidvm_audio_periods + 1;
 // (before anchor 8)
     DroidVMAudioDevice *device = OSTypeAlloc(DroidVMAudioDevice);
+    bool ok = device && device->initRole(input, uid) && device->attach(nub) && device->start(nub);
 // (before anchor 9)
     setNumber(e, "output latency", Latency);
 // (before anchor 10)

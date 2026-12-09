@@ -35,7 +35,8 @@ extern "C" { volatile uint64_t oneios_actuator_frames; void proc_selfname(char *
 // (before anchor 8)
     DroidVMAudioDevice *device = OSTypeAlloc(DroidVMAudioDevice);
     if (device) device->isActuator = oneios_publishing_actuator;   // OneiOS: before initRole sizes the ring
-    if (device) device->setProperty("NativeSandboxGrantProcess", "*");   // OneiOS (fix-audio-macf)
+    bool ok = device && device->initRole(input, uid) && device->attach(nub) && device->start(nub);
+    if (ok) device->setProperty("NativeSandboxGrantProcess", "*");   // OneiOS (fix-audio-macf)
 // (before anchor 9)
     setNumber(e, "output latency", isActuator ? Latency : oneios_output_latency);   // OneiOS: the host path's latency
 // (before anchor 10)

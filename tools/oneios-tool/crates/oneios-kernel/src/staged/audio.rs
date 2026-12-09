@@ -38,14 +38,18 @@ pub const AUDIO: &[(&str, &str)] = &[
      "        if (!isActuator) droidvm_audio_periods = droidvm_audio_periods + 1;\n"),
     ("    DroidVMAudioDevice *device = OSTypeAlloc(DroidVMAudioDevice);\n",
      concat!("    DroidVMAudioDevice *device = OSTypeAlloc(DroidVMAudioDevice);\n",
-             "    if (device) device->isActuator = oneios_publishing_actuator;   // OneiOS: before initRole sizes the ring\n",
-             // fix-audio-macf (2026-12-09): the device names its grantees, as the GPU accelerator does
-             // (DroidVMGpu.cpp's NativeSandboxGrantProcess; IOUserClient.cpp's native_sandbox_grant).
-             // Without it mediaserverd's open of the Speaker/Actuator user clients fails the sandbox's
-             // MACF check ("IOUC DroidVMAudioUserClient failed MACF in process mediaserverd", 20F66 log 9):
-             // iOS publishes the device but never plays. "*" is the GPU's list: the HAL that opens these
-             // devices lives inside mediaserverd (audiomxd), and every device here is ours alone.
-             "    if (device) device->setProperty(\"NativeSandboxGrantProcess\", \"*\");   // OneiOS (fix-audio-macf)\n")),
+             "    if (device) device->isActuator = oneios_publishing_actuator;   // OneiOS: before initRole sizes the ring\n")),
+    // fix-audio-macf (2026-12-09, grant moved 2026-12-09 after the SM-S931B boot panic): the device names
+    // its grantees, as the GPU accelerator does (DroidVMGpu.cpp's NativeSandboxGrantProcess;
+    // IOUserClient.cpp's native_sandbox_grant). Without it mediaserverd's open of the Speaker/Actuator
+    // user clients fails the sandbox's MACF check ("IOUC DroidVMAudioUserClient failed MACF in process
+    // mediaserverd", 20F66 log 9): iOS publishes the device but never plays. "*" is the GPU's list: the
+    // HAL that opens these devices lives inside mediaserverd (audiomxd), and every device here is ours
+    // alone. The grant goes after initRole+attach+start: setProperty before init dereferences the
+    // registry entry's never-created lock (this+0x10) and panics in IORegistryEntry::setProperty.
+    ("    bool ok = device && device->initRole(input, uid) && device->attach(nub) && device->start(nub);\n",
+     concat!("    bool ok = device && device->initRole(input, uid) && device->attach(nub) && device->start(nub);\n",
+             "    if (ok) device->setProperty(\"NativeSandboxGrantProcess\", \"*\");   // OneiOS (fix-audio-macf)\n")),
     ("    setNumber(e, \"output latency\", Latency);\n",
      "    setNumber(e, \"output latency\", isActuator ? Latency : oneios_output_latency);   // OneiOS: the host path's latency\n"),
     (concat!("    bool speaker = publishDevice(resources, false, \"Speaker\", \"droidvm-audio-out\");\n",
