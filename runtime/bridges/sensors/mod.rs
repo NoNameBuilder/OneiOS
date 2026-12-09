@@ -670,7 +670,7 @@ impl Hub {
                     // most once per 5 s per sensor.
                     if hub_error {
                         let s = &mut sensors[i];
-                        let due = s.last_reask.map_or(true, |t| t.elapsed() >= Duration::from_secs(5));
+                        let due = s.last_reask.is_none_or(|t| t.elapsed() >= Duration::from_secs(5));
                         if due && s.active && !s.dead {
                             s.last_reask = Some(Instant::now());
                             let service = self.found.service;

@@ -29,9 +29,9 @@ pub mod proto;
 pub mod sensors;
 /// The switches xnuhost sets once from its config (docs/switches.md).
 pub mod switches;
-/// Temperatures and thermal steps.
-pub mod thermal;
 /// The modem's SIM and cellular state over QMI (QRTR), for simctl and a future bridge.
 pub mod telephony;
+/// Temperatures and thermal steps.
+pub mod thermal;
 /// Wi-Fi.
 pub mod wifi;

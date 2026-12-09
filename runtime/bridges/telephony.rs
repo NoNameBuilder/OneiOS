@@ -78,12 +78,7 @@ impl Message {
         let result = tlvs.iter().find(|(t, _)| *t == 0x02).and_then(|(_, v)| {
             (v.len() >= 4).then_some((u16::from_le_bytes([v[0], v[1]]), u16::from_le_bytes([v[2], v[3]])))
         });
-        Some(Message {
-            id: u16::from_le_bytes([d[3], d[4]]),
-            txn: u16::from_le_bytes([d[1], d[2]]),
-            result,
-            tlvs,
-        })
+        Some(Message { id: u16::from_le_bytes([d[3], d[4]]), txn: u16::from_le_bytes([d[1], d[2]]), result, tlvs })
     }
 
     pub fn get(&self, t: u8) -> Option<&[u8]> {
@@ -187,7 +182,7 @@ pub fn describe_card_status(v: &[u8]) -> String {
         0 => "absent",
         1 => "present",
         2 => "error",
-        _ => "?", 
+        _ => "?",
     };
     format!(
         "card_state {} ({state}), next bytes {:?} (raw: {})",

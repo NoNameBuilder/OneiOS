@@ -1134,13 +1134,7 @@ fn display_mode() {
         let file = if *build == "20F66" { "dyld_shared_cache_arm64.03" } else { "dyld_shared_cache_arm64e.01" };
         for f in fixups.iter() {
             let p: Vec<&str> = f.split(',').collect();
-            assert!(
-                p.len() == 4
-                    && p[0] == file
-                    && p[2].len() == p[3].len()
-                    && p[2].len() % 8 == 0,
-                "{build}: {f}"
-            );
+            assert!(p.len() == 4 && p[0] == file && p[2].len() == p[3].len() && p[2].len() % 8 == 0, "{build}: {f}");
         }
     }
     // 20F66 (iPhone10,3, arm64): the two @3x answers at .03+0x15e2d10 (fmov s0, #3.0) and +0x15e2d00 (mov w0, #3)

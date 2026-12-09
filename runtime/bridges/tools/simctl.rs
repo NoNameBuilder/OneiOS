@@ -82,9 +82,10 @@ fn main() {
     }
     // NAS: registration and signal.
     if let Some(s) = list.iter().find(|s| s.service == telephony::SVC_NAS).copied() {
-        match Socket::open().map_err(|e| telephony::io_text(&e)).and_then(|sock| {
-            Client::alloc(sock, s, telephony::SVC_NAS, timeout).map_err(|why| why)
-        }) {
+        match Socket::open()
+            .map_err(|e| telephony::io_text(&e))
+            .and_then(|sock| Client::alloc(sock, s, telephony::SVC_NAS, timeout))
+        {
             Ok(mut c) => {
                 println!("sim: nas: client {} allocated", c.client_id);
                 match c.ask(NAS_GET_SIGNAL_STRENGTH, &[], timeout) {
