@@ -145,6 +145,7 @@ run als_sensorservice sh -c 'dumpsys sensorservice 2>&1 | grep -i -E "light|ambi
 run bt_hal sh -c 'service list 2>&1 | grep -i bluetooth; echo "--- vintf"; grep -h -i -B2 -A8 "bluetooth" /vendor/etc/vintf/manifest.xml /vendor/etc/vintf/manifest/*.xml /vendor/etc/vintf/*.xml 2>/dev/null | head -80; echo "--- hw"; ls /vendor/lib64/hw 2>&1 | grep -i -E "bluetooth|bt"; echo "--- tty"; ls -l /dev/ttyHS* /dev/hci* 2>&1; echo "--- hwbinder services"; ls /dev/hwbinder /dev/vndbinder /dev/binder 2>&1'
 run bt_lshal sh -c 'command -v lshal && lshal 2>&1 | grep -i bluetooth | head -20'
 run audio_hal sh -c 'ls /vendor/lib64/hw 2>&1 | grep -i -E "audio|aaudio"; getprop | grep -i -E "audio.*hal|aaudio" | head'
+run audio_dump sh -c 'dumpsys audio 2>&1 | grep -i -E "device|speaker|earpiece|mic|codec|headset" | head -40; ls /sys/class/sound 2>&1; for c in /sys/class/sound/card*; do [ -e "$c/id" ] && echo "$c: $(cat $c/id 2>/dev/null)"; done'
 run camera sh -c 'dumpsys media.camera 2>&1 | grep -E "Camera ID|Device version|Facing|Number of camera" | head -40'
 run camera_torch_leds sh -c 'ls /sys/class/leds 2>&1; for d in /sys/class/leds/*; do [ -e "$d/brightness" ] && echo "$d brightness=$(cat $d/brightness 2>&1) max_brightness=$(cat $d/max_brightness 2>&1)"; done; ls -l /sys/class/camera/flash/ 2>&1'
 
