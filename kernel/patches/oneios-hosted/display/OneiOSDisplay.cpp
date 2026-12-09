@@ -61,6 +61,7 @@ extern volatile uint64_t native_legacy_gop_physical, native_legacy_gop_bytes;
 extern volatile uint32_t native_legacy_gop_width, native_legacy_gop_height;
 extern volatile uint32_t droidvm_virtio_display_state, droidvm_virtio_display_blob, droidvm_virtio_display_last_status;
 extern volatile uint32_t droidvm_virtio_complete_on_post;
+extern volatile uint32_t droidvm_virtio_retire_on_offer;
 
 // 0 not started; 1 the parent class is the bound one; 0x40 no such class (no kernel collection); 0x41 turned off;
 // 0x81 the live class is not the bound one. For a debugger and the log.
@@ -176,6 +177,15 @@ void native_legacy_display_probe(void)
     uint32_t complete_on_post = 0;
     PE_parse_boot_argn("oneios-complete-on-post", &complete_on_post, sizeof complete_on_post);
     droidvm_virtio_complete_on_post = complete_on_post ? 1 : 0;
+    // 20F66 (oneios-legacy-registered-ports=1): the probe's own retire_on_offer default (1) completes the swap
+    // the moment the virtio scanout takes it, which defeats the wait-for-host-copy above for virtio frames:
+    // 20F66's backboardd reuses the surface while its scanout is still queued and its frame waits desync (the
+    // S25 hang: backboardd stuck making frames). On a legacy-ports image retire at the host's answer instead
+    // (finishGpuSwap, from land()); oneios-retire-on-offer=1 restores the probe's default. 27 builds unchanged.
+    uint32_t legacy_ports = 0, retire_on_offer = 0;
+    PE_parse_boot_argn("oneios-legacy-registered-ports", &legacy_ports, sizeof(legacy_ports));
+    PE_parse_boot_argn("oneios-retire-on-offer", &retire_on_offer, sizeof(retire_on_offer));
+    if (legacy_ports && !retire_on_offer) droidvm_virtio_retire_on_offer = 0;
     oneios_native_legacy_display_probe();
     // Stage 3 with init 1: the object exists and waits for the late probe (IOSurface needs bsd_autoconf's IOBSD).
     IOLog("oneios-display: probe: stage %u, class registration %d, object %u bytes (parent %u), init %u\n", native_legacy_stage,
@@ -191,10 +201,10 @@ void native_legacy_display_late_probe(void)
           "display-scale %u), power stage %u status %d\n", native_legacy_stage, native_legacy_surface_status, native_legacy_surface_found,
           native_legacy_dt_attached, native_legacy_probe_match, native_legacy_start_result, native_legacy_unit_scale_status,
           native_legacy_chosen_scale, native_legacy_pm_stage, native_legacy_pm_status);
-    IOLog("oneios-display: panel %ux%u at %#llx (%llu bytes); virtio scanout state %u (2 = presenting), %s resources; complete_on_post=%u (%s)\n",
+    IOLog("oneios-display: panel %ux%u at %#llx (%llu bytes); virtio scanout state %u (2 = presenting), %s resources; complete_on_post=%u (%s), retire_on_offer=%u\n",
           native_legacy_gop_width, native_legacy_gop_height, native_legacy_gop_physical, native_legacy_gop_bytes,
           droidvm_virtio_display_state, droidvm_virtio_display_blob ? "blob" : "2D", droidvm_virtio_complete_on_post,
-          droidvm_virtio_complete_on_post ? "retire on post" : "wait for host copy");
+          droidvm_virtio_complete_on_post ? "retire on post" : "wait for host copy", droidvm_virtio_retire_on_offer);
     IOLog("oneios-display: half-float frames: %s\n", oneios_display_wide()
               ? "to the virtio scanout as they are, wide colour and EDR kept (oneios-display-wide=1)"
               : "narrowed to 8-bit sRGB by the CPU (xnuhost's frame is 8-bit; display-format=rgba16f keeps them)");

@@ -809,6 +809,18 @@ pub const SWITCHES: &[Switch] = &[
              overwrite glitches. 1: retire immediately on post, as before.",
         )
     },
+    Switch {
+        phone: Phone::NotBooted,
+        ..text(
+            arg("oneios-retire-on-offer", BOOL, "1", Some("0")),
+            "Display",
+            "Retire swaps at offer (20F66)",
+            "1: a virtio swap retires as soon as the scanout takes it (the probe's default, unchanged on iOS 27 \
+             builds). 0: on a legacy-ports image (oneios-legacy-registered-ports=1, 20F66) the swap retires only \
+             at the host's copy answer, as oneios-complete-on-post=0 intends; the kernel sets this itself there, \
+             so 1 is the rollback on S25-class images.",
+        )
+    },
     text(
         arg("oneios-audio-zero-step", Kind::Int { min: 0, max: 127 }, "0", None),
         "Audio",

@@ -862,4 +862,17 @@ grep -qF 'gPanicSize = (unsigned int)sizeof(oneios_panic_buf);' "$p0134" &&
   fail "0134: the hosted panic buffer must be installed inside #if XNU_HOSTED before the not-initialized bail"
 ok "0134: hosted debug_log_init falls back to a static 0x80000 panic log buffer"
 
+# Hosted display (OneiOSDisplay.cpp, no number): on a legacy-ports image (20F66) the probe's own
+# retire_on_offer default (1) must be turned off, or it completes each virtio swap at offer and defeats
+# complete_on_post=0's wait-for-host-copy (the S25 backboardd frame hang). oneios-retire-on-offer=1 is the
+# rollback; iOS 27 builds keep the probe default. The late-probe log line prints both policies.
+disp=kernel/patches/oneios-hosted/display/OneiOSDisplay.cpp
+grep -qF 'extern volatile uint32_t droidvm_virtio_retire_on_offer;' "$disp" &&
+  grep -qF 'PE_parse_boot_argn("oneios-legacy-registered-ports", &legacy_ports, sizeof(legacy_ports));' "$disp" &&
+  grep -qF 'PE_parse_boot_argn("oneios-retire-on-offer", &retire_on_offer, sizeof(retire_on_offer));' "$disp" &&
+  grep -qF 'if (legacy_ports && !retire_on_offer) droidvm_virtio_retire_on_offer = 0;' "$disp" &&
+  grep -qF 'retire_on_offer=%u' "$disp" ||
+  fail "display: legacy-ports images must retire virtio swaps at the host answer (retire_on_offer=0 unless oneios-retire-on-offer=1), and the late-probe line must print it"
+ok "display: 20F66 swaps retire at the host copy answer, not at offer (oneios-retire-on-offer=1 rolls back)"
+
 echo "all $pass tests passed"

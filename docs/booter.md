@@ -2038,7 +2038,11 @@ The `blk.rs` flush counts and times count every `fdatasync`, whichever side (vCP
   rotates 2 framebuffer surfaces (not 3), so retiring on post let the GPU overwrite Surface 0 while `xh-drm-copy` was
   mid-copy; `droidvm_virtio_present_pipeline` stays on, so Surface 1 still renders in parallel at 120 Hz, and
   `staged/display.rs` guards the scanout worker's idle `IOLockSleep` with `&& !inFlight` so an un-retired posted frame
-  immediately loops back to `land()` (~2 ms) instead of deadlocking `IOMFB::swap_wait_gated` for 5 s. The copy's
+  immediately loops back to `land()` (~2 ms) instead of deadlocking `IOMFB::swap_wait_gated` for 5 s. On a
+  legacy-ports image (20F66, `oneios-legacy-registered-ports=1`) the probe's own `droidvm_virtio_retire_on_offer`
+  default (1) is also turned off (`oneios-retire-on-offer=1` rolls back; iOS 27 builds unchanged), because retiring
+  the swap at offer defeated the wait-for-host-copy above for virtio frames and desynced 20F66 backboardd's frame
+  waits; the late-probe line prints both (`complete_on_post=%u ..., retire_on_offer=%u`). The copy's
   line is `display: 10 s: flushes N, copy mean X us max Y us (Z MiB)`, and `drm_copy_main` reports its copy+flip
   answer time into `frame: 10 s:` (`the helper's answer`). With two buffers a frame waits for the flip before it, as
   before. Each `PAGE_FLIP` tags `user_data` with a monotonic sequence number and `xh-drm-flip` ignores stale
