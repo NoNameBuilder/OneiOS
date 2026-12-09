@@ -152,7 +152,10 @@ run camera_torch_leds sh -c 'ls /sys/class/leds 2>&1; for d in /sys/class/leds/*
 run selinux_context sh -c 'id -Z 2>&1; cat /proc/self/attr/current 2>&1; getenforce; ls -Z /data/local/tmp 2>&1 | head -5'
 run selinux_denials sh -c 'dmesg 2>&1 | grep -i "avc: *denied" | grep -i -E "kgsl|udmabuf|dma_heap|input|binder" | tail -20'
 run mem sh -c 'head -5 /proc/meminfo; cat /proc/sys/vm/overcommit_memory /proc/sys/vm/max_map_count'
+: > "$OUT/thermistors.txt"
+for d in /sys/class/sec/*; do [ -d "$d" ] && dump_dir "$d" thermistors; done
 run thermal sh -c 'for z in /sys/class/thermal/thermal_zone*; do echo "$(cat $z/type 2>&1): $(cat $z/temp 2>&1)"; done | head -40'
+run wifi_hal sh -c 'ls /sys/class/net 2>&1; cat /proc/net/wireless 2>/dev/null; service list 2>/dev/null | grep -i -E "wifi|supplicant"; ls /sys/module 2>/dev/null | grep -i -E "wonder|qca_cld"; ls /vendor/lib64/hw 2>/dev/null | grep -i wifi; ls /sys/class/ieee80211 2>&1'
 
 # ---- pack ----
 ARCHIVE=/data/local/tmp/oneios-$TARGET-probe-$STAMP.tar.gz
