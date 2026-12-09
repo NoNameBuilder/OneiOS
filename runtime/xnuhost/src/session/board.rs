@@ -1160,6 +1160,9 @@ impl Session {
         if config.apply_s25_plus_gpsd_workaround(build, boot_arg_size) {
             logi!("location: suppressing gpsd on SM-S936B / 24B156 (guest GNSS service unavailable)");
         }
+        if config.apply_s25_locationd_workaround(build, boot_arg_size) {
+            logi!("location: suppressing locationd on SM-S931 / 20F66 (libxpc configure-after-run crash loop)");
+        }
         let request = BootRequest {
             image: &image,
             kernel: &kernel,

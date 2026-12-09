@@ -1094,6 +1094,7 @@ pub struct Config {
     // The camera CPU-spin workaround is not safe to infer from an SM8650/board fallback.
     s24_camera_spin_host: bool,
     s25_plus_gpsd_loop_host: bool,
+    s25_locationd_loop_host: bool,
     /// Non-fatal warnings collected while reading `xnuhost.conf` files (unknown keys, malformed lines): logged at start
     /// instead of refusing to boot the image.
     pub conf_warnings: Vec<String>,
@@ -1464,6 +1465,7 @@ impl Config {
             host_line: String::new(),
             s24_camera_spin_host: false,
             s25_plus_gpsd_loop_host: false,
+            s25_locationd_loop_host: false,
             conf_warnings: Vec::new(),
         }
     }
@@ -2639,6 +2641,7 @@ impl Config {
         self.host = None;
         self.s24_camera_spin_host = false;
         self.s25_plus_gpsd_loop_host = false;
+        self.s25_locationd_loop_host = false;
         let (entry, facts, why) =
             bhw::host_choose(&self.host_device, &self.host_props, &self.host_root).map_err(|why| {
                 ConfigError::new(format!("{why} (host-device: auto, none or one of {})", bhw::host_names()))
@@ -2676,6 +2679,8 @@ impl Config {
         self.host = Some(Host(entry));
         self.s24_camera_spin_host = entry.name == "galaxy-s24-ultra" && facts.model.eq_ignore_ascii_case("SM-S928B");
         self.s25_plus_gpsd_loop_host = entry.name == "galaxy-s25-plus" && facts.model.eq_ignore_ascii_case("SM-S936B");
+        self.s25_locationd_loop_host =
+            entry.name == "galaxy-s25" && facts.model.to_ascii_uppercase().starts_with("SM-S931");
         let mut taken = Vec::new();
         for pair in entry.config.iter() {
             let bad = |what: &str| ConfigError::new(format!("host table: {}: {pair} is {what}", entry.name));
@@ -2758,6 +2763,16 @@ impl Config {
             && build == Some("24B156")
             && !self.legacy_boot_args
             && disable_job_boot_arg(&mut self.boot_args, size, "com.apple.gpsd")
+    }
+
+    /// Suppress locationd on the base S25 / 20F66: it aborts in libxpc ("Attempt to configure a service after
+    /// it has been run") and launchd respawns it endlessly (log 9: dozens of "Process crashed: locationd.
+    /// Too many corpses being created"). Re-enable with oneios-enable-jobs=com.apple.locationd.
+    pub fn apply_s25_locationd_workaround(&mut self, build: Option<&str>, size: usize) -> bool {
+        self.s25_locationd_loop_host
+            && build == Some("20F66")
+            && !self.legacy_boot_args
+            && disable_job_boot_arg(&mut self.boot_args, size, "com.apple.locationd")
     }
 
     /// Whether the session reads the side keys: every session does; only the bench preview's grab (touch-exclusive=1
