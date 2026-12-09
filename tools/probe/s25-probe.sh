@@ -146,6 +146,7 @@ run bt_hal sh -c 'service list 2>&1 | grep -i bluetooth; echo "--- vintf"; grep 
 run bt_lshal sh -c 'command -v lshal && lshal 2>&1 | grep -i bluetooth | head -20'
 run audio_hal sh -c 'ls /vendor/lib64/hw 2>&1 | grep -i -E "audio|aaudio"; getprop | grep -i -E "audio.*hal|aaudio" | head'
 run camera sh -c 'dumpsys media.camera 2>&1 | grep -E "Camera ID|Device version|Facing|Number of camera" | head -40'
+run camera_torch_leds sh -c 'ls /sys/class/leds 2>&1; for d in /sys/class/leds/*; do [ -e "$d/brightness" ] && echo "$d brightness=$(cat $d/brightness 2>&1) max_brightness=$(cat $d/max_brightness 2>&1)"; done; ls -l /sys/class/camera/flash/ 2>&1'
 
 # ---- SELinux and root view ----
 run selinux_context sh -c 'id -Z 2>&1; cat /proc/self/attr/current 2>&1; getenforce; ls -Z /data/local/tmp 2>&1 | head -5'
