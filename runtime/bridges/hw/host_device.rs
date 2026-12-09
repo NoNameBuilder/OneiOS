@@ -299,12 +299,15 @@ static TABLE: [HostDevice; 11] = [
             "encoder=auto",
             "session-mode=takeover",
             "display-ack=send",
-            "gpu-level=hold",
-            "gpu-anim-hold-ms=1200",
+            // gpu-level=deadline + clocks-top=oneui + thermal-cap-uclamp-max=320 + ONEIOS_THERMAL_SKIN below [I]:
+            // the galaxy-s25-ultra row's Dec-08 [F] bundle (Adreno 830 held at top, switch lifted caps, 448 heated
+            // the case); same SM8750. Rollback: hold/1200/no clocks-top/448/drop the env line.
+            "clocks-top=oneui",
+            "gpu-level=deadline",
             "cpu-ui-hold-ms=250",
             "sensors-hz=20",
             "ram-session-reserve=2048M",
-            "thermal-cap-uclamp-max=448",
+            "thermal-cap-uclamp-max=320",
             "thermal-cap-dwell-ms=120000",
         ],
         // ONEIOS_CPU_ALL_P=1 [I]: the galaxy-s25-ultra row's [F] (session 19, no Oryon core lent as a fake E vCPU),
@@ -312,6 +315,7 @@ static TABLE: [HostDevice; 11] = [
         env: &[
             "ONEIOS_THERMAL_SOC_TRIPS=1",
             "ONEIOS_THERMAL_SOC_SAMPLES=3",
+            "ONEIOS_THERMAL_SKIN=39,42,44,46,47",
             "ONEIOS_CPU_FAST_FIRST=1",
             "ONEIOS_CPU_PIN_CORE_CTL=1",
             "ONEIOS_CPU_ALL_P=1",

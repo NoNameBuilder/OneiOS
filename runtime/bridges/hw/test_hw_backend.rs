@@ -249,10 +249,14 @@ fn host_device() {
         && c.contains("oneios-hid-buttons-builtin=1")
         && c.contains("oneios-button-haptics=1")
         && c.contains("oneios-malloc-reclaim=backboardd,SpringBoard")));
+    // [I] Ultra Dec-08 bundle on plus too (same SM8750): deadline (no anim hold), clocks-top=oneui, uclamp 320, SKIN env.
     assert!(
         s25p.config.contains(&"encoder=auto")
             && s25p.config.contains(&"session-mode=takeover")
-            && s25p.config.contains(&"thermal-cap-uclamp-max=448")
+            && s25p.config.contains(&"clocks-top=oneui")
+            && s25p.config.contains(&"gpu-level=deadline")
+            && !s25p.config.iter().any(|c| c.starts_with("gpu-anim-hold-ms=") || *c == "gpu-level=hold")
+            && s25p.config.contains(&"thermal-cap-uclamp-max=320")
             && s25p.config.contains(&"thermal-cap-dwell-ms=120000")
             && s25p.config.contains(&"sensors-hz=20")
             && s25p.config.contains(&"ram-session-reserve=2048M")
@@ -262,6 +266,7 @@ fn host_device() {
             == [
                 "ONEIOS_THERMAL_SOC_TRIPS=1",
                 "ONEIOS_THERMAL_SOC_SAMPLES=3",
+                "ONEIOS_THERMAL_SKIN=39,42,44,46,47",
                 "ONEIOS_CPU_FAST_FIRST=1",
                 "ONEIOS_CPU_PIN_CORE_CTL=1",
                 "ONEIOS_CPU_ALL_P=1",

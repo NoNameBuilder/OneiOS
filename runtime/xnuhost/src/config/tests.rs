@@ -2335,7 +2335,7 @@ fn session_mode() {
     );
     assert_eq!(
         host_info_line(&rig, &s25p, None),
-        "host-info: device=galaxy-s25-plus takeover=yes (matched by ro.product.model=SM-S936B)"
+        "host-info: device=galaxy-s25-plus takeover=yes clocks-top=oneui (matched by ro.product.model=SM-S936B)"
     );
     assert_eq!(
         host_info_line(&rig, &s23, None),
