@@ -14,7 +14,8 @@
 //! The sources and their universes are drivers/sources.txt (the script's SOURCES list: it stays with the drivers,
 //! so that a new driver is one line there and no change of this tool).
 //!
-//! --records  default: the newest build under out/kernel/unixnu/oneios/*/oneios/tree/build/xnu/ios-obj/*
+//! --records  default: the newest build under out/kernel/unixnu/oneios/*/oneios/tree/build/xnu/ios-obj/* or
+//!             out/kernel-hosted*/unixnu/oneios/*/oneios_hosted/tree/build/xnu/ios-obj/* (the hosted layout)
 //! --out      default: out/drivers  ->  liboneiosdrivers.a, objects.json (path and SHA-256 of each source)
 //! --check    compile only (no archive): the syntax and type check of a change, a few seconds
 //!
@@ -31,7 +32,7 @@ use std::path::{Path, PathBuf};
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// The kernel build's compile records (default: the newest build under out/kernel/unixnu)
+    /// The kernel build's compile records (default: the newest build under out/kernel or out/kernel-hosted*)
     #[arg(long)]
     records: Option<PathBuf>,
     /// Where the objects, the archive and objects.json go (default: out/drivers)
@@ -68,11 +69,24 @@ pub fn sources(here: &Path) -> Result<Vec<(String, String)>> {
     Ok(out)
 }
 
-/// The newest kernel build's records under the checkout's out/kernel (by the time of its startup.o.json).
+/// The newest kernel build's records under the checkout's out/kernel or out/kernel-hosted* (by the time of
+/// its startup.o.json); a profile's tree is oneios/tree (the board build) or oneios_hosted/tree (the hosted build).
 fn find_records(root: &Path) -> Option<PathBuf> {
     let subfolders = |dir: PathBuf| std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path());
-    subfolders(root.join("out/kernel/unixnu/oneios"))
-        .flat_map(|profile| subfolders(profile.join("oneios/tree/build/xnu/ios-obj")))
+    let out = root.join("out");
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    for d in subfolders(out) {
+        let name = d.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        if name == "kernel" || name.starts_with("kernel-hosted") {
+            for profile in subfolders(d.join("unixnu/oneios")) {
+                for tree in ["oneios/tree", "oneios_hosted/tree"] {
+                    candidates.extend(subfolders(profile.join(tree).join("build/xnu/ios-obj")));
+                }
+            }
+        }
+    }
+    candidates
+        .into_iter()
         .filter_map(|config| Some((std::fs::metadata(config.join(record_name("mach"))).ok()?.modified().ok()?, config)))
         .max_by_key(|(time, _)| *time)
         .map(|(_, config)| config)
