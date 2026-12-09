@@ -694,6 +694,21 @@ frames counted by the helper. The GPU's `frames +0` in the same log is the old (
 plug-in's `0x68f2` "no device" ending backboardd's first discovery; the 0.1.37 plug-in takes the class-exists
 path. Its proof is `oneios-gpu-report` frames moving and no `0x414768f2` after `0x4149` opens.
 
+Log-9 remainder sweep (2026-12-09, host-side; each checked to source, none re-opened without new evidence):
+the swap `errno 30` is the settled early try on the sealed root before the Data mount, folder there
+afterwards on `/private/var` read-write (hosted 0057); `/filesystems/fstab` absence is deliberate above
+(Apple's node stops the boot); `prng_seedctl`'s `failed to load virtual random` is 16.5 userland asking for
+`kern.prng.user_reseed_count`, a sysctl the 24A446 kernel no longer has, with `prngseedd` disabled
+(0053) and kernel entropy from the host; AMFI's `unable to accelerate context ... | 65285` once per daemon
+is the binary kext's non-fatal fallback (full validation; daemons run); the root-snapshot DT lines
+(`root-snapshot-name`, named snapshot xid) fall back to mounting the Sydney volume directly and the boot
+proceeds (APFS source is not in the xnu-work tree to patch); keystore selectors 31 (profiled) and 103
+(UserEventAgent) stay unsupported `0xe00002c7` and both daemons continue; the `/chosen` boot-perf/SFR
+lines are missing cosmetic properties. Fixed from the same log since: coredump key (0112), NVRAM sync
+(0113), panic log buffer (0114). Still open and blocked on the next boot's evidence: the crash loop above
+(one `.ips`), GPU `frames +0` (0.1.37 plug-in proof lines), and the widget extension check-in timeouts at
+72538 s, which sit in the crash-loop/slow-validation bucket.
+
 ## 11. What else costs performance or reliability (audit of 2026-11-22)
 
 Inputs: the session folder `out/session-logs/2026-11-22/kbd-debug/` (not in git): iOS's log of the boot
