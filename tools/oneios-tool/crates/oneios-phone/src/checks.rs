@@ -335,8 +335,12 @@ pub fn classify(
                 "levels" => {
                     let restored = first("restored ");
                     let steps = out.iter().filter(|l| l.starts_with("slider ")).count();
-                    if ok && restored.is_some() && steps > 0 {
-                        pass(format!("ok: {steps} steps, {}", restored.unwrap()))
+                    if ok && steps > 0 {
+                        match restored {
+                            Some(r) => pass(format!("ok: {steps} steps, {r}")),
+                            None if last == "brightctl: stopped" => fail("stopped before the last step".into(), None),
+                            None => fail("no step was written".into(), None),
+                        }
                     } else if last == "brightctl: stopped" {
                         fail(
                             match restored {

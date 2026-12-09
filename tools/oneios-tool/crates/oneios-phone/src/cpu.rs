@@ -5,8 +5,8 @@
 //! - the CPUs of Android's cpusets (top-app, foreground, background, system-background);
 //! - in a session, xnuhost's threads (TID, the CPU it last ran on, nice, cpuset, uclamp) and the iOS threads of its task
 //!   processes, counted by the CPU they last ran on and their uclamp.min.
-//! `--trace SECONDS` also records a Perfetto trace (sched, freq, idle) of that long and copies it to `--out`
-//! (default `oneios-cpu.pftrace`).
+//!   `--trace SECONDS` also records a Perfetto trace (sched, freq, idle) of that long and copies it to `--out`
+//!   (default `oneios-cpu.pftrace`).
 //!
 //! Named files only (the phone's rule): the CPUs 0-7 by name, each thread's files by the TID `ps -T` gives; no glob and no
 //! directory walk under /sys or /proc. Nothing is written on the phone but the trace file under

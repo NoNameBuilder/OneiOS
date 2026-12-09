@@ -292,7 +292,7 @@ pub fn apk_certs(path: &Path) -> Result<Vec<String>> {
     if let Ok(Some(S::V1(c))) = zip.get_signature_v1() {
         take(1, &c);
     }
-    found.sort_by(|a, b| b.0.cmp(&a.0));
+    found.sort_by_key(|e| std::cmp::Reverse(e.0));
     let mut certs = found
         .into_iter()
         .map(|(_, certs)| certs)

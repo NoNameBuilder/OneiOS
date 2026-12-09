@@ -222,7 +222,7 @@ pub fn log(stage: &str, o: &LogOptions, mut filter: Filter) -> Result<LogRead> {
             break;
         }
         seen += 1;
-        if seen % 4096 == 0 {
+        if seen.is_multiple_of(4096) {
             job::check()?;
         }
         let text = String::from_utf8_lossy(&raw);
@@ -242,7 +242,6 @@ pub fn log(stage: &str, o: &LogOptions, mut filter: Filter) -> Result<LogRead> {
     for line in &last {
         take(line, &mut read)?;
     }
-    drop(take);
     out.flush().context("writing the log's lines")?;
     Ok(read)
 }
