@@ -680,7 +680,9 @@ abort, not EXC_GUARD). Host re-check (2026-12-09, `out/ios16-cache` from `inputs
 to `libxpc __xpc_api_misuse + 0x4c`; every `_xpc_service_instance_set_*` guard (`set_path`, `set_environment`,
 `set_binpref`, `set_cwd`, `set_endpoint`, `set_start_suspended`, `set_context`) has **no** direct `b`/`bl`
 caller anywhere in the cache (`oneios-tool sym callers`), so the configuring call reaches them through dyld
-stubs from binaries outside the cache (launchd/xpcproxy in the rootfs, not the cryptex volumes). The crashing
+stubs from binaries outside the cache (launchd/xpcproxy in the rootfs, not the cryptex volumes; a scan of
+all 338 `/usr/libexec` binaries' dyld binds on 2026-12-09 also found no `_xpc_service_instance_set_*`
+import). The crashing
 processes (locationd respawning, WeatherIntents, NewsTag, IntentsExtension, CacheDeleteExtension,
 WirelessRadioManager, com.apple.mobile.*) die within 40 s of first spawn. Static analysis is exhausted here;
 the next evidence is one `.ips`.
