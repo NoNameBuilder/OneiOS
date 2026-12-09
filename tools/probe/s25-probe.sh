@@ -155,7 +155,7 @@ run selinux_denials sh -c 'dmesg 2>&1 | grep -i "avc: *denied" | grep -i -E "kgs
 run mem sh -c 'head -5 /proc/meminfo; cat /proc/sys/vm/overcommit_memory /proc/sys/vm/max_map_count'
 : > "$OUT/thermistors.txt"
 for d in /sys/class/sec/*; do [ -d "$d" ] && dump_dir "$d" thermistors; done
-run thermal sh -c 'for z in /sys/class/thermal/thermal_zone*; do echo "$(cat $z/type 2>&1): $(cat $z/temp 2>&1)"; done | head -40'
+run thermal sh -c 'for z in /sys/class/thermal/thermal_zone*; do echo "$(cat $z/type 2>&1): $(cat $z/temp 2>&1)"; for t in $z/trip_point_*_temp; do [ -e "$t" ] && echo "  $t type=$(cat ${t%_temp}_type 2>/dev/null)"; done; done | head -120'
 run wifi_hal sh -c 'ls /sys/class/net 2>&1; cat /proc/net/wireless 2>/dev/null; service list 2>/dev/null | grep -i -E "wifi|supplicant"; ls /sys/module 2>/dev/null | grep -i -E "wonder|qca_cld"; ls /vendor/lib64/hw 2>/dev/null | grep -i wifi; ls /sys/class/ieee80211 2>&1'
 
 # ---- pack ----
