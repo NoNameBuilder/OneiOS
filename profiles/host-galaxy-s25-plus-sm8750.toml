@@ -18,8 +18,8 @@ oneos_profile_id = "s-plus-8750"  # [I] the id form of the OneOS app's S_PLUS_87
 form = "bar"
 
 [cpu]
-# Snapdragon 8 Elite for Galaxy: 8x Oryon (2 prime + 6 performance), no little cores [F]. The CPU bridge's Oryon rule
-# (runtime/bridges/cpu/topology.rs) lends the slowest cores as E vCPUs.
+# Snapdragon 8 Elite for Galaxy: 8x Oryon (2 prime + 6 performance), no little cores [F]. The galaxy-s25-plus row
+# sets ONEIOS_CPU_ALL_P=1 [I] (the Ultra row's session-19 [F]): eight P vCPUs, no cores lent as E.
 nvcpu_default = 8
 note = "Capacities and frequency tables [U] until the probe's cpu.txt."
 

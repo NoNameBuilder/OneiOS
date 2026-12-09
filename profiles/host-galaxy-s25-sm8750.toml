@@ -26,7 +26,7 @@ kernel_source = "not on Samsung OSRC yet; newest published is S931BXXSBCZG3 (6.6
 
 [cpu]
 # Snapdragon 8 Elite: 8x Oryon (2 prime + 6 performance, implementer 0x51), no little cores.
-# The CPU bridge's Oryon rule (runtime/bridges/cpu/topology.rs) lends the slowest cores as E vCPUs.
+# The galaxy-s25 row sets ONEIOS_CPU_ALL_P=1 (the Ultra row's session-19 [F], taken [I]): eight P vCPUs, no cores lent as E.
 nvcpu_default = 8
 note = "Re-read sysfs on device; capacities and frequencies are still [U] until cpu.txt."
 
