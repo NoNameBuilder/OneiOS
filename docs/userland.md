@@ -685,7 +685,11 @@ all 338 `/usr/libexec` binaries' dyld binds on 2026-12-09 also found no `_xpc_se
 import). The crashing
 processes (locationd respawning, WeatherIntents, NewsTag, IntentsExtension, CacheDeleteExtension,
 WirelessRadioManager, com.apple.mobile.*) die within 40 s of first spawn. Static analysis is exhausted here;
-the next evidence is one `.ips`.
+the next evidence is one `.ips`. One more pass (2026-12-09): `sym ptrs` on two guards
+(`set_path`, `set_environment`) finds exactly two pointer slots each in the whole cache: one cluster is
+DVTInstrumentsFoundation's GOT (its `_DTUVLaunchPreviewShell` loads every guard pointer; daemons do not
+link it) and one unattributed cluster no `adrp` pair in the cache forms. `_xpc_main` itself calls none of
+the guards in its first 0x300 bytes.
 
 The same boot's silence is separate and is fixed in the kernel now: `IOUC DroidVMAudioUserClient failed MACF in
 process pid 28, mediaserverd` (7 times). The audio devices published no `NativeSandboxGrantProcess`, so
