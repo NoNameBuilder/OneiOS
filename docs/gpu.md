@@ -2137,7 +2137,8 @@ edits (`oneios-tool ios metal-stage-edit`) route `NBRenderEncoder::textureBarrie
 `memoryBarrierWithScope:` to weak_import `nmb_encoder_texture_barrier` on rt builds only (non-rt builds drop
 the barrier/swizzle forwarding pairs whole: the legacy 624bab3 ios16 bridge has none of the rt entry points,
 and Xcode 27 ld64 refuses even weak_import undefined symbols in a `-bundle` — mirror CI 48269216870 and
-48278605223, 7 undefined `_nmb_*`; a null-returning stub would also break the swizzle fallback, whose guard is
+48278605223, 7 undefined `_nmb_*`; the bundle check passes `--arch arm64` for ios16 so macho-check expects an
+arm64 bundle against the arm64-ios stubs, not the arm64e default (48285511061); a null-returning stub would also break the swizzle fallback, whose guard is
 the entry-point pointer, so the pinned frontend's no-op barriers and unswizzled texture creation stand there),
 keep `backboardd`'s `native-metal-encode` thread on
 `QOS_CLASS_USER_INTERACTIVE` by default instead of fixed-priority `SCHED_RR` 54 (fixing XNU's 1 s fixed-priority spin

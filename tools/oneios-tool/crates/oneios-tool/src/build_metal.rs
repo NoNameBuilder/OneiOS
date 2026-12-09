@@ -470,7 +470,7 @@ impl<'a> MetalBuild<'a> {
         let guest_stubs = self.ios.tbd.join("usr/lib/libSystem.B.tbd").is_file();
         let tool = std::env::current_exe()?;
         let mut check = Command::new(tool);
-        check.arg("ios").arg("macho-check");
+        check.arg("ios").arg("macho-check").arg("--arch").arg(macho_arch(self.script_target()));
         if guest_stubs {
             check.arg("--tbd").arg(&self.ios.tbd);
         } else {
@@ -890,5 +890,27 @@ pub fn run_rt(root: &Path, action: RtAction, work: Option<PathBuf>, out: Option<
             let out = out.ok_or("build guest metal-rt ios needs --out OUT.a")?;
             rt_ios_at(root, &work, &out, jobs)
         }
+    }
+}
+
+/// The Mach-O arch `ios macho-check` must expect for a bundle built for `script_target`: arm64 for the ios16
+/// (20F66) bundle, arm64e otherwise. Without it the check defaults to arm64e and every arm64 bundle fails arch
+/// and stub-target (arm64e-ios vs the ios16-tbd arm64-ios docs) verification (mirror CI 48285511061).
+fn macho_arch(script_target: &str) -> &'static str {
+    if script_target == "ios16" {
+        "arm64"
+    } else {
+        "arm64e"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::macho_arch;
+
+    #[test]
+    fn macho_arch_follows_script_target() {
+        assert_eq!(macho_arch("ios16"), "arm64");
+        assert_eq!(macho_arch("ios27"), "arm64e");
     }
 }
