@@ -1115,3 +1115,14 @@ lines are missing cosmetic properties. Fixed from the same log since: coredump k
 (0113), panic log buffer (0114). Still open and blocked on the next boot's evidence: the crash loop above
 (one `.ips`), GPU `frames +0` (0.1.37 plug-in proof lines), and the widget extension check-in timeouts at
 72538 s, which sit in the crash-loop/slow-validation bucket.
+
+Addendum (2026-12-09, second sweep of the same log, signatures counted): `AppleImage4: magazine[...] failed
+to read nonce slot data: 2` x12 is Image4 probing SEP nonce slots once at boot — expected with no SEP
+present (`init_data_protection: No SEP present on this device` follows); `failed to get filesystem info`
+x5 is fsck/mount on the sealed root before the Data mount (the settled fstab case above);
+`UMD_INIT: failed to read nextsession dict` once is user-manager init with no prior session dict;
+`Failed to retrieve info for kernel persona 99/100/199/200/1000` once each is the persona-kext probe
+missing the personas this kernel does not carry. None recurs per-daemon and none gates boot; do not
+re-open without a boot that stalls on them. The crash loop's harm (not its libxpc root cause) is
+suppressed since 0.1.45: `com.apple.locationd` joins `oneios-disable-jobs-add` on SM-S931* / 20F66
+(docs/s25.md, "Base S25 locationd crash loop (20F66)"); its `.ips` is still wanted.
