@@ -652,6 +652,7 @@ const GIVEN_KEYS: &[&str] = &[
     "pen-mirror",
     "sensors",
     "sensors-hz",
+    "s24-motion-coalesce",
     "sensors-light",
     "product-id",
     "memory-class",
@@ -711,6 +712,8 @@ const GIVEN_KEYS: &[&str] = &[
     "gpu-anim-hold-ms",
     "s26-gpu-refresh-budget",
     "s26-gpu-blob-prep",
+    "gpu-frame-offload",
+    "task-trim-pacing",
     "cpu-ui-hold-ms",
     "frame-gap-probe",
     "stop-loop",
@@ -898,6 +901,8 @@ pub struct Config {
     pub sensors: Sensors,
     /// sensors-hz=N (5..200, default 50): the accelerometer's and gyroscope's rate (the magnetometer's at most 25)
     pub sensors_hz: u32,
+    /// Rollback for cadence-limited delivery on positively identified SM-S928B / SM-S928U.
+    s24_motion_coalesce: bool,
     /// sensors-light=N: the hub's Nth ambient_light sensor; unset (auto): the first that does not say "rear"
     pub sensors_light: Option<u32>,
     /// product-id=auto|off (auto): /product product-id of an iOS 27 set without an identity tree: the iPhone18,2's
@@ -1036,6 +1041,10 @@ pub struct Config {
     pub gpu_anim_hold_ms: u32,
     pub s26_gpu_refresh_budget: bool,
     pub s26_gpu_blob_prep: bool,
+    /// Frame transfers outside the virtio-GPU core lock, scoped to a confirmed S25 Ultra model.
+    pub gpu_frame_offload: bool,
+    /// Paced task trimming under ordinary pressure, scoped to a confirmed S25 Ultra model.
+    pub task_trim_pacing: bool,
     /// cpu-ui-hold-ms (0, off): keeps the clamp of the last interactive turn for this many milliseconds
     /// at idle entry under uclamp-rule=work.
     pub cpu_ui_hold_ms: u32,
@@ -1092,7 +1101,8 @@ pub struct Config {
     pub host: Option<Host>,
     pub host_line: String,
     // The camera CPU-spin workaround is not safe to infer from an SM8650/board fallback.
-    s24_camera_spin_host: bool,
+    confirmed_s24_ultra_b: bool,
+    s24_motion_coalesce_host: bool,
     s25_plus_gpsd_loop_host: bool,
     s25_locationd_loop_host: bool,
     /// Non-fatal warnings collected while reading `xnuhost.conf` files (unknown keys, malformed lines): logged at start
@@ -1438,6 +1448,8 @@ impl Config {
             gpu_anim_hold_ms: 0,
             s26_gpu_refresh_budget: false,
             s26_gpu_blob_prep: false,
+            gpu_frame_offload: false,
+            task_trim_pacing: false,
             cpu_ui_hold_ms: 0,
             frame_gap_probe: false,
             stop_loop: StopLoop::Wait,
@@ -1463,7 +1475,9 @@ impl Config {
             host_root: String::new(),
             host: None,
             host_line: String::new(),
-            s24_camera_spin_host: false,
+            confirmed_s24_ultra_b: false,
+            s24_motion_coalesce_host: false,
+            s24_motion_coalesce: true,
             s25_plus_gpsd_loop_host: false,
             s25_locationd_loop_host: false,
             conf_warnings: Vec::new(),
@@ -1631,6 +1645,7 @@ impl Config {
             "pen-mirror" => self.pen_mirror = flag(value)?,
             "sensors" => self.sensors = named(Sensors::parse(value))?,
             "sensors-hz" => self.sensors_hz = number(value, 5, 200)?,
+            "s24-motion-coalesce" => self.s24_motion_coalesce = flag(value)?,
             "sensors-light" => {
                 self.sensors_light = if value == "auto" { None } else { Some(number(value, 0, 7)?) };
             }
@@ -1741,6 +1756,8 @@ impl Config {
             "gpu-anim-hold-ms" => self.gpu_anim_hold_ms = number(value, 0, 10_000)?,
             "s26-gpu-refresh-budget" => self.s26_gpu_refresh_budget = flag(value)?,
             "s26-gpu-blob-prep" => self.s26_gpu_blob_prep = flag(value)?,
+            "gpu-frame-offload" => self.gpu_frame_offload = flag(value)?,
+            "task-trim-pacing" => self.task_trim_pacing = flag(value)?,
             "cpu-ui-hold-ms" => self.cpu_ui_hold_ms = number(value, 0, 10_000)?,
             "frame-gap-probe" => self.frame_gap_probe = flag(value)?,
             "stop-loop" => self.stop_loop = named(StopLoop::parse(value))?,
@@ -1980,6 +1997,7 @@ impl Config {
         // sensors=, sensors-hz=, sensors-light= of the image set: how a phone session turns the sensor hub off (sensors=off) or to ssc.
         take!(self, image, "sensors", sensors);
         take!(self, image, "sensors-hz", sensors_hz);
+        take!(self, image, "s24-motion-coalesce", s24_motion_coalesce);
         take!(self, image, "sensors-light", sensors_light);
         take!(self, image, "product-id", product_id);
         take!(self, image, "memory-class", memory_class);
@@ -2123,6 +2141,14 @@ impl Config {
         take!(self, image, "gpu-anim-hold-ms", gpu_anim_hold_ms);
         take!(self, image, "s26-gpu-refresh-budget", s26_gpu_refresh_budget);
         take!(self, image, "s26-gpu-blob-prep", s26_gpu_blob_prep);
+        take!(self, image, "gpu-frame-offload", gpu_frame_offload);
+        take!(self, image, "task-trim-pacing", task_trim_pacing);
+        // These experiments are S25 Ultra only. A SoC/platform match (or a forced row with a different model)
+        // cannot opt in another phone. Explicit zero wins, including from an existing configuration.
+        self.gpu_frame_offload = device.gpu_frame_offload
+            && ((!self.given("gpu-frame-offload") && !image.given("gpu-frame-offload")) || self.gpu_frame_offload);
+        self.task_trim_pacing = device.task_trim_pacing
+            && ((!self.given("task-trim-pacing") && !image.given("task-trim-pacing")) || self.task_trim_pacing);
         if !self.given("s26-gpu-refresh-budget") && !image.given("s26-gpu-refresh-budget") {
             self.s26_gpu_refresh_budget = device.s26_gpu_refresh_budget;
         }
@@ -2639,7 +2665,8 @@ impl Config {
             self.host_root = image.host_root.clone();
         }
         self.host = None;
-        self.s24_camera_spin_host = false;
+        self.confirmed_s24_ultra_b = false;
+        self.s24_motion_coalesce_host = false;
         self.s25_plus_gpsd_loop_host = false;
         self.s25_locationd_loop_host = false;
         let (entry, facts, why) =
@@ -2677,7 +2704,15 @@ impl Config {
             return Ok((device, auto_backend));
         };
         self.host = Some(Host(entry));
-        self.s24_camera_spin_host = entry.name == "galaxy-s24-ultra" && facts.model.eq_ignore_ascii_case("SM-S928B");
+        if entry.name == "galaxy-s25-ultra"
+            && facts.model.as_bytes().get(..7).is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"SM-S938"))
+        {
+            device.gpu_frame_offload = true;
+            device.task_trim_pacing = true;
+        }
+        self.confirmed_s24_ultra_b = entry.name == "galaxy-s24-ultra" && facts.model.eq_ignore_ascii_case("SM-S928B");
+        self.s24_motion_coalesce_host = entry.name == "galaxy-s24-ultra"
+            && ["SM-S928B", "SM-S928U"].iter().any(|model| facts.model.eq_ignore_ascii_case(model));
         self.s25_plus_gpsd_loop_host = entry.name == "galaxy-s25-plus" && facts.model.eq_ignore_ascii_case("SM-S936B");
         self.s25_locationd_loop_host =
             entry.name == "galaxy-s25" && facts.model.to_ascii_uppercase().starts_with("SM-S931");
@@ -2742,10 +2777,24 @@ impl Config {
         })
     }
 
+    /// Route the native touch firmware's wake event on the physically identified S24 Ultra (SM-S928B) only.
+    pub(crate) fn s24_wake_gesture(&self) -> bool {
+        self.confirmed_s24_ultra_b && self.session_mode == SessionMode::Takeover && self.touch_exclusive
+    }
+
+    /// Automatic candidate applies only to the SM-S928B where the orientation churn was captured.
+    pub(crate) fn s24_motion_stability(&self) -> bool {
+        self.confirmed_s24_ultra_b
+    }
+
+    pub(crate) fn s24_motion_coalesce(&self) -> bool {
+        self.s24_motion_coalesce_host && self.s24_motion_coalesce
+    }
+
     /// Work around the camera daemon retrying missing Metal pipelines, only on the tested SM-S928B / 24B156
     /// 3D Takeover/DRM path. Reuse the kernel's pre-launchd list. Never truncate a label or make boot fail.
     pub fn apply_s24_camera_workaround(&mut self, build: Option<&str>, have_3d: bool, size: usize) -> bool {
-        if !self.s24_camera_spin_host
+        if !self.confirmed_s24_ultra_b
             || build != Some("24B156")
             || !have_3d
             || self.session_mode != SessionMode::Takeover
@@ -3649,6 +3698,8 @@ impl Config {
             "gpu-down" => self.gpu_down.as_str().to_string(),
             "s26-gpu-refresh-budget" => on(self.s26_gpu_refresh_budget),
             "s26-gpu-blob-prep" => on(self.s26_gpu_blob_prep),
+            "gpu-frame-offload" => on(self.gpu_frame_offload),
+            "task-trim-pacing" => on(self.task_trim_pacing),
             "gpu-kgsl-ui-rb" => on(self.gpu_kgsl_ui_rb),
             "gpu-off-level" => on(self.gpu_off_level),
             "gpu-blob-entries" => self.gpu_blob_entries.to_string(),

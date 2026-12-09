@@ -66,6 +66,40 @@ const TURNIP_CROSS_ARGS_DARWIN: &str = r"''.join('%s = %r\n' % (k, flags + ([] i
 const TURNIP_CROSS_ARGS_WHY: &str =
     "Mesa's cross c/cpp/objc args get -D_DARWIN_C_SOURCE (flex 2.6.10's scanners define _POSIX_C_SOURCE, which hides Darwin's Dl_info from ir3_lexer.c)";
 
+/// OneiOS-owned additions applied after the public UniXNU pin's patch list, in order.
+/// Used for both Rust staging and the generated compiler manifest.
+pub const MESA_PATCHES: &[&str] = &[
+    "trace-turnip-init.patch",
+    // userland/metal/turnip-idle-bo-cache.patch: the idle trim of Turnip's BO cache, applied after the trace patch.
+    "turnip-idle-bo-cache.patch",
+    // userland/metal/turnip-submit-split.patch (Droid-VM/UniXNU fb9fb47): a kernel submission ends only where a
+    // command buffer begins, after the idle one.
+    "turnip-submit-split.patch",
+    // userland/metal/turnip-clear-unused-sp-xs-bases.patch (Mesa 78fd465c, CHIP >= A8XX): clear unused SP_xS_BASEs.
+    "turnip-clear-unused-sp-xs-bases.patch",
+    // userland/metal/turnip-a8xx-no-fs-tex-prefetch.patch (CHIP.A8XX): disable has_fs_tex_prefetch on a8xx_base (Adreno 830).
+    "turnip-a8xx-no-fs-tex-prefetch.patch",
+    // userland/metal/turnip-a8xx-bindless-invalidate.patch (CHIP >= A8XX): emit SP_{GFX,CS}_BINDLESS_INVALIDATE on descriptor bind / init / r3d.
+    "turnip-a8xx-bindless-invalidate.patch",
+    // userland/metal/turnip-a830-double-pvtmem.patch (Mesa 791d6d0f, QCTDD10982019, a8xx gen1 only): double per-SP size of per-wave private memory layout.
+    "turnip-a830-double-pvtmem.patch",
+    // userland/metal/turnip-gmem-mutable-swap.patch: GMEM swap fixup, linear view->is_mutable, unpadded attachments, lazy BO GMEM preference.
+    "turnip-gmem-mutable-swap.patch",
+    // userland/metal/turnip-darwin-lazy-mappable-and-ro.patch: lazy BLOB_FLAG_MAPPABLE on BoAlloc, "map"/"idl"/"act" GEM_SET_NAME hints, MSM_BO_GPU_READONLY propagation.
+    "turnip-darwin-lazy-mappable-and-ro.patch",
+    // userland/metal/turnip-descriptor-set-align.patch (Mesa cd38201d): 64-byte bindless descriptor-set alignment + alloc_high=false on reset.
+    "turnip-descriptor-set-align.patch",
+    // userland/metal/turnip-dynamic-feedback-gmem.patch: prevent tu6_draw_common early exit skipping dynamic feedback-loop disable_gmem on Adreno 750.
+    "turnip-dynamic-feedback-gmem.patch",
+    // userland/metal/turnip-a750-sysmem-clear-coherency.patch: Adreno 750 has_generic_clear SYSMEM CCU flush + conditional BLIT cache clean.
+    "turnip-a750-sysmem-clear-coherency.patch",
+    // userland/metal/turnip-a750-sysmem-prim-mode.patch: Adreno 750 dynamic FLUSH_PER_OVERLAP override on dynamic feedback / input-attachment draws.
+    "turnip-a750-sysmem-prim-mode.patch",
+    // emiliauh/OneiOS fa97c5b76: bind each client to the address range returned by its live connection.
+    "turnip-darwin-device-va-refresh.patch",
+    "turnip-darwin-live-va-diagnostic.patch",
+];
+
 /// `ios metal-stage-edit ROOT HOOKS JOBS KNOWS [--rt]`: what build.sh's `stage` changes in the staged copy ROOT. With `rt`, the
 /// plug-in script links the bridge on metal2vulkan-rt (userland/metal/rt/build.sh ios builds it into the place the script
 /// reads) instead of building the old one.
@@ -78,32 +112,12 @@ pub fn stage_edit(root: &Path, hooks: &Path, jobs: &str, knows: bool, rt: bool) 
     match &mut source {
         Value::Object(m) => match m.get_mut("patches") {
             Some(Value::Array(a)) => {
-                a.push(Value::String("patches/mesa/trace-turnip-init.patch".into()));
-                // userland/metal/turnip-idle-bo-cache.patch: the idle trim of Turnip's BO cache, applied after the trace patch.
-                a.push(Value::String("patches/mesa/turnip-idle-bo-cache.patch".into()));
-                // userland/metal/turnip-submit-split.patch (Droid-VM/UniXNU fb9fb47): a kernel submission ends only where a
-                // command buffer begins, after the idle one.
-                a.push(Value::String("patches/mesa/turnip-submit-split.patch".into()));
-                // userland/metal/turnip-clear-unused-sp-xs-bases.patch (Mesa 78fd465c, CHIP >= A8XX): clear unused SP_xS_BASEs.
-                a.push(Value::String("patches/mesa/turnip-clear-unused-sp-xs-bases.patch".into()));
-                // userland/metal/turnip-a8xx-no-fs-tex-prefetch.patch (CHIP.A8XX): disable has_fs_tex_prefetch on a8xx_base (Adreno 830).
-                a.push(Value::String("patches/mesa/turnip-a8xx-no-fs-tex-prefetch.patch".into()));
-                // userland/metal/turnip-a8xx-bindless-invalidate.patch (CHIP >= A8XX): emit SP_{GFX,CS}_BINDLESS_INVALIDATE on descriptor bind / init / r3d.
-                a.push(Value::String("patches/mesa/turnip-a8xx-bindless-invalidate.patch".into()));
-                // userland/metal/turnip-a830-double-pvtmem.patch (Mesa 791d6d0f, QCTDD10982019, a8xx gen1 only): double per-SP size of per-wave private memory layout.
-                a.push(Value::String("patches/mesa/turnip-a830-double-pvtmem.patch".into()));
-                // userland/metal/turnip-gmem-mutable-swap.patch: GMEM swap fixup, linear view->is_mutable, unpadded attachments, lazy BO GMEM preference.
-                a.push(Value::String("patches/mesa/turnip-gmem-mutable-swap.patch".into()));
-                // userland/metal/turnip-darwin-lazy-mappable-and-ro.patch: lazy BLOB_FLAG_MAPPABLE on BoAlloc, "map"/"idl"/"act" GEM_SET_NAME hints, MSM_BO_GPU_READONLY propagation.
-                a.push(Value::String("patches/mesa/turnip-darwin-lazy-mappable-and-ro.patch".into()));
-                // userland/metal/turnip-descriptor-set-align.patch (Mesa cd38201d): 64-byte bindless descriptor-set alignment + alloc_high=false on reset.
-                a.push(Value::String("patches/mesa/turnip-descriptor-set-align.patch".into()));
-                // userland/metal/turnip-dynamic-feedback-gmem.patch: prevent tu6_draw_common early exit skipping dynamic feedback-loop disable_gmem on Adreno 750.
-                a.push(Value::String("patches/mesa/turnip-dynamic-feedback-gmem.patch".into()));
-                // userland/metal/turnip-a750-sysmem-clear-coherency.patch: Adreno 750 has_generic_clear SYSMEM CCU flush + conditional BLIT cache clean.
-                a.push(Value::String("patches/mesa/turnip-a750-sysmem-clear-coherency.patch".into()));
-                // userland/metal/turnip-a750-sysmem-prim-mode.patch: Adreno 750 dynamic FLUSH_PER_OVERLAP override on dynamic feedback / input-attachment draws.
-                a.push(Value::String("patches/mesa/turnip-a750-sysmem-prim-mode.patch".into()));
+                for name in MESA_PATCHES {
+                    let path = format!("patches/mesa/{name}");
+                    if !a.iter().any(|entry| matches!(entry, Value::String(existing) if existing == &path)) {
+                        a.push(Value::String(path));
+                    }
+                }
             }
             _ => bail!("{}: no list \"patches\"", pins.display()),
         },
@@ -1351,6 +1365,19 @@ fn frontend_camera_edits(rt: bool) -> Vec<(&'static str, String, &'static str)> 
                 "  id<MTLDevice> device=gDeviceObject;if(!device)return;\n",
                 "  std::vector<id<MTLLibrary>> loaded;\n",
                 "  for(const std::string &file:libraries){NSError *e=nil;id<MTLLibrary> l=[device newLibraryWithFile:[NSString stringWithUTF8String:file.c_str()] error:&e];if(l)loaded.push_back(l);}\n",
+                "  // This cache is private to replay; foreground/archive callers and pipeline keys are unchanged.\n",
+                "  using FunctionCache=std::unordered_map<std::string,id<MTLFunction>>;\n",
+                "  std::vector<FunctionCache> functions(loaded.size());\n",
+                "  const size_t maxFunctions=256;size_t cached=0,resolved=0,reused=0;\n",
+                "  auto resolve=[&](size_t i,const std::string &token,const std::string &constants,MTLFunctionConstantValues *values) {\n",
+                "   // token includes SOURCE@SPECIALIZED, and library slot is part of the identity.\n",
+                "   std::string key=token;key.push_back('\\0');key+=constants;\n",
+                "   auto &cache=functions[i];auto it=cache.find(key);\n",
+                "   if(it!=cache.end()){reused++;return it->second;}\n",
+                "   resolved++;id<MTLFunction> function=oneiosPrewarmFunction(loaded[i],token,values);\n",
+                "   if(function && cached<maxFunctions){cache.emplace(std::move(key),function);cached++;}\n",
+                "   return function;  // preserve lookup order, and retry every miss as before\n",
+                "  };\n",
                 "  unsigned made=0,refused=0,kept=0;size_t done=0;\n",
                 "  for(const std::string &text:lines) {\n",
                 "   if(++done>oneiosKeptMost())break;\n",
@@ -1361,12 +1388,12 @@ fn frontend_camera_edits(rt: bool) -> Vec<(&'static str, String, &'static str)> 
                 "    MTLFunctionConstantValues *vc=nil,*fc=nil;\n",
                 "    if(!oneiosPrewarmConstants(p.vertexConstants,&vc) || !oneiosPrewarmConstants(p.fragmentConstants,&fc)){refused++;continue;}\n",
                 "    bool found=false;\n",
-                "    for(id<MTLLibrary> library:loaded) {\n",
-                "     id<MTLFunction> vf=oneiosPrewarmFunction(library,p.vertex,vc);\n",
+                "    for(size_t i=0;i<loaded.size();i++) {\n",
+                "     id<MTLFunction> vf=resolve(i,p.vertex,p.vertexConstants,vc);\n",
                 "     if(!vf)continue;\n",
                 "     id<MTLFunction> ff=nil;\n",
                 "     if(p.fragment!=\"-\" && !p.fragment.empty()) {\n",
-                "      ff=oneiosPrewarmFunction(library,p.fragment,fc);\n",
+                "      ff=resolve(i,p.fragment,p.fragmentConstants,fc);\n",
                 "      if(!ff)continue;\n",
                 "     }\n",
                 "     d.vertexFunction=vf;d.fragmentFunction=ff;found=true;break;\n",
@@ -1382,6 +1409,7 @@ fn frontend_camera_edits(rt: bool) -> Vec<(&'static str, String, &'static str)> 
                 "  }\n",
                 "  NBLOG(@\"native-metal: prewarm: %u of %zu descriptors made in %llu ms (%u refused, %u already kept)\",made,lines.size(),\n",
                 "        (unsigned long long)((nowUs()-began)/1000),refused,kept);\n",
+                "  NBLOG(@\"native-metal: prewarm functions: %zu resolved, %zu reused, %zu retained\",resolved,reused,cached);\n",
                 "  if(oneiosArchiveOn())oneiosArchiveSay(\"at the boot pass's end\");\n",
                 "  oneiosCacheSay(\"at the boot pass's end\");\n",
                 " });\n",
@@ -2300,6 +2328,12 @@ mod tests {
         assert!(text.contains("nmb_heap_new_texture_swizzle("));
         assert!(text.contains("@property(nonatomic,copy) NSString *sourceName;"));
         assert!(text.contains("prewarm2.log"));
+        assert!(text.contains("std::vector<FunctionCache> functions(loaded.size())"));
+        assert!(text.contains("if(function && cached<maxFunctions)"));
+        assert!(text.contains("resolve(i,p.vertex,p.vertexConstants,vc)"));
+        assert!(text.contains("resolve(i,p.fragment,p.fragmentConstants,fc)"));
+        assert!(text.contains("native-metal: prewarm functions:"));
+
         assert!(text.contains("getenv(\"ONEIOS_PREWARM\");return v && !strcmp(v,\"1\")"));
         assert!(text.contains("getenv(\"ONEIOS_PREWARM_ARCHIVE\");return v && !strcmp(v,\"1\")"));
         assert!(text.contains("native-metal: shader cache (%s):"));

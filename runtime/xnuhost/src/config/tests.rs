@@ -1393,12 +1393,39 @@ fn host_clear(mut c: Config) -> Config {
     c.host_props.clear();
     c.host_root.clear();
     c.host_line.clear();
-    c.s24_camera_spin_host = false;
+    c.confirmed_s24_ultra_b = false;
+    c.s24_motion_coalesce_host = false;
     c.s25_plus_gpsd_loop_host = false;
     c.s25_locationd_loop_host = false;
+    c.gpu_frame_offload = false;
+    c.task_trim_pacing = false;
     c.host = None;
     c.given.remove("host-device");
     c
+}
+
+#[test]
+fn s24_motion_coalesce_is_scoped_and_can_be_disabled() {
+    let dir = testdir("s24-motion-coalesce");
+    let image = image_set(&dir, "host-image");
+    let meminfo = dir.join("meminfo");
+    write(&meminfo, "MemTotal:       11746000 kB\nMemAvailable:    9000000 kB\n");
+    let rig = HostRig { image, meminfo: meminfo.to_str().unwrap().into(), root: dir.to_str().unwrap().into() };
+    for model in ["SM-S928B", "SM-S928U"] {
+        let props = host_props(&dir, model, model, "SM8650");
+        let detected = rig.finish(Some(&props), None, None).unwrap();
+        assert!(detected.s24_motion_coalesce());
+        assert_eq!(detected.s24_motion_stability(), model == "SM-S928B");
+        assert!(!rig.finish(Some(&props), None, Some("s24-motion-coalesce=0")).unwrap().s24_motion_coalesce());
+    }
+    assert!(!rig.finish(None, Some("galaxy-s24-ultra"), None).unwrap().s24_motion_stability());
+    // Neither a related variant nor forcing the same host profile is sufficient.
+    let props = host_props(&dir, "u1", "SM-S928U1", "SM8650");
+    assert!(!rig.finish(Some(&props), Some("galaxy-s24-ultra"), None).unwrap().s24_motion_stability());
+    assert!(!rig
+        .finish(Some(&props), Some("galaxy-s24-ultra"), Some("s24-motion-coalesce=1"))
+        .unwrap()
+        .s24_motion_coalesce());
 }
 
 #[test]
@@ -1713,13 +1740,17 @@ fn host_device() {
     assert_eq!(c.encoder, Encoder::Auto);
     assert_eq!(c.session_mode, SessionMode::Takeover);
     assert!(c.touch_exclusive);
+    assert!(c.clocks_top_oneui && c.gpu_level == GpuLevel::Deadline);
+    assert_eq!((c.gpu_anim_hold_ms, c.cpu_ui_hold_ms), (400, 100));
+    assert_eq!((c.thermal_cap_uclamp_max, c.thermal_cap_dwell_ms), (Some(320), 60_000));
     assert!(c.boot_args.contains("oneios-hid-buttons-builtin=1") && c.boot_args.contains("oneios-button-haptics=1"));
     assert!(c.boot_args.contains("oneios-malloc-reclaim=backboardd,SpringBoard"));
     assert!(c.hw.choose(Bridge::Thermal, Backend::Unset).0 == Backend::Treble && c.hw.fallback_allowed());
     assert!(
         c.host_line.contains("; defaults: panel-fallback=1080x2340@120, corner-radius=34, boot-args-add=")
             && c.host_line
-                .contains("thermal-cap-uclamp-max=448, thermal-cap-dwell-ms=120000, ONEIOS_THERMAL_SOC_TRIPS=1"),
+                .contains("thermal-cap-uclamp-max=320, thermal-cap-dwell-ms=60000, ONEIOS_THERMAL_SOC_TRIPS=1")
+            && c.host_line.contains("ONEIOS_THERMAL_SKIN=39,42,44,46,47"),
         "{}",
         c.host_line
     );
@@ -1729,6 +1760,25 @@ fn host_device() {
     assert!(
         c2.panel_fallback.unwrap().width == 1260 && c2.host_line.contains("panel-fallback=1080x2340@120 not taken")
     );
+    // The safer device default must not override existing workload-specific settings.
+    let override_cfg = rig
+        .finish_sets(
+            Some(&props),
+            None,
+            &[
+                "clocks-top=hardware",
+                "gpu-level=hold",
+                "gpu-anim-hold-ms=1200",
+                "cpu-ui-hold-ms=250",
+                "thermal-cap-uclamp-max=448",
+                "thermal-cap-dwell-ms=120000",
+            ],
+        )
+        .unwrap();
+    assert!(!override_cfg.clocks_top_oneui && override_cfg.gpu_level == GpuLevel::Hold);
+    assert_eq!((override_cfg.gpu_anim_hold_ms, override_cfg.cpu_ui_hold_ms), (1200, 250));
+    assert_eq!((override_cfg.thermal_cap_uclamp_max, override_cfg.thermal_cap_dwell_ms), (Some(448), 120_000));
+    assert_eq!(c.display_mode(None), override_cfg.display_mode(None));
     let mut c = host_clear(c);
     // The row's additions are the S25's boot arguments too; clear them to compare with today's config.
     c.boot_args_add.clear();
@@ -1745,6 +1795,7 @@ fn host_device() {
     c.sensors_hz = 50;
     c.ram_session_reserve = off.ram_session_reserve;
     c.ram_fit = off.ram_fit;
+    c.clocks_top_oneui = false;
     c.thermal_cap_uclamp_max = None;
     c.thermal_cap_dwell_ms = 0;
     c.boot_args = off.boot_args.clone();
@@ -2280,7 +2331,7 @@ fn session_mode() {
     );
     assert_eq!(
         host_info_line(&rig, &s25, None),
-        "host-info: device=galaxy-s25 takeover=yes (matched by ro.product.model=SM-S931B)"
+        "host-info: device=galaxy-s25 takeover=yes clocks-top=oneui (matched by ro.product.model=SM-S931B)"
     );
     assert_eq!(
         host_info_line(&rig, &s25p, None),
@@ -3776,4 +3827,32 @@ fn s26_gpu_experiments_are_explicit() {
     assert!(c.s26_gpu_refresh_budget && c.s26_gpu_blob_prep);
     c.set("s26-gpu-refresh-budget", "0").unwrap();
     assert!(!c.s26_gpu_refresh_budget && c.s26_gpu_blob_prep);
+}
+
+#[test]
+fn s25_ultra_perf_defaults_are_scoped_and_reversible() {
+    let dir = testdir("s25u-performance");
+    let image = image_set(&dir, "host-image");
+    let meminfo = dir.join("meminfo");
+    write(&meminfo, "MemTotal:       11746000 kB\nMemAvailable:    9000000 kB\n");
+    let rig = HostRig { image, meminfo: meminfo.to_str().unwrap().into(), root: dir.to_str().unwrap().into() };
+    let s25u = host_props(&dir, "s25u", "SM-S938U", "SM8750");
+    let cfg = rig.finish(Some(&s25u), None, None).unwrap();
+    assert!(cfg.gpu_frame_offload && cfg.task_trim_pacing);
+    let cfg = rig.finish_sets(Some(&s25u), None, &["gpu-frame-offload=0", "task-trim-pacing=0"]).unwrap();
+    assert!(!cfg.gpu_frame_offload && !cfg.task_trim_pacing);
+    for (name, model, soc) in [
+        ("s24u", "SM-S928B", "SM8650"),
+        ("s25", "SM-S931B", "SM8750"),
+        ("s25p", "SM-S936B", "SM8750"),
+        ("s26u", "SM-S948B", "SM8850"),
+        ("soc-only", "", "SM8750"),
+    ] {
+        let other = host_props(&dir, name, model, soc);
+        let cfg = rig
+            .finish_sets(Some(&other), Some("galaxy-s25-ultra"), &["gpu-frame-offload=1", "task-trim-pacing=1"])
+            .unwrap();
+        assert!(!cfg.gpu_frame_offload && !cfg.task_trim_pacing);
+    }
+    fs::remove_dir_all(dir).ok();
 }
