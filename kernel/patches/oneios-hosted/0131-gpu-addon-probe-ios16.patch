@@ -1,0 +1,24 @@
+diff --git a/bsd/kern/kern_exec.c b/bsd/kern/kern_exec.c
+--- a/bsd/kern/kern_exec.c
++++ b/bsd/kern/kern_exec.c
+@@ -10620,10 +10620,19 @@ native_gpu_addon_prepare(proc_t p, user_addr_t scratch)
+ 	 */
+ 	static const char seed_source[] = "/private/var/oneios/addons/Extensions";
+ 	/* 0090: only an addon that carries the Metal plug-in (files under addons/) takes the folder from the seed's. */
+ 	const int from_addon = oneios_addon_metal_files > 0;
++	/*
++	 * OneiOS hosted (0131): the sealed entry probed through the union is this image's own driver. 0031 named
++	 * iPhone18,2's AGXMetalG18P.bundle; a 20F66 image (oneios-legacy-registered-ports=1, 0068) seals
++	 * AGXMetalA11.bundle instead, so the probe failed at stage 3 (status 2) on the S25's first 16.5 boot and
++	 * the plug-in visibility check never ran, though the union had mounted.
++	 */
++	uint32_t legacy_ports = 0;
++	PE_parse_boot_argn("oneios-legacy-registered-ports", &legacy_ports, sizeof(legacy_ports));
++	const char *sealed = legacy_ports ? "/System/Library/Extensions/AGXMetalA11.bundle" : "/System/Library/Extensions/AGXMetalG18P.bundle";
+ 	oneios_gpu_clients_file(from_addon ? extensions_source : seed_source);     /* 0039 */
+ 	native_gpu_addon_mount(p, scratch, 0x400, from_addon ? extensions_source : seed_source,
+ 	    from_addon ? sizeof(extensions_source) : sizeof(seed_source), extensions_point, sizeof(extensions_point),
+-	    "/System/Library/Extensions/AGXMetalG18P.bundle",
++	    sealed,
+ 	    "/System/Library/Extensions/NativeAdrenoMetal.bundle/Info.plist", &native_gpu_addon_stage,
+ 	    &native_gpu_addon_status);

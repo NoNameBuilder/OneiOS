@@ -1,0 +1,22 @@
+diff --git a/osfmk/kern/debug.c b/osfmk/kern/debug.c
+--- a/osfmk/kern/debug.c
++++ b/osfmk/kern/debug.c
+@@ -517,5 +517,18 @@
+ #if defined(__arm64__)
++#if XNU_HOSTED
++	/* OneiOS hosted (0134): the tree has no iBoot panic region (no /pram node, no
++	 * chosen/embedded-panic-log-size), so gPanicBase stayed 0 and debug_log_init bailed
++	 * (S25 16.5 log 9: "Error!! gPanicBase is still not initialized" x2), leaving the
++	 * panic log buffer unset all boot. Point it at a static buffer instead, the size
++	 * iBoot hands over on phones (0x80000). ponytail: a DT pram region is the upgrade. */
++	if (!gPanicBase) {
++		static char oneios_panic_buf[0x80000];
++		gPanicBase = (vm_offset_t)oneios_panic_buf;
++		gPanicSize = (unsigned int)sizeof(oneios_panic_buf);
++		panic_info = (struct embedded_panic_header *)oneios_panic_buf;
++	}
++#endif
+ 	if (!gPanicBase) {
+ 		printf("debug_log_init: Error!! gPanicBase is still not initialized\n");
+ 		return;
+ 	}

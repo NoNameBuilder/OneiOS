@@ -10,7 +10,7 @@
 //! (size_limit_mb, list_limit), several in a row where it does not.
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use xh_core::bytes::le;
 
 pub use drm2kgsl_sys::Errno;
@@ -75,6 +75,25 @@ pub trait Gpu3d: Send + Sync {
         size: u64,
         entries: &[Entry],
     ) -> Result<(), Errno>;
+    /// Only the KGSL renderer supports preparing dma-bufs outside the command lane.
+    /// Preparation must not touch resource tables, context state, or the renderer.
+    fn prepare_guest_blob(&self, _entries: &[Entry]) -> Option<Vec<Chunk>> {
+        None
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn commit_guest_blob(
+        &self,
+        _ctx: u32,
+        _res: u32,
+        _mem: u32,
+        _flags: u32,
+        _blob_id: u64,
+        _size: u64,
+        _entries: &[Entry],
+        _chunks: Vec<Chunk>,
+    ) -> Result<(), Errno> {
+        Err(Errno(libc::EOPNOTSUPP))
+    }
     /// Where a host blob is in the pool the guest knows (/arm-io/virtio-gpu drm-host-pool), and how to cache it.
     fn map_blob(&self, res: u32) -> Result<(u64, u32), Errno>;
     fn attach(&self, ctx: u32, res: u32, attach: bool) -> Result<(), Errno>;
@@ -86,16 +105,20 @@ pub trait Gpu3d: Send + Sync {
     fn hint(&self, _ctx: u32, _hint: [u8; 3]) {}
     /// Set by the device before the first context.
     fn set_retire(&self, retire: Retire);
+    /// Quiesces renderer power holds / clock boosts on session teardown (non-blocking).
+    fn shutdown(&self) {}
 }
 
 /// A log line of the renderer: level 0 error, 1 info, 2 debug.
 pub type LogFn = fn(level: u8, line: &str);
 
-/// drm2kgsl on /dev/kgsl-3d0 (gpu3d_kgsl.rs). Guest pages are imported through /dev/udmabuf from the RAM memfd
-/// (`ram_fd`, guest physical `ram_phys` at offset 0, `ram_size` bytes); host blobs (the contexts' shmem) are carved from
-/// the pool, a range of that memfd the kernel does not use: guest physical `pool_pa`, `pool_size` bytes, mapped at
-/// `pool_host` here. The memfd must carry F_SEAL_SHRINK (udmabuf refuses one without). Err(why) when there is no KGSL,
-/// no udmabuf, no dma heap or no drm2kgsl in this build. One per process.
+/// drm2kgsl on /dev/kgsl-3d0 (gpu3d_kgsl.rs), with automatic fallback to the pure-Rust KGSL SVM (`USE_CPU_MAP`)
+/// renderer (gpu3d_kgsl_svm.rs) on 4.14/4.19 kernels without /dev/udmabuf, /dev/dma_heap/system, or
+/// `KGSL_MEMFLAGS_VBO`. Guest pages are imported through /dev/udmabuf from the RAM memfd (`ram_fd`, guest physical
+/// `ram_phys` at offset 0, `ram_size` bytes); host blobs (the contexts' shmem) are carved from the pool, a range of
+/// that memfd the kernel does not use: guest physical `pool_pa`, `pool_size` bytes, mapped at `pool_host` here. The
+/// memfd must carry F_SEAL_SHRINK (udmabuf refuses one without). Err(why) when there is no KGSL, or neither drm2kgsl
+/// nor the KGSL SVM fallback can open. One per process.
 pub fn kgsl_open(
     ram_fd: RawFd,
     ram_phys: u64,
@@ -105,13 +128,25 @@ pub fn kgsl_open(
     pool_size: u64,
     log: LogFn,
 ) -> Result<Box<dyn Gpu3d>, String> {
-    if !drm2kgsl_sys::AVAILABLE {
-        return Err(
-            "this build has no drm2kgsl (external/virglrenderer was absent: scripts/setup/get-references.sh virglrenderer)"
-                .into(),
-        );
+    let d2k_err = if drm2kgsl_sys::AVAILABLE {
+        match crate::gpu3d_kgsl::open(ram_fd, ram_phys, ram_size, pool_host, pool_pa, pool_size, log) {
+            Ok(renderer) => return Ok(renderer),
+            Err(e) => e,
+        }
+    } else {
+        "this build has no drm2kgsl (external/virglrenderer was absent: scripts/setup/get-references.sh virglrenderer)"
+            .to_owned()
+    };
+    if std::path::Path::new("/dev/kgsl-3d0").exists() {
+        match crate::gpu3d_kgsl_svm::open(ram_fd, ram_phys, ram_size, pool_host, pool_pa, pool_size, log) {
+            Ok(renderer) => {
+                log(1, &format!("gpu: drm2kgsl unavailable ({d2k_err}); using KGSL SVM (USE_CPU_MAP) 3D renderer"));
+                return Ok(renderer);
+            }
+            Err(svm_err) => return Err(format!("{d2k_err}; kgsl-svm fallback: {svm_err}")),
+        }
     }
-    crate::gpu3d_kgsl::open(ram_fd, ram_phys, ram_size, pool_host, pool_pa, pool_size, log)
+    Err(d2k_err)
 }
 
 /// The amdgpu native context on the render node `node` (gpu3d_amdgpu.rs: the Galaxy A56's Xclipse), over the same
@@ -140,6 +175,17 @@ const MAX_BYTES: u64 = 64 << 20; // the kernel's defaults; a host that allows mo
 const MAX_RUNS: u32 = 1024;
 static LIMIT_BYTES: AtomicU64 = AtomicU64::new(0);
 static LIMIT_RUNS: AtomicU32 = AtomicU32::new(0);
+/// Persistent `/dev/udmabuf` device fd reused across blobs instead of open()+close() per blob.
+static UDMABUF_DEV: OnceLock<OwnedFd> = OnceLock::new();
+
+fn udmabuf_dev() -> Result<RawFd, Errno> {
+    if let Some(fd) = UDMABUF_DEV.get() {
+        return Ok(fd.as_raw_fd());
+    }
+    let fd = drm2kgsl_sys::sys::open(c"/dev/udmabuf", libc::O_RDWR | libc::O_CLOEXEC)
+        .map_err(|e| Errno(e.raw_os_error().unwrap_or(libc::EIO)))?;
+    Ok(UDMABUF_DEV.get_or_init(|| fd).as_raw_fd())
+}
 
 /// One udmabuf of a blob: its descriptor and size.
 #[derive(Debug)]
@@ -256,13 +302,14 @@ fn udmabufs_at(
             return Err(Errno(libc::EINVAL));
         }
     }
-    let mut list = UdmabufList::new(max_runs);
+    // Each input entry can contribute at most one run to any individual chunk.
+    let list_runs = entries.len().min(max_runs as usize) as u32;
+    let mut list = UdmabufList::new(list_runs);
     let mut chunks = Vec::new();
-    let dev = drm2kgsl_sys::sys::open(c"/dev/udmabuf", libc::O_RDWR | libc::O_CLOEXEC)
-        .map_err(|e| Errno(e.raw_os_error().unwrap_or(libc::EIO)))?;
+    let dev = udmabuf_dev()?;
     let mut bytes = 0u64;
     let mut done = |list: &mut UdmabufList, bytes: &mut u64| -> Result<(), Errno> {
-        let fd = create_list(dev.as_raw_fd(), list);
+        let fd = create_list(dev, list);
         if fd < 0 {
             return Err(Errno::last());
         }
@@ -336,8 +383,82 @@ pub fn udmabuf(ram_fd: RawFd, ram_phys: u64, ram_size: u64, entries: &[Entry]) -
     Ok(chunks.pop().unwrap().fd)
 }
 
+/// Guard space at the start of `drm-host-pool` (never allocated to host blobs).
+pub const POOL_GUARD: u64 = 2 << 20;
+
+/// First-fit page-granular free-list allocator over `drm-host-pool` past [`POOL_GUARD`].
+/// Shared by `gpu3d_kgsl_svm` and `gpu3d_amdgpu`.
+pub struct Pool {
+    free: Vec<(u64, u64)>,
+}
+
+impl Pool {
+    pub fn new(size: u64) -> Pool {
+        Pool { free: if size > POOL_GUARD { vec![(POOL_GUARD, size - POOL_GUARD)] } else { Vec::new() } }
+    }
+
+    pub fn alloc(&mut self, size: u64) -> Option<u64> {
+        let size = size.checked_add(0xfff)? & !0xfff;
+        let i = self.free.iter().position(|&(_, s)| s >= size)?;
+        let (off, s) = self.free[i];
+        if s == size {
+            self.free.remove(i);
+        } else {
+            self.free[i] = (off + size, s - size);
+        }
+        Some(off)
+    }
+
+    pub fn release(&mut self, off: u64, size: u64) {
+        let Some(size) = size.checked_add(0xfff).map(|v| v & !0xfff) else { return };
+        let i = self.free.partition_point(|&(o, _)| o < off);
+        self.free.insert(i, (off, size));
+        if i + 1 < self.free.len() && self.free[i].0 + self.free[i].1 == self.free[i + 1].0 {
+            self.free[i].1 += self.free[i + 1].1;
+            self.free.remove(i + 1);
+        }
+        if i > 0 && self.free[i - 1].0 + self.free[i - 1].1 == self.free[i].0 {
+            self.free[i - 1].1 += self.free[i].1;
+            self.free.remove(i);
+        }
+    }
+}
+
 /// A borrowed view of chunks, for an attach.
 pub fn chunk_views(chunks: &[Chunk]) -> Vec<(BorrowedFd<'_>, u64)> {
     use std::os::fd::AsFd;
     chunks.iter().map(|c| (c.fd.as_fd(), c.size)).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn udmabuf_dev_is_reused_across_calls() {
+        if std::fs::OpenOptions::new().read(true).write(true).open("/dev/udmabuf").is_err() {
+            return;
+        }
+        let first = udmabuf_dev().expect("open /dev/udmabuf");
+        let second = udmabuf_dev().expect("reuse /dev/udmabuf");
+        assert_eq!(first, second, "persistent /dev/udmabuf fd must be reused");
+    }
+
+    #[test]
+    fn pool_alloc_release_and_coalesce() {
+        let mut pool = Pool::new(POOL_GUARD + 0x4000);
+        let a = pool.alloc(1).unwrap();
+        let b = pool.alloc(0x1000).unwrap();
+        let c = pool.alloc(0x2000).unwrap();
+        assert_eq!((a, b, c), (POOL_GUARD, POOL_GUARD + 0x1000, POOL_GUARD + 0x2000));
+        assert_eq!(pool.alloc(0x1000), None);
+        // Release out of order and verify full coalescing.
+        pool.release(a, 1);
+        pool.release(c, 0x2000);
+        pool.release(b, 0x1000);
+        assert_eq!(pool.alloc(0x4000), Some(POOL_GUARD));
+        assert_eq!(pool.alloc(u64::MAX), None);
+        // Pool smaller than or equal to guard has no allocatable space.
+        assert_eq!(Pool::new(POOL_GUARD).alloc(0x1000), None);
+    }
 }

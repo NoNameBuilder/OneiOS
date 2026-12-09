@@ -45,18 +45,18 @@ Read every 5 s from xnuhost's start (about 40 files), whether or not iOS listens
 Only the sensors differ: the levels, the hysteresis, xnuhost's step and the load line are the same code for both
 (the policy is fix-ram-locked's and not touched here).
 
-- **samsung** (the default, except the Galaxy S25: `hw-backend-thermal=treble`, its host-table entry): the table
-  above, unchanged. On the S25 the stock HAL's SKIN is the case instead of Samsung's `lrp`, which read about 10 C
-  under the back glass the owner could feel (2026-11-25); if that HAL leaves SKIN out, the reading falls back to
-  `lrp`/`ap` and the battery.
+- **samsung** (the default): the table above, unchanged.
 - **treble**: the thermal HAL `android.hardware.thermal.IThermal/default` by name from servicemanager (`hal/`),
   one `getTemperatures()` (code 3 of the frozen `IThermal.aidl`) per reading. `thermal::from_hal`: cpu and gpu the
   hottest of their `TemperatureType`, soc the hottest of CPU, GPU and SOC (its name in `soc_zone`), battery, and the
   case = the hottest SKIN (the HAL's own skin sensor, where samsung takes Samsung's `lrp`). A type the HAL leaves out
-  keeps the files' reading for skin (`lrp`/`ap`) and battery, and the open line says which answered (`(lrp)` or
-  `(ap thermistor)` in place of `(SKIN)`). ddr, xo, ap and lrp are unknown. Values below -40 C or above 200 C (an off sensor) are skipped.
-- Not registered, or no temperature at the open: `hw: thermal: treble: missing: ...; the bridge stays off`, or the
-  files with `hw-backend-fallback=1`. A HAL that stops answering: one line, the readings unknown until it answers
+  keeps the files' reading for skin (`lrp`/`ap`, or a generic Treble skin thermal zone on non-Samsung devices) and
+  battery, and the open line says which answered (`(lrp)`, `(ap thermistor)`, or `(skin zone)` in place of `(SKIN)`).
+  ddr, xo, ap and lrp are unknown unless supplemented. Values below -40 C or above 200 C (an off sensor) are skipped.
+- Not registered, or no temperature at the open: `hw: thermal: treble: missing: ...; the bridge stays off`, or with
+  `hw-backend-fallback=1` the Samsung files on Samsung hosts and multi-SoC `TrebleZones` (`hw::treble::classify_thermal_zone`,
+  covering Qualcomm, Exynos, MediaTek, Google Tensor, and generic Linux thermal zones with kernel `trip_point_*` medians)
+  on non-Samsung hosts (`docs/treble.md`). A HAL that stops answering: one line, the readings unknown until it answers
   (each reading then counts as a missing file does).
 
 `thermalctl` (no argument) reads `ONEIOS_HW_BACKEND`, `ONEIOS_HW_BACKEND_THERMAL`, `ONEIOS_HW_FALLBACK` and prints
@@ -112,15 +112,8 @@ ours beyond a true over-temperature guard).**
 
 | When (`thermal::cap_for`) | Step | P vCPUs on (this phone) | E vCPUs on |
 |---|---|---|---|
-| otherwise: every level up to "sleeping" by the case, every SoC temperature, the cell under 50 C | 0 | cpu2-7 (one per core with cpu-pin) | cpu0-1 |
-| the cell at 50 C (the battery rule's "trapping"), held down to its 2 C hysteresis | 2 (`BR_THERMAL_CAP_CRITICAL`) | cpu0-1, 5-6 (the P domain of the lowest top clock, 2.96 GHz, and the E cores) | cpu0-1 |
-
-The case (lrp) no longer takes a step (2026-11-24, the owner: heat is acceptable, the battery is not): at 50 C it still
-tells iOS "sleeping" (its thermal state slows the guest, as SSRM does on the phone), and the phone's kernel still caps
-the SoC by its trips, but xnuhost keeps every vCPU on every core. The 0.1.24 session showed the cost: two 30 s steps at
-50.1 and 50.7 C pinned all six P vCPUs on four host CPUs (the case cooling by 3.5 C while the guest stalled around the
-return), and the lag was already the session's complaint. The cell's 50 C is the guard that stays: that is the
-battery's limit, not the skin's comfort.
+| otherwise: every level up to "trapping" by the case, every SoC temperature, the cell under 50 C | 0 | cpu2-7 (one per core with cpu-pin) | cpu0-1 |
+| the case (lrp) at 50 C ("sleeping"), or the cell at 50 C (the battery rule's "trapping"); each held down to its 2 C hysteresis | 2 (`BR_THERMAL_CAP_CRITICAL`) | cpu0-1, 5-6 (the P domain of the lowest top clock, 2.96 GHz, and the E cores) | cpu0-1 |
 
 Until 2026-11-15 the steps began at "heavy": step 1 (the X4 left out) from the case at 44 C, the SoC at 95 C or the
 cell at 45 C, step 2 at "trapping" (the case at 46 C, the SoC at 105 C, the cell at 50 C), step 3 (the E cores only) at
@@ -135,9 +128,9 @@ the case took the X4 for the whole of a warm session. What stays, and why:
 - **iOS's own reaction** to the level it is told (its thermal state, as One UI's SSRM reacts on the phone): the levels
   and thresholds below are unchanged.
 - **This step**, where nothing else acts in a session (SSRM is gone with system_server; the charger only limits its
-  current): a cell at 50 C is where charging stops [inference], so the battery rule's "trapping" is the one that pins
-  (and the case rule at 50 C is iOS's to act on, not ours since 2026-11-24). Step 2, not 3: the E cores alone put eight
-  vCPUs on two cores, the crowding behind the hang of 2026-11-13 (below).
+  current): the case at 50 C is past what a hand should hold for long [inference], and a cell at 50 C is where charging
+  stops [inference]. Step 2, not 3: the E cores alone put eight vCPUs on two cores, the crowding behind the hang of
+  2026-11-13 (below).
 
 `Topology::thermal_mask` (`cpu/topology.rs`) works from the topology, not from these numbers, and still knows steps 1 and
 3 (`thermalctl` prints steps 0 and 2). xnuhost's `thermal_step` (`runtime/xnuhost/src/session/bridges.rs`) narrows the vCPU threads' affinity and bumps
@@ -178,9 +171,31 @@ pin at steps 0-2). Not run on the phone. Only xnuhost's own threads and its task
 the process is written, so a SIGKILL leaves nothing to restore. No cpufreq or devfreq node, nothing under `/sys/power`.
 `ONEIOS_THERMAL_CAP=0` in xnuhost's environment: the level is still sent to iOS, the step stays 0.
 
+**The cap's dwell (`thermal-cap-dwell-ms`, 2026-12-03):** the S24 Ultra rides its 48-50 C SLEEPING threshold under a
+load that does not end: the step in at 50.0 C pins the vCPUs to the E cores and the slow P domain (SoC 95 -> 61 C in
+one poll), out again under 48.0 C (the hysteresis), the workload crowded back on the cores it lost and the case at
+50.0 C within 30-60 s — 15 SLEEPING-in and 12 out across the 2026-12-03 sessions, periods of 60-90 s. Each toggle
+goes through `thermal_step`: `CpuPlan::cap`, a bump of the place epoch, and a `sched_setaffinity` per vCPU, and the
+crowding the step is meant to relieve is itself reload each time it flips. `thermal-cap-dwell-ms=MILLISECONDS` (also
+`ONEIOS_THERMAL_CAP_DWELL_MS`; 0, the default: today's behaviour) holds the last applied step until it has stood
+`MILLISECONDS` — a raise applies at once, a drop waits; iOS still sees every level at once (only the host's own step
+is held, `dwell_cap` in `mod.rs`, applied in `session.rs`'s worker before the two listeners). 120000-180000 (4-6
+polls at the 5 s poll) is the starting point for an A/B. The open line names it (`; the cap's dwell N ms
+(thermal-cap-dwell-ms)`). Tests: `cargo test -p onebridges thermal::tests::dwell_cap_zero_is_today` and
+`...::dwell_cap_holds_a_drop_until_it_has_stood`. Not run on the phone.
+
+**`thermal-cap-uclamp-max` vCPU ceiling fix (2026-12-06):** in S24 Ultra boot11 (`thermal-cap-uclamp-max=448`),
+`thermal_step` passed `UTIL_CLAMP_MAX` alone to `sched_setattr(2)` on vCPU threads; Linux returns `EINVAL` whenever the
+thread's current `uclamp.min` exceeds the requested `uclamp.max`, so 7 of 8 vCPU threads rejected the ceiling
+(`uclamp.max 448 on 1 vCPU threads`). `thermal_step` (`runtime/xnuhost/src/session/bridges.rs`) now lowers `uclamp.min`
+and `uclamp.max` atomically (`UTIL_CLAMP_MIN | UTIL_CLAMP_MAX` with `lo <= hi` bucket-aligned so `quantize_uclamp` never
+rounds above `hi`), clamps `v.ui_clamp`, `cpufreq_apply`, `vcpu_uclamp`, and late-starting vCPU threads in `place(0,
+vcpu)` to `THERMAL_UCLAMP_MAX`, and lifts with `UTIL_CLAMP_MAX` alone before restoring `THERMAL_UCLAMP_MAX = 1024`.
+Host-tested (`cargo test -p xnuhost --lib session::bridges::tests::thermal_ceiling_uclamp_helpers`); awaiting phone boot.
+
 Log lines (xnuhost's log): `thermal: on: 29 zones; case 31.9 C (lrp), SoC 37.4 C (cpu-2-1-1), battery 29.2 C; nominal;
 read every 5000 ms`, then `thermal: heavy (was moderate; by case): ...` at each new level and `thermal: step 2 (sleeping): P
-vCPUs on host CPUs 0x63` (and `thermal: step 0 (...): ... (all of their kind)` when it lifts) at each new step: since 2026-11-15 only with the cell at 50 C (the case at 50 C was dropped on 2026-11-24: heat is accepted, the battery is not).
+vCPUs on host CPUs 0x63` (and `thermal: step 0 (...): ... (all of their kind)` when it lifts) at each new step: since 2026-11-15 only with the case or the cell at 50 C.
 
 **Where the heat comes from (2026-11-14):** every 30 s (`thermal::load::LOAD_MS`), one line:
 
@@ -239,7 +254,7 @@ zones: a 135 C placeholder, 105, 118 and 125 C hot; the median, the start line w
 rule and the N-reading window (the S25 Ultra's session 2 replayed), the worker's two listeners, and the guest header's
 `OB_THERMAL_*` numbers. History of the C test: 158 checks on
 2026-11-22 (the test files are written whole and renamed: a truncated `lrp` read as missing made `test_worker` (now `worker`) fail
-about 1 run in 6). 99 with the merge of hw-backend (79 on fix-ram-locked's own, 2026-11-15: the step at the cell at 50 C only, none at "heavy" or for
+about 1 run in 6). 99 with the merge of hw-backend (79 on fix-ram-locked's own, 2026-11-15: the step at the case or the cell at 50 C only, none at "heavy" or for
 the SoC, its hysteresis, the worker's cap listener at 50 C).
 
 ## On the phone

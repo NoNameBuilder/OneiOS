@@ -105,9 +105,10 @@ A tool the package lacks is shown as "Not in this runtime", not as a failure.
 }
 ```
 
-  `files` lists every file except `manifest.json`. The app checks `format`, every size and SHA-256 while it
-  unpacks; root checks each file again as it writes it. Sub-folders are allowed (`overlay/...`).
-  Keys the app does not know are ignored, so image-build may add its own.
+  `files` lists every verified file except `manifest.json` and mutable session config (`xnuhost.conf`,
+  `overlay/userland/xnuhost.conf`; separated 2026-11-29 so editing session config never breaks image verification).
+  The app checks `format`, every size and SHA-256 while it unpacks; root checks each file again as it writes it.
+  Sub-folders are allowed (`overlay/...`). Keys the app does not know are ignored, so image-build may add its own.
 - If `docs/image-format.md` says otherwise for any of these keys, tell oneos: the verifier follows that file.
 
 ## 3. Stage on the phone
@@ -122,6 +123,7 @@ A tool the package lacks is shown as "Not in this runtime", not as a failure.
 | `runtime.sha256` | `sha256sum` list of `runtime/` | root at staging |
 | `image/` | the unpacked image set, `manifest.json` included; read-only in a session | app, as root |
 | `image.sha256`, `image.ids` | `sha256sum` list of `image/`; `dev:inode:size:mtime` of each file | root at staging |
+| `config/xnuhost.conf` | optional mutable user/session config, outside `image/` and `manifest.json` (2026-11-29); overrides `image/xnuhost.conf` and `image/overlay/userland/xnuhost.conf`, survives image/runtime restaging. Visible to xnuhost as `/data/config/xnuhost.conf` | `oneios-tool phone conf` (and follow-up app `do_conf`) |
 | `data/` | the guest's writable state (Data store, anything xnuhost keeps). Survives a new runtime or image | xnuhost |
 | `session/` | this session: `xnuhost.pid`, `xnuhost.log`, `xnuhost.exit` (how xnuhost ended, the inner shell's record, section 4), `ready`, `return.request`, `tmp/`, the baseline | switch, xnuhost |
 | `logs/` | earlier sessions' `xnuhost-<epoch>.log` (the last 5; the next switch moves `session/xnuhost.log` there, so the epoch is that switch's time and the file's own time is its session's last line) | switch |
@@ -159,8 +161,9 @@ SELinux stays as One UI had it, usually Enforcing), detached, in a **new mount n
     --runtime /data/runtime --image /data/image --data /data/data --session /data/session
 ```
 
-  In the opt-in Android takeover (section 4a) the switch adds `--set session-mode=takeover` at the end; the default
-  session's command line is the one above.
+  The switch adds the session mode at the end: `--set session-mode=takeover` in the Android takeover (section 4a),
+  `--set session-mode=hosted` otherwise (since 2026-12-08: a host row whose default is `takeover` made a hosted
+  switch's xnuhost take the display SurfaceFlinger still held, issue #134).
   The same values are in the environment: `ONEIOS_SESSION_ABI`, `ONEIOS_MODE`, `ONEIOS_RUNTIME`,
   `ONEIOS_IMAGE`, `ONEIOS_DATA`, `ONEIOS_SESSION`, and `TMPDIR=/data/session/tmp`.
   The binary named by `runtime.json`'s `xnuhost` is what runs (the path above is the usual one).
@@ -183,7 +186,10 @@ What is running around it: One UI's kernel, init, vendor HALs, **surfaceflinger 
 radio. The switch holds the kernel wakelock `oneios_session` for the whole session (One UI's power manager is
 gone), and feeds Samsung's software watchdog. It saves One UI's clock caps (each cpufreq policy's
 `scaling_min_freq`/`scaling_max_freq`, `/sys/kernel/gpu/gpu_max_clock`, KGSL's `max_gpuclk`) and, once system_server
-is gone, writes the hardware's range; the return writes One UI's values back before zygote (`docs/hardware.md` 7d).
+is gone, writes the hardware's range (with `clocks-top=oneui` from `xnuhost --host-info`, the S25 Ultra's row since
+2026-12-08: the CPU ceilings `scaling_max_freq` and `cpufreq_max_limit` stay at One UI's values, never under 60 % of
+the top; the floors and the GPU are lifted as before); the return writes One UI's values back before zygote
+(`docs/hardware.md` 7d).
 **Asked of the fork, not done yet (fix-ram-hugepages, 2026-11-15):** the same for
 `/sys/kernel/mm/transparent_hugepage/shmem_enabled`: save it, write `advise` (Linux's default is `never`; GKI 6.1 has
 `CONFIG_TRANSPARENT_HUGEPAGE=y` and `..._MADVISE=y`), and write the saved value back at the return before zygote.
@@ -232,8 +238,27 @@ The fork's side: its `docs/oneios.md`, "Android takeover" (fork branch `takeover
 1. root's `switch <versionCode> <ack> takeover` (the iOS 27 card's Switch sheet, its "Android takeover (faster,
    experimental)" box, offered on the S24 Ultra and S26 Ultra profiles only) passes `ONEIOS_SESSION_MODE=takeover`;
    without the third word nothing is passed;
-2. else the last `session-mode=` line of the staged image's `xnuhost.conf`, then `overlay/userland/xnuhost.conf`;
+2. else the last `session-mode=` line of `image/xnuhost.conf`, then `image/overlay/userland/xnuhost.conf`, then (once
+   the fork follows `config/xnuhost.conf`) `config/xnuhost.conf`;
 3. else `hosted`.
+
+**Follow-up asked of the fork (2026-11-29, updated 2026-11-30 for issue #109):** xnuhost and `oneios-tool` support
+mutable session config at `$STAGE/config/xnuhost.conf` (outside `image/` and `manifest.json`), and `image verify`,
+archive verify, and `phone image-check` all skip session config (`xnuhost.conf`, `overlay/userland/xnuhost.conf`) so
+edits never break verification. For backward compatibility with OneOS app `<= 0.5.104`, `oneios-tool image manifest`
+(since 2026-11-30, issue #109) keeps listing `overlay/userland/xnuhost.conf` in `manifest.json` when present on disk so
+`oneios_root.sh`'s `conf_lists` / `manifest_refile` does not block the Switches UI or Edit file; `phone manifest DIR`
+also inserts a missing `overlay/userland/xnuhost.conf` entry when repairing a `v0.1.54` manifest. Still needed in the
+`app/` (`akshaynexus/OneOS`) submodule:
+(a) `oneios_switch.sh`'s preflight (`session_mode_pick`, `display_back_pick`, `takeover_stops_pick`, `takeover_conf`,
+`takeover_checks`, `--stop-loop`) still reads only `$STAGE/image/xnuhost.conf` and `$STAGE/image/overlay/userland/xnuhost.conf`
+(it should append `$STAGE/config/xnuhost.conf` last, and bind-mount `/data/config` read-only in `--inner`);
+(b) `oneios_root.sh` `do_conf` (`CONF_REL=overlay/userland/xnuhost.conf`, `conf_lists`, `manifest_refile`) still edits
+`$STAGE/image/overlay/userland/xnuhost.conf` and requires it in `manifest.json` (it should switch to
+`$STAGE/config/xnuhost.conf` and drop the manifest/list rewrites, and `OneiosSwitchesActivity.kt` /
+`OneiosConfEditActivity.kt` should show the specific error rather than the generic `"oneios-tool did not start"` header).
+All other xnuhost settings in `$STAGE/config/xnuhost.conf` already work immediately without a fork update because
+`--inner` binds `$STAGE` to `/data`.
 
 `hosted` is the session of sections 4 to 6 exactly as it was: no file, no line, no step, the same xnuhost command line.
 Another word is refused by the preflight (`session-mode 'X' ... is not hosted or takeover`).
@@ -252,9 +277,11 @@ up); ...`.
 **The stop list** (`takeover-stops=`, takeover-stages 2026-11-23; the plan's stage 2b): services of One UI's zygote's
 restart list that no bridge of a session uses. Every return restarts that list already (section 6), so a stop adds no
 new step to the way back. `default` (or no line): `cameraserver` (the camera bridge uses the provider HAL, not it),
-`mediaextractor`, `mediametrics`, `media.tuner`, `perfmond`, `wificond` (the Wi-Fi bridge scans by nl80211 itself).
-`netd` and `media` only when named (`takeover-stops=cameraserver,...,netd,media`): a Wi-Fi join and an encode without
-them are not yet checked on the phone. `none`: no stop. A service is stopped only when `init.svc.NAME` says `running`
+`mediaextractor`, `media.tuner`, `perfmond`, `wificond` (the Wi-Fi bridge scans by nl80211 itself).
+`mediametrics`, `netd`, and `media` only when named (`takeover-stops=cameraserver,...,mediametrics,netd,media`):
+`mediametrics` was removed from `default` on 2026-11-28 because `oneios-encoder`'s `AMediaCodec` blocks in
+`libmediametrics` when `mediametrics` is held stopped; a Wi-Fi join and an encode without `netd`/`media` are not yet
+checked on the phone. `none`: no stop. A service is stopped only when `init.svc.NAME` says `running`
 and an `.rc` file of `/system`, `/system_ext`, `/product`, `/vendor`, `/odm` or `/apex/*/etc` defines it without the
 `critical` option; otherwise it is named in the line as not stopped (`no such service`, `critical in its .rc`, `no .rc
 names it`). xnuhost checks the same word (`config.rs` `TAKEOVER_STOPPABLE`) and names it in its takeover line.
@@ -399,7 +426,18 @@ What the fork does (`oneios_switch.sh`, `oneios_return.sh`):
 3. **At the return** the watcher ends in step 1 (`control/usb-watch.off`, then its pid; it also ends on the state
    `returning`), and in step 4, before One UI's zygote starts, `sys.usb.config` (with its triggers), adbd and the UDC
    file go back to the record where they differ (`return.log`: `usb: before the restore: ...`, `usb: after the
-   restore: ...`). Logged only; never a reason for the failsafe.
+   restore: ...`). Logged only; never a reason for the failsafe. **adb over USB is not back with it**: One UI's own
+   framework sets the gadget up again when it starts (at UsbDeviceManager's start without adb, at boot completed with
+   it), around the session's old adbd, which from then on serves nothing while every property looks right
+   (S24 Ultra, 2026-12-04: no USB transport in `adb devices` until USB debugging was toggled). So last in the return,
+   after user 0 is unlocked and One UI's framework is up, adb is re-armed by init's own triggers, as a USB-debugging
+   toggle does: `sys.usb.config none`, then One UI's config again (init stops adbd, starts it and binds the gadget).
+   Only with adb in that config and the cable in. `return.log`: `usb: before the re-arm: ...`, `usb: re-arm (boot
+   completed yes): sys.usb.config none, then ...`, `usb: after the re-arm: ...`, each with what the gadget really is
+   (the config's function links, `ffs.adb` among them or not, the configuration string, adbd's pid). The fork's
+   `docs/oneios.md`, "USB and adb during a session", has the evidence. Not run on a phone yet: the proof lines of the
+   next return are `usb: after the re-arm: ... links '... f3=ffs.adb ...' (ffs.adb yes) ... adbd running pid <a new pid>`
+   and the USB serial in `adb devices` with no toggle.
 
 Only properties and named files: the UDC by the name in `sys.usb.controller`, never a listing of `/sys/class/udc`,
 the gadget or `/sys/class/power_supply`. Nothing persist is written, nothing under `/sys/power`, no reboot, no input

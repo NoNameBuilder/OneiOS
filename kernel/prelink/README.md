@@ -102,7 +102,10 @@ Thunderbolt, accessory port), and seven decided by hand (`FORCE_OUT`: `kec.pthre
 clients, the ANE HAL, FairPlayIOKit, and IOAudioCodecs, whose start waits for FairPlayIOKit; since 2026-11-25 also
 the sensor processor AppleSPU and the four kexts that link it, below). The profile's 31 roots are kept whatever their personalities. A left-out kext that a kept one
 links against returns for its code only, without personalities. FairPlayIOKit is out although it is not hardware
-(obfuscated calls through computed tables; reason in `prelink roots`). Today (2026-11-12): 319 in the kernelcache, 130
+(obfuscated calls through computed tables; reason in `prelink roots`). Since 2026-12-03 the opt-in software
+**FairPlayIOKit bridge** (series 0118, `oneios-tool kernel gen fairplay`, default off: `oneios-fairplay=1`) stands
+the service back up in the kernel's own classes (the pattern of the software AppleKeyStore, 0022), so a boot can
+evaluate fairplayd's channel without the obfuscated kext (kernel/patches/oneios-hosted/fairplay/README.md). Today (2026-11-12): 319 in the kernelcache, 130
 roots, 150 in the closure (20 returned dependencies), 169 absent, 135 fileset entries (15 of the closure are codeless
 KPIs). The counts of 2026-11-10 (133, 154, 139) were from before the last three `FORCE_OUT` entries.
 
@@ -595,6 +598,20 @@ How the 24B156 files were made, and how to make them for a next build:
   collection's own prelink report are the same bytes (the slide 0x1f000000000 holds). The phone's way, `oneios-tool
   prelink build` from the fork's `assets/kb-24B156/` alone (`oneios-tool app kb 24B156`), gives the same `kernel.kc`
   byte for byte. Not booted.
+- **2026-12-06 (Boot 15k, S24 Ultra, Camera -> Video):** switching Camera to Video panicked in
+  `IOMultiMemoryDescriptor::initWithDescriptors` (`descriptors[0] == NULL`) called from `com.apple.iokit.IOSurface`.
+  `IOSurface` ran `OSMetaClassBase::safeMetaCast(IOMultiMemoryDescriptor*, IOMemoryDescriptor::metaClass)` against
+  unpaired data target `0xfffffe0007f055d0` (34 callers across 12 kexts), which read unrelated native data and returned
+  `NULL`. Verified in 24B156 `kernelcache.macho` `__DATA_CONST` that `0xfffffe0007f055d0` points to
+  `__ZN18IOMemoryDescriptor10gMetaClassE` (`0xfffffe000b809890`) and `0xfffffe0007ed8038` (10 callers across 5 kexts)
+  points to `__ZN12IOUserClient10gMetaClassE` (`0xfffffe000b80a920`); both added to `reviewed-24B156-v54.json` and
+  `pairs-24B156.json` and removed from `stubs-24B156.json` (reducing unpaired data targets from 10 to 8).
+- **2026-12-07 (Issue #134, 24A446 parity + app `kb` sync):** verified the same two `__DATA_CONST` pointers in 24A446
+  `kernelcache.macho` (`0xfffffe0007ef54d8` -> `0xfffffe000b7b1750` `__ZN18IOMemoryDescriptor10gMetaClassE`,
+  `0xfffffe0007ec7f60` -> `0xfffffe000b7b27e0` `__ZN12IOUserClient10gMetaClassE`), added both to
+  `reviewed-24A446-v54.json` and `pairs-24A446.json` and removed them from `stubs-24A446.json` (unpaired data targets
+  9 -> 7), and refreshed both `app/app-android/app/src/full/assets/kb/` (24A446) and `kb-24B156/` via `oneios-tool app
+  kb` so on-phone prelinking (`Update the kernel`) picks up both pairings.
 
 ## What is not done
 

@@ -11,6 +11,8 @@
 //!
 //! A new switch is a row here (and its key in xnuhost's parser, and its row in docs/switches.md), in one commit.
 
+pub mod identity;
+
 /// Where a switch is written: its own `key=value` line of xnuhost.conf, or a word of its `boot-args-add=` line (a
 /// kernel or plug-in switch, read by the guest from the boot arguments).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -134,6 +136,7 @@ const fn text(s: Switch, group: &'static str, title: &'static str, help: &'stati
 
 const BOOL: Kind = Kind::Bool;
 const TIB: u64 = 1 << 40;
+const MIB: u64 = 1 << 20;
 
 /// xnuhost's TAKEOVER_STOPPABLE (config.rs; a test checks they agree).
 pub const TAKEOVER_STOPPABLE: [&str; 8] =
@@ -216,8 +219,19 @@ pub const SWITCHES: &[Switch] = &[
         "Thermal CPU cap",
         "At the cell's 50 C the host narrows the vCPUs to fewer cores (the step before 2026-11-25; on the S25 it did \
          not cool the cell and froze the session). Off: nothing is narrowed; the level still goes to iOS, which slows \
-         itself.",
+         itself. (S25 fork default: off; upstream defaults on.)",
     ),
+    Switch {
+        line: false,
+        ..text(
+            conf("non-pac-emu", Kind::Choice(&["auto", "0", "1"]), "auto", Some("0")),
+            "CPU",
+            "Software PAC/LSE/RCpc emulation",
+            "auto: emulate ARMv8.3 PAC, ARMv8.1 LSE atomics and ARMv8.3 LDAPR on SIGILL only when the host lacks \
+             hardware PAC (inactive and zero overhead on S24 Ultra). 1: force emulation and allow arm64e kernels on \
+             non-PAC hosts. 0: off.",
+        )
+    },
     text(
         conf("ram-fit-terms", Kind::Choice(&["tasks", "old"]), "tasks", Some("old")),
         "Memory",
@@ -251,6 +265,32 @@ pub const SWITCHES: &[Switch] = &[
         "GPU clock comes down",
         "governor: the GPU leaves its top level when a frame fits at the governor's clock, which saves heat. bottom: \
          only when it would fit at the lowest clock (before: on the S24 Ultra it stayed at the top).",
+    ),
+    text(
+        conf("gpu-kgsl-ui-rb", BOOL, "0", Some("1")),
+        "GPU",
+        "Skip Android UI GPU ringbuffer",
+        "0: the render server and front app run at KGSL priority 8 (out of Android's 4-7 UI ringbuffer, avoiding tile-memory \
+         collisions with One UI). 1: priority 4 (in the UI ringbuffer, as before).",
+    ),
+    text(
+        conf("gpu-off-level", BOOL, "1", Some("0")),
+        "GPU",
+        "Lowest GPU level when iOS display is off",
+        "1: hold KGSL at its lowest clock while iOS's display is off so standby wakes do not boost the GPU. 0: leave the \
+         render server at the governor's choice (as before).",
+    ),
+    text(
+        conf("cpu-ui-hold-ms", Kind::Int { min: 0, max: 10000 }, "0", None),
+        "CPU",
+        "Interactive CPU hold",
+        "Milliseconds an idle vCPU keeps the clamp of its last interactive turn. 0 drops the clamp at idle entry.",
+    ),
+    text(
+        conf("frame-gap-probe", BOOL, "0", None),
+        "CPU",
+        "Frame gap accounting",
+        "Report vCPU activity and host runqueue wait between consecutive display flushes.",
     ),
     text(
         conf("gpu-blob-entries", Kind::Int { min: 16384, max: 65532 }, "65532", Some("16384")),
@@ -305,6 +345,31 @@ pub const SWITCHES: &[Switch] = &[
          first encode.",
     ),
     Switch {
+        phone: Phone::NotBooted,
+        line: false,
+        warning: Some("native runs full panel resolution (1440x3120 on S25 Ultra) and runs hotter than balanced."),
+        ..text(
+            conf("display-resolution", Kind::Choice(&["auto", "balanced", "native"]), "auto", None),
+            "Display",
+            "Display resolution",
+            "auto: this phone's default (1179x2556 @3x on S25 Ultra; native 1440x3120 @3x on S24 Ultra). \
+             balanced: 1179x2556 @3x (iPhone Pro @3x status bar, 33% fewer pixels than QHD+). \
+             native: full panel resolution at @3x (sharper, hotter). Explicit width/height still win.",
+        )
+    },
+    Switch {
+        phone: Phone::NotBooted,
+        line: false,
+        warning: Some("120 Hz draws twice as many frames per second and runs hotter on the S25 Ultra."),
+        ..text(
+            conf("display-hz", Kind::Choice(&["auto", "60", "120"]), "auto", None),
+            "Display",
+            "Refresh rate",
+            "auto: this phone's default (60 Hz on S25 Ultra; 120 Hz on S24 Ultra). 60: cooler 60 Hz cap. \
+             120: 120 Hz ProMotion (experimental on S25 Ultra). Explicit hz= still wins.",
+        )
+    },
+    Switch {
         part: "display",
         ..text(
             conf("display-post", Kind::Choice(&["apart", "serial"]), "apart", Some("serial")),
@@ -324,6 +389,19 @@ pub const SWITCHES: &[Switch] = &[
              (falls back by itself where the phone lacks them). window: through the layer's window, as before.",
         )
     },
+    Switch {
+        part: "display",
+        ..text(
+            conf("display-ack", Kind::Choice(&["done", "send"]), "done", Some("send")),
+            "Display",
+            "When a frame is answered",
+            "done: the guest's frame is answered after the display helper (shm) or copy thread (drm) finishes copying \
+             it (1.3-5.7 ms of the 8.33 ms 120 Hz beat). send: while the helper has under 3 frames out unconfirmed or \
+             the drm copy mailbox is empty, it is answered at enqueue so the copy runs beside the guest's next frame \
+             (falling behind takes the done way back); the guest's vsync tick also stays on its absolute 1/hz grid \
+             (sheng-vsync-grid=1). The 120 fps A/B switch.",
+        )
+    },
     text(
         conf("decoder", Kind::Choice(&["auto", "off"]), "auto", Some("off")),
         "Video",
@@ -338,7 +416,7 @@ pub const SWITCHES: &[Switch] = &[
         "The codecs the phone decodes for iOS, comma separated; one left out is decoded in software by iOS.",
     ),
     text(
-        conf("astc", BOOL, "0", Some("1")),
+        conf("astc", BOOL, "0", Some("1")), // S25 fork default: off (proven on phone); upstream defaults on
         "GPU",
         "ASTC textures on the GPU",
         "iOS hands ASTC images to the GPU instead of decoding them on the CPU (much faster scrolling). Off: decoded \
@@ -364,6 +442,129 @@ pub const SWITCHES: &[Switch] = &[
             "Sensors",
             "Which light sensor",
             "Which of the hub's light sensors: auto takes the first that is not a rear one; N takes that one.",
+        )
+    },
+    text(
+        conf("product-id", Kind::Choice(&["auto", "off"]), "auto", Some("off")),
+        "Sensors",
+        "iPhone product id",
+        "auto: an iOS 27 image set without an identity tree gets the iPhone18,2's /product product-id, so MobileGestalt \
+         knows the product and CoreMotion finds its accelerometer, gyroscope and orientation (rotation). off: none, as \
+         before (CoreMotion: no accelerometer).",
+    ),
+    text(
+        conf(
+            "memory-class",
+            Kind::Choice(&["off", "auto", "0", "1", "2", "3", "4", "6", "8", "9", "12", "15", "16"]),
+            "off",
+            None,
+        ),
+        "Memory",
+        "CoreUI memory class",
+        "Writes /product device-perf-memory-class for CoreUI cache sizing (auto picks the tier for the guest RAM, or \
+         pick a CoreUI class ID). off: unchanged.",
+    ),
+    text(
+        conf("brightness-hold-off", BOOL, "0", None),
+        "Display",
+        "Hold brightness while display off",
+        "1: hold non-zero brightness writes while iOS's display is off and apply them on wake instead of lighting a \
+         locked panel. 0: write immediately, as before.",
+    ),
+    text(
+        conf("clocks-top", Kind::Choice(&["hardware", "oneui"]), "hardware", None),
+        "Thermal",
+        "CPU clock ceiling at the switch",
+        "hardware: the switch lifts One UI's CPU caps to the hardware's top for the session (every phone before \
+         2026-12-08). oneui: One UI's scaling_max_freq and cpufreq_max_limit stay as they were at the switch (the \
+         S25 Ultra's default: its prime cores 3.28 instead of 4.47 GHz).",
+    ),
+    text(
+        conf("haptic-min-intensity", Kind::Int { min: 0, max: 1000 }, "0", None),
+        "Input",
+        "Haptics minimum intensity",
+        "Drop vibration requests weaker than N of 1000 (stops still pass). 0: play every request, as before.",
+    ),
+    Switch {
+        phone: Phone::NotBooted,
+        warning: Some(
+            "Experimental opt-in: native EL1 VM execution uses /dev/kvm (primary on unlocked Android/Linux) or \
+             /dev/gunyah (Snapdragon workaround); locked Galaxy S24 Ultra firmware refuses unsigned QTVM images \
+             (docs/gunyah.md).",
+        ),
+        line: false,
+        ..text(
+            conf("vm-backend", Kind::Choice(&["xnuhost", "auto", "kvm", "gunyah"]), "xnuhost", None),
+            "VM",
+            "VM execution backend",
+            "xnuhost: hosted XNU process (default; required on locked S24 Ultra). auto: prefer /dev/kvm, else \
+             /dev/gunyah, else fall back to xnuhost. kvm: require /dev/kvm with crosvm and Project Treble HALs. \
+             gunyah: require /dev/gunyah on unlocked/permissive Snapdragon devices.",
+        )
+    },
+    Switch {
+        phone: Phone::NotBooted,
+        part: "gunyah",
+        line: false,
+        ..text(
+            conf("gunyah-mem-mib", Kind::Int { min: 0, max: 65536 }, "0", None),
+            "VM",
+            "Gunyah guest RAM (MiB)",
+            "Guest memory for the opt-in Gunyah VM in MiB. 0: auto-size from available 2 MiB hugepages minus \
+             ram-session-reserve.",
+        )
+    },
+    Switch {
+        phone: Phone::NotBooted,
+        part: "gunyah",
+        line: false,
+        ..text(
+            conf("gunyah-vcpus", Kind::Int { min: 0, max: 8 }, "0", None),
+            "VM",
+            "Gunyah guest vCPUs",
+            "Number of vCPUs for the opt-in Gunyah VM (0..8). 0: auto-select from the host CPU topology.",
+        )
+    },
+    Switch {
+        phone: Phone::NotBooted,
+        part: "gunyah",
+        line: false,
+        ..text(
+            conf("gunyah-crosvm", Kind::Text { max_len: 512 }, "", None),
+            "VM",
+            "Gunyah crosvm binary path",
+            "Optional path to the crosvm binary used by the opt-in Gunyah runner. Empty: auto-discover.",
+        )
+    },
+    Switch {
+        phone: Phone::NotBooted,
+        part: "gunyah",
+        warning: Some(
+            "Bypasses Gunyah host probe safety gates for experimental unlocked-kernel testing; may panic or reset a \
+             locked Snapdragon device.",
+        ),
+        line: false,
+        ..text(
+            conf("gunyah-force", BOOL, "0", None),
+            "VM",
+            "Force Gunyah VM start",
+            "1: bypass host probe checks when testing Gunyah on an experimental unlocked kernel. 0: respect probe \
+             verdict (default).",
+        )
+    },
+    Switch {
+        also: &["yes", "true", "on", "no", "false", "off"],
+        phone: Phone::NotBooted,
+        line: false,
+        ..text(
+            conf("identity-production-fuses", Kind::Choice(&["auto", "0", "1"]), "auto", Some("0")),
+            "iOS",
+            "Production-fused DT identity",
+            "auto: advertise production fuses in /chosen + root region-info (LL/A) and regulatory-model-number only \
+             when the loaded boot addon carries addons/liboneios-activation.dylib, the kernel supports \
+             oneios-appleid-compat, and neither sheng-gpu-addon=0 nor oneios-appleid-compat=0 is set; otherwise stay \
+             dev-fused (0) so mobileactivationd hactivates natively without trapping Setup.app (issue #109). 0: \
+             always dev-fused. 1: force production fuses even without the shim.",
         )
     },
     Switch {
@@ -524,8 +725,17 @@ pub const SWITCHES: &[Switch] = &[
             arg("sheng-vsync-min", Kind::Int { min: 24, max: 120 }, "60", Some("24")),
             "Display",
             "Lowest refresh rate (Hz)",
-            "Above 60 Hz the display reports a 60..120 Hz range, so light animations are not dropped to 24-40 Hz. 24 \
-             (or 0): the 24..120 range, as before.",
+            "With sheng-vsync-fixed=0, 60 reports a 60..120 Hz range and 24 (or 0) restores 24..120 Hz. The fixed-rate \
+             default above 60 Hz overrides this range unless explicitly set to 0.",
+        )
+    },
+    Switch {
+        auto: Some("1 (above 60 Hz, xnuhost passes sheng-vsync-fixed=1; 0 opts into sheng-vsync-min's range)"),
+        ..text(
+            arg("sheng-vsync-fixed", BOOL, "1", Some("0")),
+            "Display",
+            "Keep animations at panel rate",
+            "1: one fixed panel rate (120 Hz on S24 Ultra, avoiding CoreAnimation's 100+ ms VRR deadline hold while Samsung LTPO LFD still drops idle panel refresh). 0: the variable range (sheng-vsync-min..the panel's rate, 60..120 Hz).",
         )
     },
     Switch {
@@ -572,10 +782,12 @@ pub const SWITCHES: &[Switch] = &[
     Switch {
         part: "metal",
         ..text(
-            arg("oneios-dont-care", BOOL, "1", Some("0")),
+            arg("oneios-dont-care", BOOL, "0", Some("1")),
             "GPU",
             "DontCare stores (rt add-on)",
-            "rt add-on only: Metal's DontCare stores are Vulkan DONT_CARE on Turnip, a faster pass. Off: they store.",
+            "rt add-on only: 0: Metal's DontCare stores store, so a render pass the runtime splits keeps what it drew. \
+             1: they are Vulkan DONT_CARE on Turnip, a faster pass, but a split pass loses its first draws (garbage \
+             on screen); for an A/B only.",
         )
     },
     Switch {
@@ -585,6 +797,131 @@ pub const SWITCHES: &[Switch] = &[
             "GPU",
             "Render queues high priority (rt)",
             "rt add-on only: the render server's GPU queues at the high priority. Off: the driver's default.",
+        )
+    },
+    Switch {
+        phone: Phone::Tested,
+        ..text(
+            arg("oneios-complete-on-post", BOOL, "0", Some("1")),
+            "Display",
+            "Retire display swaps on post",
+            "0: the guest display waits for the host scanout copy before retiring a swap, preventing mid-screen \
+             overwrite glitches. 1: retire immediately on post, as before.",
+        )
+    },
+    text(
+        arg("oneios-audio-zero-step", Kind::Int { min: 0, max: 127 }, "0", None),
+        "Audio",
+        "Speaker mute step floor",
+        "Silence speaker volume steps 0..N to gain 0 (e.g. 12 silences slider 0 on routes that stop at -58 dB). 0: \
+         only step 0 is silent.",
+    ),
+    Switch {
+        line: false,
+        ..text(
+            arg("oneios-app-stage", Kind::Int { min: 0, max: 2 }, "0", None),
+            "Apps",
+            "System app maintenance",
+            "1: prepare stock apps for an upgrade. 2: rebuild stock app registrations. 0: regular boot.",
+        )
+    },
+    text(
+        arg("oneios-gpu-role", BOOL, "0", None),
+        "GPU",
+        "RunningBoard GPU role client",
+        "1: answer runningboardd's IOGPUDeviceSetAppGPURole (sel 33) with a role-only client instead of failing with a \
+         nil IOGPU ref; GPU scheduling is unchanged. 0: off.",
+    ),
+    text(
+        arg("oneios-display-trim-layers", BOOL, "0", None),
+        "Display",
+        "Trim empty display swap layers",
+        "1: drop empty disabled layers at or past MaxNumLayers from swap_submit to eliminate per-swap 'SID: 0x0 not \
+         found' errors. 0: off.",
+    ),
+    Switch {
+        part: "metal",
+        ..text(
+            arg("oneios-screenrec", BOOL, "0", None),
+            "Display",
+            "Screen recording CPU scaler",
+            "1: install backboardd's CPU IOSurfaceAccelerator stand-in so Control Center Screen Recording captures \
+             frames (24A446/24B156). 0: off, nothing is patched.",
+        )
+    },
+    Switch {
+        part: "metal",
+        ..text(
+            arg("oneios-prewarm", BOOL, "0", None),
+            "GPU",
+            "Render pipeline prewarm",
+            "1: keep backboardd render pipeline states, journal descriptors to prewarm2.log, and replay on a utility \
+             queue 20 s after the first pipeline. 0: off.",
+        )
+    },
+    Switch {
+        part: "metal",
+        ..text(
+            arg("oneios-prewarm-archive", BOOL, "0", None),
+            "GPU",
+            "Async binary-archive compile",
+            "1: answer MTLPipelineOptionFailOnBinaryArchiveMiss from kept states or compile asynchronously on \
+             QOS_CLASS_UTILITY. 0: off.",
+        )
+    },
+    Switch {
+        part: "metal",
+        ..text(
+            arg("oneios-client-cache", Kind::Choice(&["persistent", "temp"]), "persistent", Some("temp")),
+            "GPU",
+            "App shader cache location",
+            "persistent: use $HOME/Library/Caches/<app>/m2v as a persistent shader cache fallback for sandboxed apps. \
+             temp: use only confstr cache/temp directories.",
+        )
+    },
+    text(
+        arg("oneios-hid-lock-key-delay", Kind::Int { min: 0, max: 1000 }, "0", Some("150")),
+        "Input",
+        "Power key lock delay (ms)",
+        "LockKeyDelay published on the buttons HID service in ms. 0: immediate power-key delivery to SpringBoard. \
+         150: iOS's default keyboard filter hold.",
+    ),
+    text(
+        arg("oneios-awdl", BOOL, "1", Some("0")),
+        "Wi-Fi",
+        "AWDL interface (awdl0)",
+        "1: bring up the guest awdl0 interface when the host Wonder bridge reports AWDL capability. 0: disable awdl0 \
+         at boot.",
+    ),
+    text(
+        arg("oneios-protect-runs", BOOL, "0", None),
+        "Memory",
+        "Sparse pmap_protect run flushes",
+        "1: flush only changed page runs (up to 8 runs) in user pmap_protect instead of the full range (hosted 0080). \
+         0: off.",
+    ),
+    text(
+        arg("oneios-errno-summary", BOOL, "0", None),
+        "Diagnostics",
+        "BSD errno summary table",
+        "1: collect a bounded per-boot BSD syscall errno summary table in the kernel log (hosted 0034). 0: off.",
+    ),
+    text(
+        arg("oneios-cpu-diag", BOOL, "0", None),
+        "Diagnostics",
+        "Kernel CPU & madvise diagnostics",
+        "1: aggregate madvise and Mach timeout diagnostics in the kernel log (hosted 0114). 0: off.",
+    ),
+    Switch {
+        phone: Phone::NotBooted,
+        line: false,
+        ..text(
+            arg("oneios-appleid-compat", BOOL, "1", Some("0")),
+            "iOS",
+            "Apple ID & activation shims",
+            "1: inject liboneios-appleid, liboneios-activation, and liboneios-location via hosted 0124 for \
+             akd/accountsd/store daemons, mobileactivationd, and locationd (default, gated on each dylib existing). \
+             0: off.",
         )
     },
 ];
@@ -604,6 +941,12 @@ const fn int(name: &'static str, min: i64, max: i64) -> Key {
 const fn sized(name: &'static str) -> Key {
     key(name, Kind::Size { min: 0, max: TIB - 1 })
 }
+/// A RAM headroom (ram-host-floor, ram-session-reserve, ram-gpu-reserve, ram-unlock-below): 0, or at least 1 MiB. A
+/// bare number is bytes, so `ram-session-reserve=2048` meant 2048 MiB but was 2 KiB, which the lock's minimum turned
+/// into 512 MiB: the 2026-12-06 Boot 15 locked 6656 MiB, the host swapped at 35 MB/s and xnuhost was killed.
+const fn headroom(name: &'static str) -> Key {
+    Key { also: &["0"], ..key(name, Kind::Size { min: MIB, max: TIB - 1 }) }
+}
 /// atoi's keys: any text is a number to xnuhost (0 without digits)
 const fn atoi(name: &'static str) -> Key {
     key(name, Kind::Text { max_len: 0 })
@@ -621,8 +964,8 @@ pub const KEYS: &[Key] = &[
     path("session"),
     path("kernel"),
     path("identity"),
-    key("boot-args", Kind::Text { max_len: 1024 }),
-    path("boot-args-add"),
+    key("boot-args", Kind::Text { max_len: 4096 }),
+    key("boot-args-add", Kind::Text { max_len: 4096 }),
     key("display", Kind::Text { max_len: 16 }),
     key("display-format", Kind::Choice(&["bgrx", "rgba16f"])),
     key("gpu", Kind::Choice(&["auto", "3d", "2d"])),
@@ -634,22 +977,22 @@ pub const KEYS: &[Key] = &[
     Key { also: &["auto"], ..key("ram", Kind::Size { min: 1, max: i64::MAX as u64 }) },
     Key { also: &["off", "auto"], ..sized("ram-view") },
     int("ram-percent", 10, 100),
-    sized("ram-host-floor"),
+    headroom("ram-host-floor"),
     key("ram-meminfo", Kind::Text { max_len: 256 }),
     int("host-mem-log", 0, 86400),
     int("usb-log", 0, 3600),
     flag("ram-giveback"),
     flag("ram-prefault"),
     flag("ram-lock"),
-    sized("ram-session-reserve"),
+    headroom("ram-session-reserve"),
     flag("ram-fit"),
     flag("ram-huge"),
-    sized("ram-gpu-reserve"),
+    headroom("ram-gpu-reserve"),
     int("ram-pagetable-percent", 0, 50),
     int("ram-hold-percent", 0, 50),
     int("ram-tasks", 0, 4096),
     sized("ram-task-cost"),
-    sized("ram-unlock-below"),
+    headroom("ram-unlock-below"),
     int("return-graceful-ms", 0, 120000),
     int("ready-content-wait", 0, 480),
     atoi("width"),
@@ -657,15 +1000,16 @@ pub const KEYS: &[Key] = &[
     Key { also: &["0"], ..int("hz", 24, 240) },
     key("panel-fallback", Kind::Text { max_len: 0 }),
     key("scale", Kind::Choice(&["2", "3"])),
+    flag("scale-fixup"),
     int("corner-radius", 0, 200),
     int("artwork-subtype", 0, 10000),
-    flag("scale-fixup"),
     flag("ios16-fixup"),
     Key { many: true, ..key("text-fixup", Kind::Text { max_len: 160 }) },
     flag("input"),
     flag("display-direct"),
     flag("touch-exclusive"),
     path("input-script"),
+    path("a64-table"),
     flag("tasks"),
     atoi("task-uid"),
     flag("touch-sleep"),
@@ -676,8 +1020,17 @@ pub const KEYS: &[Key] = &[
     key("camera-vm", Kind::Choice(&["hide", "show"])),
     key("camera-model", Kind::Text { max_len: 16 }),
     flag("bridges"),
+    key("keystore-tee-alias", Kind::Text { max_len: 48 }),
+    // The device-identity profile (identity.rs, docs/userland.md "The device identity"): unset = no property, as before.
+    // max_len is exclusive: one more than the longest value identity.rs accepts (serial/MLB 20, IMEI 15, ECID 0x+16).
+    key("identity-serial", Kind::Text { max_len: 21 }),
+    key("identity-mlb", Kind::Text { max_len: 21 }),
+    key("identity-imei", Kind::Text { max_len: 16 }),
+    key("identity-ecid", Kind::Text { max_len: 19 }),
+    key("identity-model", Kind::Text { max_len: 16 }),
+    key("identity-udid-version", Kind::Choice(&["off", "2"])),
     key("clusters", Kind::Text { max_len: 9 }),
-    key("wifi", Kind::Choice(&["auto", "cell", "off", "tap", "sim"])),
+    key("wifi", Kind::Choice(&["auto", "off", "tap", "cell", "sim"])),
     key("bluetooth", Kind::Choice(&["auto", "virtual", "hidl", "sim"])),
     key("haptics", Kind::Choice(&["auto", "off", "sim"])),
     flag("haptics-native-impacts"),
@@ -688,8 +1041,17 @@ pub const KEYS: &[Key] = &[
     int("spin-host", 0, 1000),
     int("spin-task", 0, 1000),
     Key { also: &["2"], ..flag("cpu-pin") },
+    flag("cpu-fast-first"),
+    flag("cpu-pin-core-ctl"),
+    flag("wifi-cell-if-no-wifi"),
+    flag("cell-iradio"),
     flag("map-defer"),
     int("task-trim-idle", 1, 86400),
+    int("thermal-cap-dwell-ms", 0, 600000),
+    int("thermal-cap-uclamp-max", 0, 1023),
+    int("gpu-anim-hold-ms", 0, 10000),
+    flag("s26-gpu-refresh-budget"),
+    flag("s26-gpu-blob-prep"),
     int("ram-tasks-awake", 0, 4096),
     sized("ram-task-idle-cost"),
     key("host-device", Kind::Text { max_len: 32 }),
@@ -928,6 +1290,36 @@ pub fn size(value: &str) -> Option<u64> {
 mod tests {
     use super::*;
 
+    /// The catalog takes the longest value identity.rs accepts (a 15-digit IMEI was refused as "text shorter than
+    /// 15 bytes" on 2026-12-05) and refuses one byte more.
+    #[test]
+    fn identity_keys_take_their_longest_values() {
+        for (name, longest) in [
+            ("identity-serial", "A".repeat(20)),
+            ("identity-mlb", "B".repeat(20)),
+            ("identity-imei", "352099001761481".to_owned()),
+            ("identity-ecid", format!("0x{}", "f".repeat(16))),
+        ] {
+            let rule = key_named(name).unwrap().rule();
+            assert_eq!(check(&rule, &longest), Ok(()), "{name}");
+            assert!(check(&rule, &format!("{longest}0")).is_err(), "{name}: one byte more");
+        }
+    }
+
+    #[test]
+    fn a_ram_headroom_is_zero_or_at_least_a_mib() {
+        // Boot 15 (2026-12-06): `ram-session-reserve=2048` (bytes) became a 512 MiB headroom and the host swapped.
+        for name in ["ram-host-floor", "ram-session-reserve", "ram-gpu-reserve", "ram-unlock-below"] {
+            let rule = key_named(name).unwrap().rule();
+            for bad in ["2048", "1023K", "lots"] {
+                assert!(check(&rule, bad).is_err(), "{name}={bad}");
+            }
+            for good in ["0", "1M", "2048M", "2G", "1048576"] {
+                assert_eq!(check(&rule, good), Ok(()), "{name}={good}");
+            }
+        }
+    }
+
     #[test]
     fn every_switch_is_whole() {
         for (i, s) in SWITCHES.iter().enumerate() {
@@ -970,6 +1362,38 @@ mod tests {
         let w = switch("oneios-disable-allowed").unwrap().rule();
         assert!(check(&w, "iPhone18,2").is_ok() && check(&w, "0").is_ok());
         assert!(check(&w, "a b").is_err());
+        let pf = switch("identity-production-fuses").unwrap();
+        assert_eq!(pf.place, Place::Conf);
+        assert_eq!(pf.default, "auto");
+        assert_eq!(pf.off, Some("0"));
+        assert!(!pf.line);
+        for ok in ["auto", "0", "1", "yes", "no", "true", "false", "on", "off"] {
+            assert!(check(&pf.rule(), ok).is_ok(), "{ok}");
+        }
+        assert!(check(&pf.rule(), "2").is_err());
+        assert!(check(&pf.rule(), "maybe").is_err());
+        let dr = switch("display-resolution").unwrap();
+        assert_eq!(dr.place, Place::Conf);
+        assert_eq!(dr.default, "auto");
+        assert!(
+            check(&dr.rule(), "auto").is_ok()
+                && check(&dr.rule(), "balanced").is_ok()
+                && check(&dr.rule(), "native").is_ok()
+        );
+        assert!(check(&dr.rule(), "4k").is_err());
+        let dh = switch("display-hz").unwrap();
+        assert_eq!(dh.place, Place::Conf);
+        assert_eq!(dh.default, "auto");
+        assert!(
+            check(&dh.rule(), "auto").is_ok() && check(&dh.rule(), "60").is_ok() && check(&dh.rule(), "120").is_ok()
+        );
+        assert!(check(&dh.rule(), "90").is_err());
+        let compat = switch("oneios-appleid-compat").unwrap();
+        assert_eq!(compat.place, Place::BootArg);
+        assert_eq!(compat.default, "1");
+        assert!(!compat.line);
+        assert!(check(&compat.rule(), "0").is_ok() && check(&compat.rule(), "1").is_ok());
+        assert!(check(&compat.rule(), "yes").is_err() && check(&compat.rule(), "2").is_err());
     }
 
     #[test]

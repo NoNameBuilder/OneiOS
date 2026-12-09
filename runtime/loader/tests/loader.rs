@@ -255,14 +255,6 @@ fn machine_tree() {
         str_of(pr, "graphics-featureset-fallbacks"),
         Some("APPLE9:APPLE8:APPLE7:APPLE6:APPLE5:APPLE4:APPLE3:APPLE3v1:APPLE1:GLES2,0") // no APPLE2
     );
-    // astc=1 keeps APPLE2, so MobileGestalt answers DeviceSupportsASTC (the S24 Ultra's 46.9 -> 88.6 fps)
-    let mut a = machine_default();
-    a.astc = true;
-    let at = a.tree().unwrap();
-    assert_eq!(
-        str_of(at.find("product").unwrap(), "graphics-featureset-fallbacks"),
-        Some("APPLE9:APPLE8:APPLE7:APPLE6:APPLE5:APPLE4:APPLE3:APPLE3v1:APPLE2:APPLE1:GLES2,0")
-    );
     assert_eq!(str_of(pr, "model"), Some("oneios,xnuhost"));
     assert_eq!(
         u64::from_le_bytes(t.find("chosen/xnuhost").unwrap().get("vector").unwrap().value[..].try_into().unwrap()),
@@ -280,7 +272,7 @@ fn machine_ios16_product_and_serial() {
     assert!(product.get("product-id").is_none() && product.get("product-description").is_none());
     assert!(plain.get("serial-number").is_none());
     // An iOS 16.5 image set's (xnuhost): /product product-id as given, product-description = product-name, and the
-    // root's serial-number in IODTPlatformExpert's layout.
+    // root's serial-number as text (as ARM XNU reads it).
     let id: [u8; 20] = std::array::from_fn(|i| 0xa0 + i as u8);
     let mut m = machine_default();
     m.product_id = Some(id);
@@ -292,15 +284,14 @@ fn machine_ios16_product_and_serial() {
     assert!(str_of(product, "product-name") == Some("OneiOS guest"));
     let serial = &t.get("serial-number").unwrap().value;
     assert_eq!(serial.len(), 32);
-    // XNU's IODTPlatformExpert::createSystemSerialNumberString with no '-': bytes 13..21, then 0..3
-    assert!(!serial.contains(&b'-'));
-    let shown: Vec<u8> = serial[13..21].iter().chain(&serial[..3]).copied().collect();
-    assert_eq!(shown, b"ONEIOS16A56");
-    assert!(serial[3..13].iter().chain(&serial[21..]).all(|&b| b == 0));
+    // ARM XNU's IOPlatformExpertDevice::configureDefaults reads it as a C string (as Apple's syscfg/SrNm/0x20): the
+    // text from byte 0, NUL-padded. (The Mac layout of before showed "A56" on ARM.)
+    assert_eq!(&serial[..11], b"ONEIOS16A56");
+    assert!(serial[11..].iter().all(|&b| b == 0));
     // MobileGestalt's cache follows the new answers (hosted 0084): another identity
     assert_ne!(machine::identity_hash(&t), machine::identity_hash(&plain));
-    // A serial the layout cannot carry is refused, not shortened
-    for bad in ["ONEIOS16A5", "ONEIOS16A567", "oneios16a56", "ONEIOS-6A56", "ONEIOS 6A56"] {
+    // A serial the field cannot carry is refused, not shortened
+    for bad in ["ONEIOS1", "ONEIOS16A567890123456", "oneios16a56", "ONEIOS-6A56", "ONEIOS 6A56"] {
         assert!(machine::serial_number_property(bad).is_none(), "{bad}");
         m.serial_number = Some(bad.into());
         assert!(m.tree().is_err(), "{bad}");
@@ -315,6 +306,55 @@ fn machine_ios16_product_and_serial() {
     i.product_id = Some(id);
     let it = i.tree().unwrap();
     assert!(it.find("product").unwrap().get("product-id").is_none());
+}
+
+#[test]
+fn machine_identity_profile() {
+    // Unset (the S24 Ultra's default): no mlb-serial-number, no /baseband, no udid-version, and the same identity number.
+    let plain_m = machine_default();
+    let plain = plain_m.tree().unwrap();
+    assert!(plain.get("mlb-serial-number").is_none() && plain.find("baseband").is_none());
+    assert!(plain.get("model-number").is_none());
+    assert!(plain.find("product").unwrap().get("udid-version").is_none());
+    let mut m = machine_default();
+    m.serial_number = Some("BCDFGH2345".into());
+    m.mlb_serial_number = Some("BCDFGHJKLMNPQRSTV".into());
+    m.imei = Some("352099001761481".into());
+    m.model_number = Some("MXYZ3HN/A".into());
+    m.udid_version = Some(2);
+    let t = m.tree().unwrap();
+    let field =
+        |v: &[u8], text: &[u8]| v.len() == 32 && &v[..text.len()] == text && v[text.len()..].iter().all(|&b| b == 0);
+    assert!(field(&t.get("serial-number").unwrap().value, b"BCDFGH2345"));
+    assert!(field(&t.get("mlb-serial-number").unwrap().value, b"BCDFGHJKLMNPQRSTV"));
+    assert!(field(&t.get("model-number").unwrap().value, b"MXYZ3HN/A"));
+    let bb = t.find("baseband").unwrap();
+    assert!(field(&bb.get("device-imei").unwrap().value, b"352099001761481"));
+    // only the IMEI: nothing for a driver to match
+    assert!(bb.props.iter().all(|p| p.name == b"name" || p.name == b"device-imei") && bb.children.is_empty());
+    assert_eq!(u32_of(t.find("product").unwrap(), "udid-version"), Some(2));
+    // each part changes MobileGestalt's cache identity (hosted 0084 then drops the cache)
+    let h = machine::identity_hash(&plain);
+    for part in 0..5 {
+        let mut one = machine_default();
+        match part {
+            0 => one.serial_number = m.serial_number.clone(),
+            1 => one.mlb_serial_number = m.mlb_serial_number.clone(),
+            2 => one.imei = m.imei.clone(),
+            3 => one.model_number = m.model_number.clone(),
+            _ => one.udid_version = Some(2),
+        }
+        assert_ne!(machine::identity_hash(&one.tree().unwrap()), h, "part {part}");
+    }
+    // refused, not shortened
+    for (mlb, imei) in [(Some("SHORT"), None), (None, Some("35209900176148")), (None, Some("35209900176148X"))] {
+        let mut bad = machine_default();
+        bad.mlb_serial_number = mlb.map(Into::into);
+        bad.imei = imei.map(Into::into);
+        assert!(bad.tree().is_err(), "{mlb:?} {imei:?}");
+    }
+    // it flattens and parses back
+    assert_eq!(Node::parse(&t.flatten()).unwrap(), t);
 }
 
 #[test]
@@ -336,7 +376,7 @@ fn machine_cameras_and_identity() {
     assert!(u32_of(isp, "camera-rear") == Some(1) && u32_of(isp, "camera-front") == Some(1));
     assert!(isp.get("compatible").is_none() && isp.get("device_type").is_none());
     let cam = ct.find("product/camera").unwrap();
-    assert!(cam.props.len() == 1 && cam.children.is_empty()); // only its name
+    assert!(u32_of(cam, "flash") == Some(1) && cam.props.len() == 2 && cam.children.is_empty()); // name + flash (CAMERA_REAR)
     assert!(str_of(ct.find("product").unwrap(), "unique-model") == Some("OneiOSAP") && CAMERA_MODEL == "OneiOSAP");
     // the identity: another number with the cameras; set in /chosen; the same whatever changes per boot
     let with = machine::identity(&mut ct);
@@ -383,7 +423,10 @@ fn machine_corner_radius() {
     m.corner_radius = 34;
     let t = m.tree().unwrap();
     let pr = t.find("product").unwrap();
-    assert_eq!(pr.get("display-corner-radius").unwrap().value, [34, 0, 0, 0, 1, 0, 0, 0]);
+    let v = &pr.get("display-corner-radius").unwrap().value;
+    assert_eq!(v.len(), 8);
+    assert_eq!(u32::from_le_bytes(v[..4].try_into().unwrap()), 34);
+    assert_eq!(u32::from_le_bytes(v[4..].try_into().unwrap()), 1);
     m.corner_radius = 0;
     let t = m.tree().unwrap();
     assert!(t.find("product").unwrap().get("display-corner-radius").is_none());
@@ -580,6 +623,7 @@ fn place() {
         boot_flags: 0,
         mem_size_actual: 0,
         legacy_boot_args: false,
+        long_boot_args: false,
         ramdisk: Some(&disk),
         trustcache: Some(&tc),
         gpu_addon: None,
@@ -587,12 +631,13 @@ fn place() {
     };
 
     for hosted in [false, true] {
-        for legacy in [false, true] {
+        for (legacy, long) in [(false, false), (true, false), (false, true)] {
             let mut tree = m.tree().unwrap();
             let r = BootRequest {
                 virt_base: if hosted { 0x20_0000_4000 } else { BASE },
                 command_line: "debug=0x8 -v",
                 legacy_boot_args: legacy,
+                long_boot_args: long,
                 video: [0x9_0000_0000, 1, 4 * 1080, 1080, 2340, 32],
                 mem_size_actual: if hosted { 12 << 30 } else { 0 }, // ram-view: memSizeActual only, memSize stays the window
                 ..request
@@ -601,7 +646,7 @@ fn place() {
             assert!(l.slide == r.virt_base.wrapping_sub(BASE) && l.entry_va == r.virt_base + 0x1000);
             assert_eq!(l.entry_pa, r.phys_base + 0x1000);
             assert_eq!(ram[0x1000..0x1008], CODE); // __TEXT copied
-            assert!(l.args_pa == r.phys_base + 0x8000 && l.tree_pa == l.args_pa + 0x1000); // 16 KiB after the kernel's end
+            assert!(l.args_pa == r.phys_base + 0x8000 && l.tree_pa == l.args_pa + if long { 0x2000 } else { 0x1000 }); // 16 KiB after the kernel's end; 0130's 0x1080 bytes take 8 KiB
             let args = &ram[(l.args_pa - r.phys_base) as usize..];
             let f = words(&args[8..40]);
             assert!(args[0] == 2 && args[2] == 2);
@@ -610,7 +655,16 @@ fn place() {
             assert_eq!(word(0x28), 0x9_0000_0000);
             assert_eq!(word(0x60), r.virt_base + (l.tree_pa - r.phys_base));
             assert_eq!(u32::from_le_bytes(args[0x68..0x6c].try_into().unwrap()) as u64, l.tree_size);
-            assert_eq!(word(if legacy { 728 } else { 0x478 }), if hosted { 12 << 30 } else { WINDOW as u64 });
+            assert_eq!(
+                word(if legacy {
+                    728
+                } else if long {
+                    0x1078
+                } else {
+                    0x478
+                }),
+                if hosted { 12 << 30 } else { WINDOW as u64 }
+            );
             assert_eq!(&args[0x6c..0x6c + 13], b"debug=0x8 -v\0");
             // the tree in the window parses and its memory-map names the copies
             let at = (l.tree_pa - r.phys_base) as usize;
@@ -655,6 +709,16 @@ fn place() {
     assert!(refused(BootRequest { command_line: "caf\u{e9}", ..request }, &mut tree, &mut ram));
     let long = "a".repeat(1099);
     assert!(refused(BootRequest { command_line: &long, ..request }, &mut tree, &mut ram));
+    // a 0130 kernel takes it (4096 bytes with the NUL), not one more
+    assert!(BootRequest { command_line: &long, long_boot_args: true, ..request }
+        .place(&mut ram, &mut m.tree().unwrap())
+        .is_ok());
+    let longest = "a".repeat(4095);
+    assert!(BootRequest { command_line: &longest, long_boot_args: true, ..request }
+        .place(&mut ram, &mut m.tree().unwrap())
+        .is_ok());
+    let too_long = "a".repeat(4096);
+    assert!(refused(BootRequest { command_line: &too_long, long_boot_args: true, ..request }, &mut tree, &mut ram));
     let mut bad_tc = tc.clone();
     bad_tc[8] = 9;
     assert!(refused(BootRequest { trustcache: Some(&bad_tc), ..request }, &mut tree, &mut ram)); // bad trust cache

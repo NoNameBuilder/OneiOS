@@ -1,6 +1,7 @@
 //! oneios-tool log: read an xnuhost session log (`/data/local/tmp/oneios/session/xnuhost.log`, the formats of
 //! `runtime/core/src/log.rs` (xh-core) and of the hosted kernel's report lines).
 
+pub mod app_summary;
 pub mod diff;
 pub mod parse;
 pub mod reports;
@@ -26,6 +27,7 @@ usage: oneios-tool log stacks LOG [--proc NAME] [--thread 0xT] [--slide HEX] [--
        oneios-tool log cpu LOG [--json | --csv]
        oneios-tool log display LOG [--json | --csv]
        oneios-tool log perf LOG [--json | --csv]
+       oneios-tool log thermal LOG [--json | --csv]
        oneios-tool log pen LOG [--json | --csv]
 
 LOG is an xnuhost session log (xnuhost.log). A line cut by another writer is split into its records; a cut
@@ -47,6 +49,10 @@ record gives the fields it still has.
             boot's last S seconds. The stages are always the whole boot's
   diff      the kinds of lines one log has and the other does not, with counts and first lines
   gpu, cpu, display, perf   tables over time from the periodic report lines (--json, --csv for machines)
+  thermal   the thermal bridge's tables: the level changes (level, was, by rule, the readings), the host's cap steps
+            (step, level, the vCPUs' mask), the load line (host CPU/sys/user/irq, swap, xnuhost, battery and case,
+            charging current), the clocks line per policy, and a summary of the levels' spans with the bounce count
+            (A -> B -> A under 150 s: a level riding its threshold, a cap toggle each at the case's SLEEPING edge)
   pen       the S Pen's path stage by stage (host device, guest device, transport, HID service, backboardd, events),
             the lines that end it early, each time in range and the guest's pen counts (docs/hardware.md 7f)";
 
@@ -72,6 +78,8 @@ pub enum Command {
     Display(Opts),
     /// The performance report lines as tables over time
     Perf(Opts),
+    /// The thermal bridge's level changes, cap steps and load lines as tables over time
+    Thermal(Opts),
     /// The S Pen's path stage by stage, its times in range and the guest's counts
     Pen(Opts),
 }
@@ -191,7 +199,9 @@ struct Args {
 /// `--since` and `--last` as a window.
 fn window(since: Option<&str>, last: Option<f64>) -> Result<summary::Window> {
     let mut w = match since {
-        Some(text) => summary::Window::parse_since(text).ok_or_else(|| anyhow!("--since takes seconds (4900) or seconds after the boot's start (+120): {text:?}"))?,
+        Some(text) => summary::Window::parse_since(text).ok_or_else(|| {
+            anyhow!("--since takes seconds (4900) or seconds after the boot's start (+120): {text:?}")
+        })?,
         None => summary::Window::default(),
     };
     if let Some(s) = last {
@@ -205,7 +215,8 @@ fn window(since: Option<&str>, last: Option<f64>) -> Result<summary::Window> {
 
 fn options(o: Opts, loc: &mut Locate) -> Result<Args> {
     let hex = |text: &str| {
-        u64::from_str_radix(text.trim_start_matches("0x").trim_start_matches("0X"), 16).map_err(|_| anyhow!("not a hex number: {text:?}"))
+        u64::from_str_radix(text.trim_start_matches("0x").trim_start_matches("0X"), 16)
+            .map_err(|_| anyhow!("not a hex number: {text:?}"))
     };
     if o.dsc.is_some() {
         loc.dsc = o.dsc;
@@ -231,14 +242,21 @@ fn options(o: Opts, loc: &mut Locate) -> Result<Args> {
         words: o.words,
         all: o.all,
         window: window(o.since.as_deref(), o.last)?,
-        format: if o.csv { Format::Csv } else if o.json { Format::Json } else { Format::Text },
+        format: if o.csv {
+            Format::Csv
+        } else if o.json {
+            Format::Json
+        } else {
+            Format::Text
+        },
     })
 }
 
 /// The command's whole output for a command line (the tests call this).
 pub fn run_inner(args: &[String], loc: Locate, err: &mut dyn Write) -> Result<String> {
-    let parsed = <Standalone as clap::Parser>::try_parse_from(std::iter::once("log".to_string()).chain(args.iter().cloned()))
-        .map_err(|e| anyhow!("{}", e.to_string().trim_end()))?;
+    let parsed =
+        <Standalone as clap::Parser>::try_parse_from(std::iter::once("log".to_string()).chain(args.iter().cloned()))
+            .map_err(|e| anyhow!("{}", e.to_string().trim_end()))?;
     run_command(parsed.command, loc, err)
 }
 
@@ -261,6 +279,7 @@ fn run_command(command: Command, mut loc: Locate, err: &mut dyn Write) -> Result
         Command::Cpu(o) => ("cpu", o),
         Command::Display(o) => ("display", o),
         Command::Perf(o) => ("perf", o),
+        Command::Thermal(o) => ("thermal", o),
         Command::Pen(o) => ("pen", o),
     };
     let a = options(opts, &mut loc)?;
@@ -283,7 +302,8 @@ fn run_command(command: Command, mut loc: Locate, err: &mut dyn Write) -> Result
                     }
                 }
             };
-            let o = stacks::Options { proc_name: a.proc_name, thread: a.thread, slide: a.slide, summary_only: a.summary };
+            let o =
+                stacks::Options { proc_name: a.proc_name, thread: a.thread, slide: a.slide, summary_only: a.summary };
             let mut text = stacks::report(&log, index.as_ref(), &o);
             if !a.no_sym {
                 if let Some(panics) = kernel_panics(&a.paths[0], &a.kernel, err)? {
@@ -298,18 +318,29 @@ fn run_command(command: Command, mut loc: Locate, err: &mut dyn Write) -> Result
             None => Ok(format!("{}: no kernel panic (no `panic(cpu N caller 0x...)` line)\n", a.paths[0].display())),
         },
         "timeline" => Ok(timeline::report(&load(&a.paths[0])?)),
-        "summary" => Ok(summary::report(&load(&a.paths[0])?, a.window, a.all)),
+        "summary" => match a.format {
+            Format::Json => {
+                let bytes = std::fs::read(&a.paths[0]).map_err(|e| anyhow!("{}: {e}", a.paths[0].display()))?;
+                let text = String::from_utf8_lossy(&bytes);
+                let s = app_summary::summarize(text.lines(), true);
+                let mut out = serde_json::to_string_pretty(&s.to_json())?;
+                out.push('\n');
+                Ok(out)
+            }
+            _ => Ok(summary::report(&load(&a.paths[0])?, a.window, a.all)),
+        },
         "diff" => {
             let (first, second) = rayon::join(|| load(&a.paths[0]), || load(&a.paths[1]));
             Ok(diff::report(&first?, &second?, a.words, a.all))
         }
-        "gpu" | "cpu" | "display" | "perf" | "pen" => {
+        "gpu" | "cpu" | "display" | "perf" | "thermal" | "pen" => {
             let log = load(&a.paths[0])?;
             let (tables, notes) = match command {
                 "gpu" => reports::gpu(&log),
                 "cpu" => reports::cpu(&log),
                 "display" => reports::display(&log),
                 "pen" => reports::pen(&log),
+                "thermal" => reports::thermal(&log),
                 _ => reports::perf(&log),
             };
             Ok(table::render(&tables, &notes, a.format))

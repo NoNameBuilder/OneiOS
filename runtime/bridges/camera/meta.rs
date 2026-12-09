@@ -19,6 +19,10 @@ pub const CAM_META_RATIONAL: u8 = 5;
 
 pub const CAM_TAG_AE_TARGET_FPS_RANGE: u32 = 0x10005;
 pub const CAM_TAG_AE_AVAILABLE_FPS_RANGES: u32 = 0x10014;
+pub const CAM_TAG_FLASH_MODE: u32 = 0x40002;
+pub const CAM_TAG_FLASH_INFO_AVAILABLE: u32 = 0x50000;
+pub const CAM_TAG_FLASH_INFO_STRENGTH_MAXIMUM_LEVEL: u32 = 0x50002;
+pub const CAM_TAG_FLASH_INFO_STRENGTH_DEFAULT_LEVEL: u32 = 0x50003;
 pub const CAM_TAG_LENS_FACING: u32 = 0x80005;
 pub const CAM_TAG_FOCAL_LENGTHS: u32 = 0x90002;
 pub const CAM_TAG_CAPABILITIES: u32 = 0xc000c;
@@ -27,9 +31,17 @@ pub const CAM_TAG_SENSOR_ORIENTATION: u32 = 0xe000e;
 pub const CAM_TAG_PHYSICAL_SIZE: u32 = 0xf0005;
 pub const CAM_TAG_PIXEL_ARRAY_SIZE: u32 = 0xf0006;
 pub const CAM_TAG_BUFFER_MANAGEMENT: u32 = 0x150002;
+pub const CAM_TAG_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS: u32 = 0x1a0000;
+
+pub const FLASH_MODE_OFF: u8 = 0;
+pub const FLASH_MODE_SINGLE: u8 = 1;
+pub const FLASH_MODE_TORCH: u8 = 2;
 
 /// REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA
 pub const CAPABILITY_LOGICAL_MULTI_CAMERA: u8 = 11;
+/// ANDROID_INFO_SUPPORTED_BUFFER_MANAGEMENT_VERSION_HIDL_DEVICE_3_5 (all streams HAL-managed).
+/// Value 1 (SESSION_CONFIGURABLE, AIDL v2+) defers to per-stream `HalStream.enableHalBufferManager`.
+pub const BUFFER_MANAGEMENT_HIDL_3_5: u8 = 0;
 /// HAL_PIXEL_FORMAT_YCbCr_420_888 (AIMAGE_FORMAT_YUV_420_888)
 pub const FORMAT_YUV_420_888: i32 = 0x23;
 
@@ -147,6 +159,28 @@ pub fn set_i32(buffer: &mut [u8], tag: u32, values: &[i32]) -> Result<(), MetaEr
     Ok(())
 }
 
+/// Overwrites a byte entry's values in place, the same count (e.g. `CAM_TAG_FLASH_MODE`).
+pub fn set_u8(buffer: &mut [u8], tag: u32, values: &[u8]) -> Result<(), MetaError> {
+    let (_, data, have, ty) = locate(buffer, tag)?;
+    if ty != CAM_META_BYTE || have as usize != values.len() {
+        return Err(MetaError::Invalid);
+    }
+    buffer[data..data + values.len()].copy_from_slice(values);
+    Ok(())
+}
+
+/// Maps a normalized torch brightness (`0..=1000` milli-units) to Android's discrete torch strength
+/// (`0` = off, `1..=max_level` = on, rounding up from 1 so any non-zero level turns the LED on).
+pub fn torch_strength_level(level_milli: u32, max_level: i32) -> i32 {
+    if level_milli == 0 {
+        return 0;
+    }
+    let max = max_level.max(1);
+    let clamped = level_milli.min(1000);
+    let scaled = ((u64::from(clamped) * max as u64 + 500) / 1000) as i32;
+    scaled.clamp(1, max)
+}
+
 /// What the helper knows of one camera (`cam_info`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CamInfo {
@@ -159,6 +193,9 @@ pub struct CamInfo {
     pub orientation: i32,
     pub logical: bool,
     pub hal_buffers: bool,
+    pub flash_available: bool,
+    pub flash_max_level: i32,
+    pub flash_default_level: i32,
     pub focal_mm: f32,
     pub physical_w: f32,
     pub physical_h: f32,
@@ -193,6 +230,25 @@ impl CamInfo {
         CamInfo { id: short(id), parent: short(parent), facing: OC_FACING_EXTERNAL, ..Default::default() }
     }
 
+    /// Physical camera IDs backing a logical multi-camera (`ANDROID_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS`:
+    /// NUL-separated UTF-8 camera IDs).
+    pub fn physical_ids(meta: &(impl Characteristics + ?Sized)) -> Vec<String> {
+        let Some(e) = meta.entry(CAM_TAG_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS).and_then(|e| e.of(CAM_META_BYTE, 1)) else {
+            return Vec::new();
+        };
+        let mut ids = Vec::new();
+        for part in e.data.split(|&b| b == 0) {
+            if part.is_empty() {
+                continue;
+            }
+            let id = short(&String::from_utf8_lossy(part));
+            if !id.is_empty() && !ids.iter().any(|existing| existing == &id) {
+                ids.push(id);
+            }
+        }
+        ids
+    }
+
     /// The fields from a camera's characteristics (`cam_info_from_meta`, and backend_ndk.c's `fill_info`), then
     /// [`CamInfo::finish`]. The id and parent stay.
     pub fn read(&mut self, meta: &(impl Characteristics + ?Sized)) {
@@ -217,10 +273,26 @@ impl CamInfo {
                 self.logical = true;
             }
         }
-        // The HAL asks for its buffers itself (requestStreamBuffers) when this says HIDL_DEVICE_3_5 (0).
-        if meta.entry(CAM_TAG_BUFFER_MANAGEMENT).and_then(|e| e.of(CAM_META_BYTE, 1)).is_some() {
-            self.hal_buffers = true;
-        }
+        // The HAL asks for its buffers itself (requestStreamBuffers) for all streams only when this says
+        // HIDL_DEVICE_3_5 (0). For SESSION_CONFIGURABLE (1, AIDL v2+), HalStream.enableHalBufferManager decides.
+        self.hal_buffers = meta
+            .entry(CAM_TAG_BUFFER_MANAGEMENT)
+            .and_then(|e| e.of(CAM_META_BYTE, 1))
+            .is_some_and(|e| e.data[0] == BUFFER_MANAGEMENT_HIDL_3_5);
+        self.flash_available = meta
+            .entry(CAM_TAG_FLASH_INFO_AVAILABLE)
+            .and_then(|e| e.of(CAM_META_BYTE, 1))
+            .is_some_and(|e| e.data[0] != 0);
+        self.flash_max_level = meta
+            .entry(CAM_TAG_FLASH_INFO_STRENGTH_MAXIMUM_LEVEL)
+            .and_then(|e| e.of(CAM_META_INT32, 1))
+            .map(|e| e.i32_at(0).max(1))
+            .unwrap_or(if self.flash_available { 1 } else { 0 });
+        self.flash_default_level = meta
+            .entry(CAM_TAG_FLASH_INFO_STRENGTH_DEFAULT_LEVEL)
+            .and_then(|e| e.of(CAM_META_INT32, 1))
+            .map(|e| e.i32_at(0).clamp(1, self.flash_max_level.max(1)))
+            .unwrap_or(if self.flash_available { 1 } else { 0 });
         self.sizes.clear();
         if let Some(e) = meta.entry(CAM_TAG_STREAM_CONFIGURATIONS).and_then(|e| e.of(CAM_META_INT32, 0)) {
             let n = e.count as usize;
@@ -459,6 +531,23 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn buffer_management_versions() {
+        let hidl35 = Builder::new().bytes(CAM_TAG_BUFFER_MANAGEMENT, &[BUFFER_MANAGEMENT_HIDL_3_5]).finish();
+        let mut info = CamInfo::default();
+        info.read(&hidl35[..]);
+        assert!(info.hal_buffers, "HIDL_DEVICE_3_5 (0) enables HAL buffer management for all streams");
+
+        // AIDL v2 SESSION_CONFIGURABLE (1) defers to HalStream.enableHalBufferManager from configureStreams().
+        let session_cfg = Builder::new().bytes(CAM_TAG_BUFFER_MANAGEMENT, &[1]).finish();
+        info.read(&session_cfg[..]);
+        assert!(!info.hal_buffers, "SESSION_CONFIGURABLE (1) must not force hal_buffers without HalStream flag");
+
+        let absent = Builder::new().bytes(CAM_TAG_LENS_FACING, &[1]).finish();
+        info.read(&absent[..]);
+        assert!(!info.hal_buffers);
+    }
+
+    #[test]
     fn set_in_place() {
         let mut m = wide_meta();
         assert_eq!(set_i32(&mut m, CAM_TAG_AE_TARGET_FPS_RANGE, &[30, 30]), Ok(()));
@@ -467,6 +556,43 @@ pub(crate) mod tests {
         assert_eq!(set_i32(&mut m, CAM_TAG_AE_TARGET_FPS_RANGE, &[30]), Err(MetaError::Invalid));
         assert_eq!(set_i32(&mut m, CAM_TAG_LENS_FACING, &[30]), Err(MetaError::Invalid));
         assert_eq!(set_i32(&mut m, 0x999, &[30, 30]), Err(MetaError::NotFound));
+        let mut fm = Builder::new().bytes(CAM_TAG_FLASH_MODE, &[FLASH_MODE_OFF]).finish();
+        assert_eq!(set_u8(&mut fm, CAM_TAG_FLASH_MODE, &[FLASH_MODE_TORCH]), Ok(()));
+        assert_eq!(find(&fm, CAM_TAG_FLASH_MODE).unwrap().data, [FLASH_MODE_TORCH]);
+        assert_eq!(set_u8(&mut fm, CAM_TAG_FLASH_MODE, &[0, 1]), Err(MetaError::Invalid));
+        assert_eq!(set_u8(&mut m, CAM_TAG_AE_TARGET_FPS_RANGE, &[0]), Err(MetaError::Invalid));
+        assert_eq!(set_u8(&mut fm, 0x999, &[0]), Err(MetaError::NotFound));
+    }
+
+    #[test]
+    fn flash_characteristics_and_strength() {
+        let m = Builder::new()
+            .bytes(CAM_TAG_FLASH_INFO_AVAILABLE, &[1])
+            .i32s(CAM_TAG_FLASH_INFO_STRENGTH_MAXIMUM_LEVEL, &[5])
+            .i32s(CAM_TAG_FLASH_INFO_STRENGTH_DEFAULT_LEVEL, &[3])
+            .finish();
+        let mut info = CamInfo::default();
+        info.read(&m[..]);
+        assert!(info.flash_available && info.flash_max_level == 5 && info.flash_default_level == 3);
+        assert_eq!(torch_strength_level(0, 5), 0);
+        assert_eq!(torch_strength_level(1, 5), 1);
+        assert_eq!(torch_strength_level(200, 5), 1);
+        assert_eq!(torch_strength_level(600, 5), 3);
+        assert_eq!(torch_strength_level(1000, 5), 5);
+        assert_eq!(torch_strength_level(2000, 5), 5);
+        assert_eq!(torch_strength_level(500, 1), 1);
+    }
+
+    #[test]
+    fn logical_physical_ids() {
+        let m = Builder::new().bytes(CAM_TAG_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS, b"2\x005\x0052\x0058\x00").finish();
+        assert_eq!(CamInfo::physical_ids(&m[..]), vec!["2", "5", "52", "58"]);
+        let dup = Builder::new().bytes(CAM_TAG_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS, b"\x002\x00\x005\x002\x00").finish();
+        assert_eq!(CamInfo::physical_ids(&dup[..]), vec!["2", "5"]);
+        let absent = Builder::new().bytes(CAM_TAG_LENS_FACING, &[1]).finish();
+        assert!(CamInfo::physical_ids(&absent[..]).is_empty());
+        let wrong_ty = Builder::new().i32s(CAM_TAG_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS, &[1, 2]).finish();
+        assert!(CamInfo::physical_ids(&wrong_ty[..]).is_empty());
     }
 
     #[test]

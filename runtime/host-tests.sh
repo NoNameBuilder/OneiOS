@@ -22,8 +22,6 @@
 #             an x86_64 PC, as it is on an arm64 host (the container on a Mac: check only, with the Mac's binaries)
 #   port      scripts/port/test-verify-host.sh: the read-only phone preflight against stand-in phones (S24 Ultra, S25
 #             Ultra, S25, S26 Ultra, A56, and refusals)
-#   net-script runtime/bridges/net/test-oneios-net.sh: the tap's script against a stand-in phone (a fake ip and
-#             iptables): up builds the address, rules and NAT; every rule delete names our selector, never netd's 16000
 #   metal-amd only with METAL_AMD=1: the Galaxy A56's guest GPU stack. On Linux, userland/metal-amd/host-test.sh (the
 #             guest Mesa: its patches apply to Mesa cecc0e9, Mesa builds for Linux with radeonsi and the amdgpu virtio
 #             context, and the Darwin vdrm backend against a fake of the kernel's user client); then
@@ -101,8 +99,8 @@ suite() {
     results+=("boot: skipped (the qemu boot runs only with QEMU=1: the phone is the test, CLAUDE.md 2026-11-24)")
   elif [ "${PREBUILT:-0}" = 1 ]; then
     if [ -f "$PREBUILT_XNUHOST" ] && [ -f "$PREBUILT_IMAGE/kernel.kc" ]; then
-      # -u QEMU: QEMU=1 above is this script's "run the boot part", while check-arm64.sh reads QEMU as
-      # the qemu binary; leaving it in the environment makes it run `timeout 60 1`.
+      # -u QEMU: QEMU=1 is this script's "run the boot part", while check-arm64.sh reads QEMU as the qemu binary;
+      # left in the environment it ran `timeout 60 1` (exit 127). From NoNameBuilder/OneiOS f7867136.
       part boot env -u QEMU XNUHOST="$PREBUILT_XNUHOST" IMAGE="$PREBUILT_IMAGE" runtime/xnuhost/check-arm64.sh check
     else results+=("boot: FAIL: no $PREBUILT_XNUHOST or $PREBUILT_IMAGE: the Mac builds them before the container"); fi
   elif ndk_ok; then

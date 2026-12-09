@@ -666,3 +666,93 @@ fn guest_header() {
     );
     assert_eq!(crate::battery::MINUTES_UNKNOWN, -1);
 }
+
+/// Generic Project Treble multi-SoC thermal zone discovery (Google Tensor + MediaTek + kernel trips + skin zone).
+#[test]
+fn treble_multi_soc_zones() {
+    let b = Base::new("treble-soc");
+    b.zone(0, "BIG", 64500);
+    b.zone(1, "MID", 58000);
+    b.zone(2, "G3D", 61200);
+    b.zone(3, "virtual-skin", 41500);
+    b.zone(4, "cpu-hw-trip-0", 105000); // excluded pseudo-zone
+    b.trip(0, 0, 100000, "passive");
+    b.trip(0, 1, 115000, "hot");
+    b.trip(2, 0, 100000, "passive");
+    b.trip(2, 1, 115000, "hot");
+    b.put("/sys/class/power_supply/mtk-gauge/type", "Battery\n");
+    b.put("/sys/class/power_supply/mtk-gauge/capacity", "70\n");
+    b.put("/sys/class/power_supply/mtk-gauge/temp", "325\n");
+
+    // Samsung Sensors::find does not recognize BIG/G3D/virtual-skin or mtk-gauge.
+    assert!(Sensors::find(&b.0).is_none());
+
+    // TrebleZones::find recognizes all of them and extracts kernel trips + skin zone.
+    let tz = TrebleZones::find(&b.0).unwrap();
+    assert_eq!(tz.zones.len(), 4);
+    assert_eq!(tz.trip_first, 1000);
+    assert_eq!(tz.trip_hot, 1150);
+    assert_eq!(tz.trip_zones, 2);
+    let (raw, case_from) = tz.read();
+    assert_eq!(case_from, "skin zone");
+    assert_eq!(raw.cpu, 645);
+    assert_eq!(raw.gpu, 612);
+    assert_eq!(raw.soc, 645);
+    assert_eq!(raw.soc_zone, "BIG");
+    assert_eq!(raw.skin, 415);
+    assert_eq!(raw.battery, 325);
+}
+
+// ---- the cap's dwell (dwell_cap) ---------------------------------------------------------------
+
+#[test]
+fn dwell_cap_zero_is_today() {
+    // dwell 0: every wanted cap applies at once, lower or higher
+    assert_eq!(dwell_cap(0, 2, 0, 0), 0);
+    assert_eq!(dwell_cap(0, 0, 0, 2), 2);
+    assert_eq!(dwell_cap(0, 2, 1000, 0), 0);
+}
+
+#[test]
+fn dwell_cap_holds_a_drop_until_it_has_stood() {
+    // applied 2 at 0 ms, wanted 0 from 10 ms on with a 120 s dwell: the cap stays 2 ...
+    assert_eq!(dwell_cap(120_000, 2, 10_000, 0), 2);
+    // ... until 120 s of standing; from there on 0 applies
+    assert_eq!(dwell_cap(120_000, 2, 119_999, 0), 2);
+    assert_eq!(dwell_cap(120_000, 2, 120_000, 0), 0);
+    // a raise is at whatever moment (here a step from 0 to 2 while the dwell had been holding)
+    assert_eq!(dwell_cap(120_000, 0, 30_000, 2), 2);
+    // equal caps pass through
+    assert_eq!(dwell_cap(120_000, 2, 5_000, 2), 2);
+}
+
+#[test]
+fn clocks_read_with_stat_reuses_discovered_policies() {
+    let b = Base::new("clocks-reuse");
+    b.put("/proc/stat", "cpu  100 0 50 850 0 0 0 0\ncpu0 50 0 25 425 0 0 0 0\ncpu1 50 0 25 425 0 0 0 0\n");
+    b.put("/sys/devices/system/cpu/cpufreq/policy0/stats/time_in_state", "1000000 100\n2000000 200\n");
+    b.put("/sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq", "2000000\n");
+    b.put("/sys/devices/system/cpu/cpufreq/policy0/related_cpus", "0 1\n");
+
+    let (load1, stat1) = HostLoad::read_with_stat(&b.0);
+    assert!(load1.have_cpu && load1.ncpu == 2);
+    let c1 = Clocks::read_with_stat(&b.0, stat1.as_deref(), None);
+    assert_eq!(c1.policies.len(), 1);
+    assert_eq!(c1.policies[0].cpus, vec![0, 1]);
+    assert_eq!(c1.policies[0].top_khz, 2_000_000);
+
+    // Update only /proc/stat and stats/time_in_state (remove static files to prove cached metadata is reused).
+    fs::remove_file(format!("{}/sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq", b.0)).unwrap();
+    fs::remove_file(format!("{}/sys/devices/system/cpu/cpufreq/policy0/related_cpus", b.0)).unwrap();
+    b.put("/proc/stat", "cpu  200 0 100 1700 0 0 0 0\ncpu0 100 0 50 850 0 0 0 0\ncpu1 100 0 50 850 0 0 0 0\n");
+    b.put("/sys/devices/system/cpu/cpufreq/policy0/stats/time_in_state", "1000000 150\n2000000 350\n");
+
+    let (_, stat2) = HostLoad::read_with_stat(&b.0);
+    let mut c2 = Clocks::read_with_stat(&b.0, stat2.as_deref(), Some(&c1));
+    c2.ms = c1.ms + 30_000;
+    assert_eq!(c2.policies.len(), 1);
+    assert_eq!(c2.policies[0].cpus, vec![0, 1]);
+    assert_eq!(c2.policies[0].top_khz, 2_000_000);
+    let line = Clocks::line(&c1, &c2).unwrap();
+    assert!(line.contains("policy0 (cpu0-1) busy 15%, mean 1750 of 2000 MHz"), "{line}");
+}
