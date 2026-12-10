@@ -1,6 +1,6 @@
 # Native-display benchmarks
 
-Build `oneios-tool`. Use an explicitly selected S24 Ultra, the same native 1440 × 3120 at 120 Hz, brightness, ambient temperature, network, charging state, page and app content for each build. Start close to the same case temperature. Do not change thermal protections.
+Build `oneios-tool`. Use an explicitly selected S24 Ultra (the benchmark refuses other models, `SM-S928*`), the same guest frame (1440 × 3120 at 120 Hz only with `width`/`height`/`hz` overrides — the S24 host row sets none), brightness, ambient temperature, network, charging state, page and app content for each build. Start close to the same case temperature. Do not change thermal protections.
 
 ```sh
 oneios-tool phone --serial SERIAL benchmark run out/bench-lock lock-wake --boot
@@ -20,20 +20,18 @@ Keep raw run artifacts private. Never upload raw device logs without redaction.
 
 ## S24 Ultra: 1080×2340 guest render at 120 Hz
 
-This is a separate comparison from the generic native 1440×3120 protocol above. Keep the **guest framebuffer at
-1080×2340 and the S24 Ultra panel in its native 1440×3120 mode at 120 Hz in both baseline and candidate runs**. This
-measures the requested 1080×2340 guest render; a 720p guest image stretched to fill the screen is a separate, opt-in
-performance mode and is not a resolution fix or a passing result for this comparison.
+This is a separate comparison from the generic protocol above. Keep the **guest framebuffer at
+1080×2340 and the S24 Ultra panel in its native 1440×3120 mode at 120 Hz in both baseline and candidate runs** (both are operator-set via `conf` below; the benchmark's `ready()` checks neither guest size nor panel mode — it only needs the last KMS atomic modeset line). This
+measures the requested 1080×2340 guest render; a 720p guest image is not stretched to fill the screen on the DRM path (it is centered at native size; 720×1560 defaults exist only for A55/A56 rows) and is not a passing result for this comparison.
 
-DMA-BUF scanout is outside this change. The current `display=drm` path copies guest pixels into panel-sized DRM dumb
-buffers; `runtime/xnuhost/src/display.rs` has no imported DMA-BUF scanout or RMFB ioctl path. The S25 capture with zero
+DMA-BUF scanout is outside this change. The default `display=drm` path copies guest pixels into panel-sized DRM dumb
+buffers; the opt-in GPU-blit path does import DMA-BUFs (PRIME export, default off, takeover-gated, `display.rs`), but no RMFB/KMS-fb-from-prime scanout exists. The S25 capture with zero
 DMA-BUF frames therefore does not validate such a path. Keep any DMA-BUF scanout implementation separate until a
-compatible device reports successful scanned-out frames. If that code is added later, DRM's RMFB ioctl number is
-`0xAF`; `0xBB` is CURSOR2.
+compatible device reports successful scanned-out frames.
 
 Use DRM for both runs when evaluating the KMS `SETCRTC` fallback. Hold the display backend and selected presentation
 path (`atomic`, `PAGE_FLIP`, or `SETCRTC`) constant; if the selected path differs, the runs do not isolate the candidate
-change. Keep the image and guest plug-in hashes the same; the candidate runtime should be the only changed component.
+change. Note the benchmark's `ready()` gate requires an atomic modeset line — a `PAGE_FLIP`/`SETCRTC` start fails that gate before any workload runs, so those paths cannot be measured this way. Keep the image and guest plug-in hashes the same; the candidate runtime should be the only changed component.
 Keep the app, preloaded page, scroll sequence and coordinates, brightness, network state, unplugged charging state,
 ambient temperature, and thermal configuration identical. Start each run at comparable case, SoC, and battery
 temperatures, and allow the phone to cool back to those temperatures between runs. Do not disable or change thermal
@@ -48,6 +46,7 @@ For example, the documented command shape is:
 oneios-tool phone --serial SERIAL conf set display=drm width=1080 height=2340 hz=120
 oneios-tool phone --serial SERIAL conf show
 oneios-tool phone --serial SERIAL sums
+oneios-tool phone --serial SERIAL switch --version-code N   # conf set refuses in-session; safari needs an open session, and --boot covers only idle/lock-wake
 oneios-tool phone --serial SERIAL benchmark run out/s24-1080-baseline safari X Y
 oneios-tool phone --serial SERIAL log --save out/s24-1080-baseline/xnuhost.log
 oneios-tool phone benchmark report out/s24-1080-baseline/xnuhost.log
