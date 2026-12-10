@@ -3211,7 +3211,9 @@ end of the last `oneios-disable-jobs-add=` list until the line fits (docs/booter
 
 **Tested:** `git apply --check` against xnu-12377.121.6's `boot.h` and `pe_bootargs.c`, which no earlier patch in
 the UniXNU or hosted series touches; host tests (`runtime/host-tests.sh`: loader layouts at 608, 1024 and 4096,
-`config::tests::old_kernel_line`; `kernel/tests/host.sh`). **Not built into a kernel yet, not booted.**
+`config::tests::old_kernel_line`; `kernel/tests/host.sh`). **Built into every hosted kernel built since
+2026-12-09 (the `s25ios16d` tree onward, current delivery kernel included); the phone boot line
+(`boot-args: … bytes; the kernel takes 4095 (hosted 0130)`) is still the pending proof (docs/s25.md).**
 
 ## S25 / iOS 16 fork patches (renumbered past upstream 0130 in the 2026-12-09 merge)
 ## 0131-gpu-addon-probe-ios16.patch (fix/ios16-addon-probe, 2026-12-09)
