@@ -5,7 +5,7 @@ Galaxy A56 (SM-A566E, Exynos 1580, Samsung Xclipse 540 = AMD RDNA3, host render 
 `amdgpu`/`sgpu`). Until this port the A56 runs `gpu=2d`: the CPU composites a 720x1560 @2x frame (v0.1.24,
 [a56.md](a56.md) "The second port").
 
-**State, plainly.** Nothing of this file has run on an A56: there is none here and no qemu boot (owner's rule).
+**State, plainly.** Nothing of this file had run on an A56 as of its writing: there was none here and no qemu boot (owner's rule); §7 records a later real SM-A566E boot.
 (2026-11-24 state; a real SM-A566E boot is recorded in §7 below — its host/self-test stages passed, the guest
 radeonsi screen failed there, and the fixes after it are host-tested only.) Each
 section says what is built, what its host tests cover, and which A56 log lines would prove it. The S24 Ultra, iOS 27
@@ -65,8 +65,8 @@ the same `Gpu3d` trait as drm2kgsl (`src/gpu3d.rs`), on `/dev/dri/renderD128`.
 | `src/gpu3d_amdgpu/fences.rs` | The virtio fences: one thread (`amdgpu-fences`) blocks in `poll(2)` on the oldest sync_file of each ring and an eventfd; no timeout, no sleep |
 | `src/gpu3d_amdgpu/addon.rs` | Whether the kernel's gpuaddon sidecar (NGPUADD2) carries `addons/OneiOSRadeonMetal.bundle/OneiOSRadeonMetal` and its `oneios-target`, and which build that names (read with `xh_core::inflate`, a zlib decoder added for it) |
 | `src/gpu3d_amdgpu/selftest.rs` | The self-test (below), and the guest-side encoder of Mesa's requests the tests reuse |
-| `src/gpu3d_amdgpu/tests.rs`, `tests/standin.rs` | 21 host tests on a stand-in amdgpu behind the renderer's `Dev` table (below) |
-| `tools/gpuctl.rs` | `gpuctl amdgpu [NODE] [-v]`: the self-test alone on the phone; `gpuctl addon FILE [BUILD]`: the plug-in check of a gpuaddon |
+| `src/gpu3d_amdgpu/tests.rs`, `tests/standin.rs` | 27 host tests on a stand-in amdgpu behind the renderer's `Dev` table (below) |
+| `tools/gpuctl.rs` | `gpuctl amdgpu [NODE] [--heap] [-v]`: the self-test alone on the phone; `gpuctl addon FILE [BUILD]`: the plug-in check of a gpuaddon |
 
 **Sources, and where this follows upstream.** Written from virglrenderer's `src/drm/amdgpu/amdgpu_renderer.c`
 (`external/virglrenderer` 7e17c8e has upstream's file; the A56 fork's `runtime/xnuhost/amdgpu/src/amdgpu_renderer.c`
@@ -110,7 +110,8 @@ otherwise:
   GB_ADDR_CONFIG by `AMDGPU_INFO_READ_MMR_REG` 0x263e (a refusal fails the probe: the guest's addrlib needs it), the
   pre-Vega registers only below family 141. `address32_hi` as libdrm computes it from the high VA range;
   `alignments` = pte_fragment_size, gart_page_size. The marketing name is not libdrm's table (the host has no
-  `amdgpu.ids`): `Samsung Xclipse 540 (73a0)` / `Samsung Xclipse (DEVICE_ID)` on `sgpu` or `FAMILY_XCLIPSE` (147),
+  `amdgpu.ids`): `Samsung Xclipse 540 (73a0)` on the amdgpu path for device 0x73a0, bare `Samsung Xclipse` on
+  `sgpu`, `Samsung Xclipse (DEVICE_ID)` for other `FAMILY_XCLIPSE` (147) devices,
   otherwise `AMD Radeon (DEVICE_ID)`. `AMDGPU_INFO_MEMORY` falls back to `AMDGPU_INFO_VRAM_GTT` + usage queries if the
   host kernel rejects `AMDGPU_INFO_MEMORY`. The probe log line includes `ext_rev` and `gfx M.N`.
 
@@ -128,7 +129,7 @@ served:** the in-fence (above); `resource_map` of a host BO (there are none: K2)
 the host imports a guest BO).
 
 **The self-test** (`selftest.rs`; xnuhost runs it at the start before it picks this renderer, `gpuctl amdgpu` alone):
-1. the fork's steps by raw ioctls: a udmabuf of a sealed memfd imported (PRIME), mapped (GEM_VA), an amdgpu context, a
+1. the fork's steps by raw ioctls: a udmabuf of a sealed memfd (or, with `--heap`/`ram-heap`, a dma-heap buffer) imported (PRIME), mapped (GEM_VA), an amdgpu context, a
    BO list, an IB of eight `0x80000000` (the fork's GFX PACKET2 NOP, PASS on the A56 2026-11-13/14 in its record)
    submitted, its fence waited for (WAIT_CS, 1 s);
 2. the same through the renderer's own Gpu3d calls over a memfd of its own (8 MiB, pool in its last 4): the capset
@@ -220,7 +221,7 @@ after them), cross-built by
 ld64-956.6, clang 23): `-Dgallium-drivers=radeonsi -Damdgpu-virtio=true -Dllvm=disabled -Damd-use-llvm=false
 -Doneios-radeonsi-screen=true`, release, no GL, EGL, GBM or Vulkan. The canonical wrapper is
 `oneios-tool build guest radeon` (also `build all --with-radeon` / `release.sh`'s A56 lane), which runs this
-`build.sh` plus `air/build.sh plugin` and validates both bundles, their `oneios-target` (`iPhone10,3 20F66`) and
+`build.sh` plus `air/build.sh plugin` (creating the gpuaddon), then validates both bundles, their `oneios-target` (`iPhone10,3 20F66`) and
 members before staging `OneiOSRadeonMetal.gpuaddon`. Out of it, in `out/metal-amd/ios`:
 
 | File | What |
@@ -454,7 +455,7 @@ The renderer string is radeonsi's own (shape only here: `AMD Radeon ...`; a gues
 
 **Not done.** The bundle is placed by `oneios-tool image a56-gpu-place` (and staged into runtimes by
 `build_package.rs`'s `metal_a56()` under `METAL_AMD_DIR`; §6). No in-place IOSurface import. Since the integration of 2026-11-24 (in main) the bundle is
-built from the guest Mesa stage's tree: `userland/metal-amd/build.sh mesa` (0001-0006, then the hook: 5001-5002,
+built from the guest Mesa stage's tree: `userland/metal-amd/build.sh mesa` (0001-0007, then the hook: 5001-5002,
 `-Doneios-air-screen=radeonsi`) and `userland/metal-amd/air/build.sh plugin out/metal-amd/build-ios` give
 `libOneiOSRadeonAir.dylib` of 16,912,464 bytes with radeonsi, ACO and the Darwin vdrm backend in it; both Mach-Os
 `macho-check` PASS against the 20F66 stubs (175 and 206 imports bound). Not run in iOS. Panfrost's counters in
@@ -468,7 +469,7 @@ the screen is opened once per Metal device and destroyed with `screen->destroy`.
 class name starts with `AGX` (hosted 0031/0039 log the plug-in's opens and text rows only then) and answers opens of
 types `0x4147xxxx` with an error; `MetalPluginName`/`MetalPluginClassName` per K3; the addon mount (0031) and its
 plug-in log (`oneios-gpu-plugin`, which matches `NativeAdrenoMetal` and `libvulkan_freedreno` by name) need the A56's
-names (`OneiOSRadeonMetal`, `libOneiOSRadeonAir`) and 20F66's sealed driver bundle.
+names (`OneiOSRadeonMetal`, `libOneiOSRadeonAir`) and 20F66's sealed driver bundle (0108 adds the `OneiOSRadeon` prefix).
 
 ## 4a. OpenGL ES for CoreAnimation: OneiOSRadeonGL
 
@@ -622,7 +623,7 @@ GLEngine's table, our `gldChoosePixelFormat` refuses, EAGLContexts are nil.
   - exactly its 151 exports (129 GLD, 2, 18 GLI, `gliTerminateLibrary`, `oneios_gl_probe`);
   - 220 imports, all bound by `oneios-tool ios macho-check --arch arm64` against `out/ios16-tbd`: PASS.
 - **The A56 bundle with radeonsi**: `userland/metal-amd/build.sh mesa` with the new hook, in a scratch
-  `METAL_AMD_OUT` (the guest Mesa stage's 0001-0006 and the Metal layer's 5001-5002, then
+  `METAL_AMD_OUT` (the guest Mesa stage's 0001-0007 and the Metal layer's 5001-5002, then
   `userland/metal-amd/gl/build.sh MESA_SRC MESA_BUILD`).
   - The hook turns on `-Dgles2=enabled` and adds softpipe to `-Dgallium-drivers` (radeonsi,softpipe: the stand-in
     above);
