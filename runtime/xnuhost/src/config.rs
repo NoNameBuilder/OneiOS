@@ -3031,7 +3031,7 @@ impl Config {
             self.wifi = device.wifi;
         }
         // gpu-level=: the command line's, else the image set's (the take above), else the host phone's (galaxy-s25-ultra:
-        // hold, 2026-12-01: the deadline level's steps down missed frames there, docs/s25.md).
+        // deadline, 2026-12-08: the S25 rows set it explicitly; the S24 Ultra and S23 rows set hold instead).
         if !self.given("gpu-level") && !image.given("gpu-level") && device.given("gpu-level") {
             self.gpu_level = device.gpu_level;
         }

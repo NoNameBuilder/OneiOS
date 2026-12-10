@@ -278,7 +278,8 @@ Core Animation's work-interval deadlines; nothing of that reached KGSL here.
   known": `int oneios_clpc_thread_role(thread_t)` (the thread group's role as a `task_role_t`, or -1) and `uint64_t
   oneios_clpc_frame_deadline(thread_t)` (the work interval's deadline in mach absolute time, or 0). A strong definition in
   that work replaces them; nothing else changes (docs/agents.md).
-- **Switches** (xnuhost.conf or `--set`): `gpu-level=deadline` (default), `=hold` (0005/0006's rule: every render-server
+- **Switches** (xnuhost.conf or `--set`): `gpu-level=deadline` (the built-in default; the Galaxy S24 Ultra and S23
+  rows set `hold` instead), `=hold` (0005/0006's rule: every render-server
   frame at the top, to 150 ms after it), `=governor` (never asked); `gpu-priority=0` (the queues' priority as the guest asks,
   upstream's rule, and no queue made able to carry the lowest level, so neither applies). drm2kgsl's own `DRM2KGSL_PWR_HOLD_MS` (150) still sets the hold's length. Before xnuhost sets a level
   (gpuctl) drm2kgsl keeps 0002-0006's rules.
@@ -570,9 +571,10 @@ pages without one (the PC). What the 3D path still needs from the display is lis
 **Options.** `--gpu auto` (default: 3D when `/dev/kgsl-3d0`, `/dev/udmabuf` and `/dev/dma_heap/system` open and
 KGSL takes the probe, or via the automatic KGSL SVM fallback on Linux 4.14/4.19 hosts where `/dev/kgsl-3d0` opens
 without `/dev/udmabuf` or `KGSL_MEMFLAGS_VBO`, section 2.4e), `--gpu 3d` (or do not start), `--gpu 2d`. The reason for 2D is in the log (`gpu: 2D only: ...`).
-The default is the host phone's when its table entry has one (`docs/hardware.md` 7h: the Galaxy A56, which has no KGSL and no
-Xclipse 3D path here (`docs/a56.md`, "The Xclipse host half": the other fork's AMDGPU renderer left iOS's UI black),
-is `2d`); the command line and the image set's `gpu=` win over it.
+The default is the host phone's when its table entry has one (`docs/hardware.md` 7h: the Galaxy A56, which has no KGSL,
+sets `gpu=auto` — xnuhost takes its amdgpu renderer when the kernel's gpuaddon carries the A56's Metal plug-in and the
+self-test passes, otherwise the session is 2D (`docs/a56.md`, "The Xclipse host half": the other fork's AMDGPU renderer
+left iOS's UI black); `gpu=2d` on the command line or in the image keeps it 2D); the command line and the image set's `gpu=` win over it.
 drm2kgsl's own switches are environment variables it reads (`DRM2KGSL_PRIORITIES`, `CROSVM_DRM2KGSL_DIAG=1`).
 
 **Open files.** Every guest BO is an fd per udmabuf chunk in xnuhost and one more in each context that imports it,
@@ -951,13 +953,14 @@ the pageout and the unmap storm on every core) and UniXNU-zizhan's measured chan
   `oneios-dl-full=0`.
   The S24 Ultra's guest requests a fixed 120 Hz range by default (`sheng-vsync-fixed=1`); a variable range applies only
   when explicitly opting out with `sheng-vsync-fixed=0` (`kernel/patches/oneios-hosted/display/README.md`).
-- **ASTC.** xnuhost's `astc=1` (default) keeps APPLE2 and MTL2,2 in `/product graphics-featureset-fallbacks`, so
+- **ASTC.** xnuhost's `astc=1` (upstream's default; this fork's built-in default is `astc=0`, and no S25 row sets `astc`,
+  so S25 runs with ASTC off unless `astc=1` is given) keeps APPLE2 and MTL2,2 in `/product graphics-featureset-fallbacks`, so
   MobileGestalt answers DeviceSupportsASTC and CoreUI and Core Animation give ASTC images to the GPU instead of
   decoding them with ImageIO on the CPU (zizhan 46.9 -> 88.6 moving fps). NativeMetal's frontend lays the blocks out
   itself (`DVMLinearTextureLayout`, a watermark refuses another GPU's layout) and the Adreno samples ASTC LDR. Both
   were dropped because SplashBoard then wrote app snapshots as ATX (blank app-switcher cards, and seconds of CPU per
   snapshot); `userland/metal/SnapshotFormat.inc` (from ios-garnet) keeps SpringBoard's snapshots JPEG or PNG. Switches
-  `astc=0`, `oneios-snapshot-astc=1`. The A56 keeps `astc=0` (its host table entry).
+  `astc=0`, `oneios-snapshot-astc=1`. The A56's host table entry also sets `astc=0`.
 - **The pools' room.** metal2vulkan kept a free range of half a block (32 MiB) in each pool and made a new 64 MiB block
   whenever no block had that range in one piece: backboardd's GM row `p 13/440M u 264M`, 176 MiB of wired guest RAM
   unplaced. `userland/metal/KeepRoom.inc` sets `METAL2VULKAN_KEEP_ROOM_MIB` (Droid-VM patch 0027) to 8 in every
