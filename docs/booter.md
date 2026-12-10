@@ -1954,7 +1954,8 @@ The `blk.rs` flush counts and times count every `fdatasync`, whichever side (vCP
   between two blob segments); not run on a phone. Whether iOS then renders half floats is the Metal plug-in's
   (`userland/metal/DisplayWide.inc`, built on the Mac).
 - **The mode is the one surfaceflinger runs the panel in.** The guest's frame (the boot framebuffer, the virtio-gpu
-  scanout, `display.sock`'s hello, the touch range) is decided in this order, and each configured value wins on its own:
+  scanout, `display.sock`'s hello) is decided in this order — the touch axes are not part of it: the guest gets the
+  panel device's own `EVIOCGABS` ranges and scales them itself — and each configured value wins on its own:
   1. `--width`, `--height`, `--hz`, else `width=`, `height=`, `hz=` in the image set's `xnuhost.conf` or its
      `overlay/userland/xnuhost.conf`. With all three given, the panel is not asked at all.
   2. In a session on the `shm` back end, the helper's `panel` report: xnuhost listens first, waits up to 10 s for the
@@ -2102,8 +2103,9 @@ The `blk.rs` flush counts and times count every `fdatasync`, whichever side (vCP
   What is still open (atomic commits, panel power, a boot picture, the real vsync):
   [plan-ios-first-session.md](plan-ios-first-session.md) section 2.1.
 - **`none`.** Frame in memory only.
-- **Input** is read from evdev directly and not grabbed, so the switch's Volume Up + Volume Down watcher
-  keeps working beside it. The guest's side is `kernel/patches/oneios-hosted/hid` (`docs/hardware.md` 7b).
+- **Input** is read from evdev directly and, in the hosted default, not grabbed, so the switch's Volume Up +
+  Volume Down watcher keeps working beside it (the one exception: touch-exclusive takeover grabs `sec_touchscreen`
+  alone, never a key device). The guest's side is `kernel/patches/oneios-hosted/hid` (`docs/hardware.md` 7b).
   - **Scan time.** The touch device's events are read on `CLOCK_MONOTONIC` (`EVIOCSCLOCKID`, which is a property of
     xnuhost's open file only). Before each touch frame's `SYN_REPORT` xnuhost sends `EV_MSC` / `MSC_TIMESTAMP`: the low
     32 bits of the frame's kernel time, as ticks of `CNTVCT_EL0` (the guest's `mach_absolute_time`). The guest stamps
@@ -2123,7 +2125,8 @@ The `blk.rs` flush counts and times count every `fdatasync`, whichever side (vCP
   - **Batched virtio-input report interrupts & input reader priority** (`runtime/core/src/virtio.rs`,
     `src/virtio_input.rs`, `src/input.rs`; host-tested in `drain_batches_full_report_before_single_interrupt`, not yet
     booted): `drain()` writes every event of a report (through `SYN_REPORT`) into the used ring with `push_quiet()` and
-    raises a single queue interrupt via `signal_queue(0)` at the end of the batch so the guest never wakes mid-report,
+    raises a single queue interrupt via `signal_queue(0)` at the end of the batch if anything was pushed, so the
+    guest is never woken part-way through a report (a remaining backlog wakes it again on the next batch),
     and the `xh-input` reader thread runs at normal CFS nice `-5` (never realtime) to avoid multi-millisecond evdev read
     delays under vCPU saturation.
   - **Power-key autorepeat dropped** (`src/input.rs`, ported 2026-11-29 from `Clysmic590/OneIOS-s25plus` `e5b1ccdc`;

@@ -494,9 +494,9 @@ owner's IPSW (`out/kernel-inputs/24A446/devicetree.bin`, read locally, never com
 | Telephony daemons | CommCenter disabled | kept and idled (section 4) |
 | fairplayd | `fairplayd.A2` | `fairplayd.H2` |
 | Setup panes | iPad set | the same flags cover SIM and Face ID panes [I] |
-| Hardware daemons | - | nfcd, seld, seserviced, nearbyd (UWB), softposreaderd, aned disabled; biometrickitd, cameracaptured idle |
+| Hardware daemons | - | aned disabled; nfcd, seld, seserviced, nearbyd (UWB), softposreaderd run (base group, off by default since 2026-11-23); biometrickitd, cameracaptured idle |
 | Trackpad, Pencil, pointer fixes, `BKForceMirroredOrientation`, iPad wallpaper overlay, windowed apps | present | dropped: none applies to a phone. The kernel's wallpaper bind mounts name iPad files and must go |
-| Metal clients | `*` on 27 | the named list (`WidgetRenderer_Default`, `*Poster*`, `iconservicesagent`, `SBRendererService`); backboardd always has it |
+| Metal clients | `*` on 27 | `*` (every process; the named list was the default only until 2026-11-12); backboardd always has it |
 | Addon visible-check | `AGXMetalG17G.bundle` | the iPhone's AGX bundle name [U] |
 | Dynamic Island, always-on | - | follow the identity (`island-notch-location`, `oled-display` are in `/product`) [U] |
 | `/product` as the guest gets it | - | [F, 2026-11-13] not the profile's `[adt.product]` and not the IPSW tree's: xnuhost copies `/product` only from `<image>/identity.adt`, which no script writes (none in the PC's set; a `kernel.kc.adt` sidecar could carry one, none does), so the guest has `product-name`, `artwork-scale-factor` and `model` only (until 2026-11-22; since then the loader's no-identity branch also writes 24A446 V54's `artwork-device-idiom` phone, `artwork-device-subtype` 2868, `artwork-dynamic-displaymode` 0, `graphics-featureset-class` APPLE10 and its fallbacks without APPLE2, and `artwork-display-gamut` sRGB: "The artwork answers" below) (no `artwork-device-idiom`, `artwork-display-gamut`, `oled-display`, `island-notch-location`, ...). The profile says `artwork-display-gamut "sRGB"`, xnuhost's machine tree `P3` when an identity is given. `--set identity=out/kernel-inputs/24A446/devicetree.bin` is the A/B test (`kernel/patches/oneios-hosted/display/README.md`, "Colour, depth and the panel") |
@@ -572,7 +572,8 @@ The loader (`runtime/loader/src/machine.rs`, `Machine::tree`; `machine.c`'s `xl_
 V54 device tree (`out/kernel-inputs/24A446/devicetree.bin`, read with `xnuloader-inspect adt`): `artwork-device-idiom`
 "phone", `artwork-device-subtype` 2868 (or 2340 on a 1080x2340 panel, the iPhone 12/13 mini 360x780-point grid; `artwork-subtype=N` overrides either; ported from `NoNameBuilder/OneiOS` `2a021be7`), `display-corner-radius` when `corner-radius=N` is non-zero (two little-endian u32s, radius and 1; 34 on `galaxy-s25`, `120df342`), `artwork-dynamic-displaymode` "0", `graphics-featureset-class` "APPLE10",
 `graphics-featureset-fallbacks` "APPLE9:APPLE8:APPLE7:APPLE6:APPLE5:APPLE4:APPLE3:APPLE3v1:APPLE1:GLES2,0" (APPLE2
-taken out, as with an identity; since 2026-11-25 only with xnuhost's `astc=0`: at the default `astc=1` APPLE2 and MTL2,2 stay, MobileGestalt
+taken out, as with an identity; since 2026-11-25 only with xnuhost's `astc=0` (this fork's default; upstream's
+`astc=1` default keeps APPLE2 and MTL2,2), MobileGestalt
 answers DeviceSupportsASTC, and SpringBoard's snapshots are kept JPEG or PNG by the Metal plug-in's `SnapshotFormat.inc`, which
 is what the blank app-switcher cards below came from; docs/switches.md `astc`), and `artwork-display-gamut` "sRGB" (the device tree has P3; the display helper tags the
 frames sRGB). Test: `runtime/loader/tests/test_loader.c` (177 checks, the C loader; its cases are in `runtime/loader/tests/loader.rs` since the Rust port). On the phone (2026-11-22 21:28, a fresh Data store from the seed): 0 `couldn't get 'kMGArtwork...'` lines in iOS's log (117 the session before). MobileGestalt's cache
@@ -692,7 +693,8 @@ scale (3.27 would give 440 points) is not something UIKit has. So 3 stays the de
   from the IPSW's v54ap tree, less `name`, `AAPL,phandle`, `exclaves-enabled`, `has-exclaves`,
   `artwork-display-gamut`, and with `APPLE2` and `MTL2,2` taken out of `graphics-featureset-fallbacks`
   (droidvm `make-droidvm-adt.py`: otherwise the app switcher's cards are blank: SplashBoard wrote them as ATX). xnuhost's
-  loader keeps both at `astc=1` (2026-11-25), with SpringBoard's snapshot format held to JPEG or PNG instead
+  loader drops both at the `astc=0` default (this fork, proven; upstream keeps both at `astc=1`, 2026-11-25), with
+  SpringBoard's snapshot format held to JPEG or PNG instead
   (`userland/metal/SnapshotFormat.inc`, `oneios-snapshot-astc`).
 - `adt.required`: properties that need a value or the guest stalls: `unique-chip-id`, the three MAC
   addresses (MobileGestalt waits 5 s per answer without them), `manifest-properties` (cryptexd), a `wlan`
@@ -733,7 +735,8 @@ Built by `helpers/build.sh` for `arm64e-apple-ios27.0` with the toolchain of `sc
 section 9: Xcode's on macOS, the cross toolchain on Linux), linked against the guest's iOS 27 stubs and signed by
 `oneios-tool ios sign` with 4 KiB pages and the `no-container` entitlement (XML and DER). Built on the Mac on
 2026-11-12 (Xcode 27.2): all four pass `macho-check.py` (`oneios-thermal`, added the same day, builds and signs; not checked with `macho-check.py`, not run in a guest). `oneios-bootstat` declares libproc's two calls itself (the
-iPhoneOS SDK has no `libproc.h`; 24A446's libSystem exports both). **Not in any image yet:** with helpers in the seed
+iPhoneOS SDK has no `libproc.h`; 24A446's libSystem exports both). **Not in any image yet (2026-11-12 record;
+since built into images by `build all`, which passes `--helpers out/userland/helpers`):** with helpers in the seed
 the kernel starts `oneios-init`, which changes every boot, so the Mac build went to `out/userland/helpers-mac`, which
 the hook does not read (it reads `out/userland/helpers`, or `ONEIOS_HELPERS`). arm64e because iOS 27
 kills arm64 platform binaries at exec (ownervisor `build.py`). A debug shell (dropbear) is not built here;
@@ -749,7 +752,7 @@ the SDK used, the source pins, each binary's size and the CDHash the build signe
 bundle up, reads each Mach-O's CDHash from its signature into `owner-trust.json`, and compares them with the build
 record: a bundle changed after its build stops the image build. The manifest's `tweaks.info` gets `metal_plugin` (placed,
 target, CDHashes, SDK). The same stack passes MetalCheck 41/41 on an SM8650 / Adreno 750 phone under iPadOS 27.0.1
-[F, references]; here nothing has loaded it.
+[F, references]; loaded on the phone since 2026-11-28 (iconservicesagent; the `daemons.toml` jetsam source).
 
 **It must not be staged as upstream builds it.** Read in `external/NativeMetal/NativeAdrenoMetalPlugin.mm`:
 the plug-in writes QuartzCore's options at fixed addresses of the iPad17,3 24A446 shared cache, taken
@@ -877,18 +880,21 @@ shell and prints one PASS/FAIL line: the screen, a triangle, an IOSurface round 
 | keybagd, securityd | Key-store stand-in: no passcode, wrap/unwrap for the keychain, no stash on selector 34, and zero-byte SEP key metadata on selector 93. The `keybags/` directory stays empty. In the hosted kernel since `0022-keystore.patch` (`kernel/patches/oneios-hosted/keystore/README.md`: class keys from a constant, AES key wrap in software, the protection class of a Data file in an extended attribute; **not a security boundary**) | kernel; `data-layout` |
 | backboardd | The original IOMobileFramebuffer with a host display behind it; a Digitizer/Touch Screen HID service; the CA preferences of 3.1; backlight properties (iOS 26.5's CoreBrightness crashed on missing `backlight-calibration-parameters`; [U] on 27) | kernel, booter; `preferences` |
 | SpringBoard | Identity = iPhone (`oneios-mg` checks it); Setup skipped; migration recorded; watchdogs relaxed; CommCenter and sleepd answering; PosterBoard's store (data-protection class); staged apps and a LaunchServices database that names them (built at the store's first boot, kept from then on by hosted `0043` when it names every app of `/Applications`; a recovery file `com.apple.LaunchServices.error` that a killed session left beside it is removed before launchd by `0060`, or lsd would throw the kept database away, register every app again and so make iconservicesagent draw every icon again; `oneios-ls-state:` and `oneios-icons-state:` lines say what both stores held at boot); the drawn-icon store `com.apple.IconsCache/<UUID>` kept too (iconservicesagent empties it only when its `__cache_info__` names another build or language, the folder is not `_iconservices`' or has an ACL: read in 24A446's iconservicesagent, `-[ISMutableIconCache initWithURL:]`); @3x | all; `preferences`, `launchd-jobs`; kernel |
-| Home screen with GPU | Metal plugin placed and trusted; clients list; kernel accelerator publishing `MetalPluginName` | plugin built and placed (`userland/metal`), not run; kernel |
+| Home screen with GPU | Metal plugin placed and trusted; clients list; kernel accelerator publishing `MetalPluginName` | plugin built, placed and phone-loaded since 2026-11-28 (`userland/metal`); kernel |
 
 ## 9. What is still missing for SpringBoard
 
 1. Done: the run on the real root (all 142 labels of the default policy are in the iPhone's cache) and a PC boot with it (section 10).
-2. iOS builds of the helpers (`helpers/build.sh` moved to the toolchain of `docs/building.md` section 9), and their CDHashes in the kernel's owner trust module. Until then the kernel's line `no /private/var/oneios/bin/oneios-init in this seed: no service manager` stays. It is about our own helpers (boot stages on the console, the MobileGestalt check, a debug shell), not about the daemon policy.
+2. iOS builds of the helpers (`helpers/build.sh` moved to the toolchain of `docs/building.md` section 9), and their CDHashes in the kernel's owner trust module. Built and placed since (`build all` passes `--helpers out/userland/helpers`); the kernel's line `no /private/var/oneios/bin/oneios-init in this seed: no service manager` remains only in seeds built without them. It is about our own helpers (boot stages on the console, the MobileGestalt check, a debug shell), not about the daemon policy.
 3. Done by the kernel: the first-start Data path (`0004`), with the seed unpacked in the kernel.
 4. The scale: read and wired (section 5.1), not yet seen. @2x is QuartzCore's own answer; @3x relies on two text fixups. The first SpringBoard frame decides both, and the layout risks of a 480x1040 or 720x1560 point screen.
 5. Kernel features of section 6 for this profile (release-kernel, booter).
 6. CommCenter without a baseband: in the PC boot launchd refused `com.apple.CommCenter.plist` (`_LimitLoadToDeviceTree baseband`: "cannot be loaded on this hardware"), loaded `com.apple.CommCenter-noncellular.plist` under the same label and CommCenter ran with no exit in the 5 minutes the log covers. Longer runs and SpringBoard's use of it: [U].
-7. The Metal plug-in is built for the iPhone's cache and placed (section 7.1), but no boot has loaded it (`docs/gpu.md` sections 5.1 and 7: the kernel side is linked; a boot needs an image set with the bundle and a kernel that trusts its two CDHashes). Until then CPU rendering.
-8. Camera, cellular, Face ID, NFC, haptics: idled or disabled, not provided.
+7. The Metal plug-in is built for the iPhone's cache, placed (section 7.1) and loaded on the phone since
+   2026-11-28 (iconservicesagent; `docs/gpu.md` sections 5.1 and 7). CPU rendering remains the fallback where no
+   bundle is staged.
+8. Camera (cameracaptured) and Face ID (biometrickitd) idled, haptics via its bridge, NFC's nfcd running from
+   base, cellular's CommCenter kept and idled; none of it provided to iOS as on real hardware.
 
 
 ## 10. The PC boots of 2026-11-11: what the image and the device tree answer
