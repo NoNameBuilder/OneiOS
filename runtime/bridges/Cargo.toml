@@ -71,3 +71,6 @@ path = "tools/sensorctl.rs"
 [[bin]]
 name = "simctl"
 path = "tools/simctl.rs"
+
+[build-dependencies]
+cc = "1"

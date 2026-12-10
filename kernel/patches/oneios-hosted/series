@@ -751,6 +751,10 @@
 # oneios_boot_line_length xnuhost checks before it writes boot_args; an older kernel keeps the 1024-byte layout. Room for
 # the S25 Ultra's longer job list. README.md, "0130".
 0130-boot-line-4096.patch
+# 0137 (upstream 0131, renumbered in the ios16-s25 merge 2026-12-10): native cellular experiment only;
+# repair the Messages migration record so incoming SMS can alert. Applied right after 0130, where
+# upstream placed it, before fork 0131 (both patch kern_exec.c; hunks disjoint). README.md, "0137".
+0137-cellular-messages-migration.patch
 # 0131 (fix/ios16-addon-probe, 2026-12-09): 0031's addon-mount probe looked for iPhone18,2's AGXMetalG18P.bundle
 # through the union; a 20F66 image seals AGXMetalA11.bundle, so the first S25 16.5 boot logged stage 3 status 2
 # though the union mounted, and the plug-in visibility check never ran. With oneios-legacy-registered-ports=1

@@ -3281,3 +3281,11 @@ Re-enables `com.apple.cameracaptured` in Data stores saved by the old SM-S928B w
 (pr/upstream #200), unless explicitly disabled; see `docs/switches.md`, "Camera daemon and
 flashlight". Applied between 0125 and 0126 as upstream placed it (it patches `bsd/kern/kern_exec.c`,
 the same file fork 0131 patches later in the series; hunks are disjoint).
+
+## 0137-cellular-messages-migration.patch (upstream 0131, renumbered 2026-12-10)
+
+On experimental 24A446 and 24B156 native-cellular boots only, port the ASoftware migration metadata
+repair so Messages can notify when the seed skipped the normal migrator. Existing non-empty binary
+preferences are not replaced. The adjacent `baseband/` archive adds the guest-facing driver. No
+configuration authorizes modem firmware operations. Inert on the S25/20F66 hosted path (no native
+cellular there; see `docs/cellular.md`).
