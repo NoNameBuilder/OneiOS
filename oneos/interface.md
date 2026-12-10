@@ -2,10 +2,10 @@
 
 Owner: oneos. The fork is `akshaynexus/OneOS`, branch `oneios` (`/home/akshay/Documents/GitHub/OneOS`), and the
 submodule `app/` of this repository (`.gitmodules`: `branch = oneios`; CI builds the head of that branch, not the
-recorded commit: `docs/building.md` section 7, `docs/releases.md` "CI and releases"; recorded: `0d8fdf5` (2026-11-23: fork branch `takeover-session` on `ff2e4a6`, not merged into `oneios`: the opt-in Android takeover, section 4a; Gradle tests on the build laptop (:core:model:test :core:safety:test :core:root:testDebugUnitTest): 715, 0 failures) on `ff2e4a6` (2026-11-23: fork branch `sm8850-support` on `5568231`, for `oneios`: the tribalfs packages from their three GitHub Packages registries with the environment's token first, JitPack never asked for them (YMGPwcca/OneOS `ab28274`, `590b4a6`); an early return writes the shmem THP mode back too, which the switch now writes only under its stop lock (part of their `403d8b4`); the Galaxy S26 Ultra warned with what is known, not refused (their refusal not taken: `docs/s26.md`); Gradle tests on the build laptop (:core:model:test :core:safety:test :core:root:testDebugUnitTest): 706, 0 failures) on `5568231` (2026-11-23: fork branch `s928w-support` on `726b66a`, for `oneios`: every S24 Ultra model number, the Canadian SM-S928W with its US bootloader and vendor model too, gets the SM-S928B's iOS 27 card, gate and switch, host-tested in `OneiosTest`, `ProfilesTest` and `OneiosScriptTest`; Gradle tests on the build laptop (:core:model:test :core:safety:test :core:root:testDebugUnitTest): 703, 0 failures) on `726b66a` (2026-11-23: fork `oneios` with `0cd45ad`, the boot screen's bar, and `2ef79b6`, CI signs with the shared key, merged into the upstream merge; the merged tree's Gradle tests on the build laptop: 701, 0 failures) on `6abbf5b`, 2026-11-22: upstream OneOS 0.5.32 to 0.5.35 merged (no change to session ABI 1 or the stage layout); before it `43fc1b3`:
+recorded commit: `docs/building.md` section 7, `docs/releases.md` "CI and releases"; recorded: `5bc46fa` (the chain from `0d8fdf5`, 2026-11-23, is history: fork branch `takeover-session` on `ff2e4a6`, not merged into `oneios`: the opt-in Android takeover, section 4a; Gradle tests on the build laptop (:core:model:test :core:safety:test :core:root:testDebugUnitTest): 715, 0 failures) on `ff2e4a6` (2026-11-23: fork branch `sm8850-support` on `5568231`, for `oneios`: the tribalfs packages from their three GitHub Packages registries with the environment's token first, JitPack never asked for them (YMGPwcca/OneOS `ab28274`, `590b4a6`); an early return writes the shmem THP mode back too, which the switch now writes only under its stop lock (part of their `403d8b4`); the Galaxy S26 Ultra warned with what is known, not refused (their refusal not taken: `docs/s26.md`); Gradle tests on the build laptop (:core:model:test :core:safety:test :core:root:testDebugUnitTest): 706, 0 failures) on `5568231` (2026-11-23: fork branch `s928w-support` on `726b66a`, for `oneios`: every S24 Ultra model number, the Canadian SM-S928W with its US bootloader and vendor model too, gets the SM-S928B's iOS 27 card, gate and switch, host-tested in `OneiosTest`, `ProfilesTest` and `OneiosScriptTest`; Gradle tests on the build laptop (:core:model:test :core:safety:test :core:root:testDebugUnitTest): 703, 0 failures) on `726b66a` (2026-11-23: fork `oneios` with `0cd45ad`, the boot screen's bar, and `2ef79b6`, CI signs with the shared key, merged into the upstream merge; the merged tree's Gradle tests on the build laptop: 701, 0 failures) on `6abbf5b`, 2026-11-22: upstream OneOS 0.5.32 to 0.5.35 merged (no change to session ABI 1 or the stage layout); before it `43fc1b3`:
 upstream OneOS 0.5.31 merged, the on-phone kernel update with Apple's kernelcache fetched by the phone, Make iOS image
 with `make-image` on a fresh phone, the pairing files of kb format 2 (no Python; `hello`'s `kb`), the shared debug key, a quick status (by the files' ids; the switch still hashes) and the setup steps on iOS 27's page, no change to session ABI 1).
-Its side of this is `docs/oneios.md`, `switcher/assets/oneios_switch.sh`, `switcher/assets/oneios_return.sh`
+Its side of this is `docs/oneios.md`, `runtime/scripts/oneios_switch.sh`, `runtime/scripts/oneios_return.sh`
 and `app-android/app/src/full/assets/root/oneios_root.sh` there.
 
 Anything below that the booter, release-kernel or image-build cannot meet: change it on the board
@@ -15,14 +15,14 @@ Anything below that the booter, release-kernel or image-build cannot meet: chang
 
 - Release asset of `akshaynexus/OneiOS`: `oneios-runtime-<version>-arm64.tar.zst`, and next to it
   `oneios-runtime-<version>-arm64.tar.zst.sha256` holding one `sha256sum` line (`<64 hex>  <file name>`).
-  `<version>` is `[0-9A-Za-z][0-9A-Za-z._-]*`. The app takes the latest release, or a pinned tag.
+  `<version>` is `[0-9A-Za-z][0-9A-Za-z._-]*` capped at 40 chars (tags at 63). The app takes the latest release, or a pinned tag.
   The app can also import the same `.tar.zst` from a file ("I have the file"), for builds before a release.
 - The same release also carries the fork's APK, `OneOS-oneios-<versionName>-debug.apk` and its `.sha256`, built from
   the head of `oneios` by the same run (from 2026-11-15; `docs/releases.md`). Their names match no runtime pattern,
   so the app's runtime download ignores them. A release built "apk only" has no runtime and is never marked latest:
   the latest release always has the runtime asset. The notes name the fork commit and the APK's versionName and
   versionCode.
-- zstd frame, window at most 2^27 (`zstd -19 --long=27` is fine), at most 512 MiB packed, 2 GiB unpacked.
+- zstd frame, window at most 2^27 (`zstd -19 --long=27` is fine), at most 512 MiB packed (no 2 GiB total cap found; per-file 16 GiB, 4096 files).
 - Plain ustar/pax/GNU tar, regular files and directories only (no links, no devices), relative paths without
   `..`, either at the top level or under one top folder. Paths match `[A-Za-z0-9_][A-Za-z0-9._+-]*` per segment.
 - `runtime.json` at the top (first member if possible: the app then needs one pass):
@@ -43,6 +43,8 @@ Anything below that the booter, release-kernel or image-build cannot meet: chang
 }
 ```
 
+  (Real packages also carry `placeholder`, `min_oneos_fork`, `kbs`/`kb`, `git`, `gunyah_runner` and `metal_a56` keys when present.)
+
   `files` lists every file of the package except `runtime.json` itself. `mode` is `0755` or `0644`
   (default `0644`). A file not in the list, a listed file missing, a wrong size or SHA-256: the app refuses
   the whole package. `xnuhost` must be one of `files` with mode `0755`. `image_formats` are the image-set
@@ -50,7 +52,7 @@ Anything below that the booter, release-kernel or image-build cannot meet: chang
 - Only OneiOS's own code. Nothing of Apple's: the kernel collection with Apple's kexts is part of the image set.
 - Optional, since 2026-11-24: `lib/guest/` holds our iOS plug-ins (the Metal plug-in `NativeAdrenoMetal.bundle` with
   its build record, the capture plug-in `camera/H9ISP.mediacapture`, their `NOTICE`), and `runtime.json` names them
-  as `"metal": {"bundle", "record", "target", "cdhashes"}` and `"camera": {"path", "cdhash"}` (null without them).
+  as `"metal": {"bundle", "record", "target", "cdhashes"}` (plus `metal_a56` beside it when the A56 build is present) and `"camera": {"path", "cdhash"}` (null without them).
   The app reads neither: `oneios-tool serve make-image` takes them from the staged runtime (OneiOS's
   `docs/image-format.md`, "The Metal plug-in of an image made on the phone"). They are ordinary `files` entries, so
   the app's unpacker and the switch's `runtime.sha256` check cover them; the switch hashes about 36 MB more.
@@ -150,7 +152,7 @@ After its preflight and the stop of One UI's zygote, `oneios_switch.sh` runs, as
 SELinux stays as One UI had it, usually Enforcing), detached, in a **new mount namespace**:
 
 - The stage is bound over `/data`, so inside the namespace `/data` **is** the stage and nothing else of
-  One UI's `/data` can be seen (no app data, no lock-screen or key files). `/data/runtime` and `/data/image`
+  One UI's `/data` can be seen (no app data, no lock-screen or key files). `/data/runtime`, `/data/image` (and `config`, `control`, `bin`, the two session scripts)
   are read-only binds. `/system`, `/vendor`, `/apex`, `/dev`, `/proc`, `/sys` are the phone's own.
 - Working directory `/data`. stdin `/dev/null`. stdout and stderr appended to `/data/session/xnuhost.log`
   (on the phone: `/data/local/tmp/oneios/session/xnuhost.log`).
@@ -190,7 +192,7 @@ is gone, writes the hardware's range (with `clocks-top=oneui` from `xnuhost --ho
 2026-12-08: the CPU ceilings `scaling_max_freq` and `cpufreq_max_limit` stay at One UI's values, never under 60 % of
 the top; the floors and the GPU are lifted as before); the return writes One UI's values back before zygote
 (`docs/hardware.md` 7d).
-**Asked of the fork, not done yet (fix-ram-hugepages, 2026-11-15):** the same for
+**Done in the switch (fix-ram-hugepages, 2026-11-15; saved and written under the stop lock):** the same for
 `/sys/kernel/mm/transparent_hugepage/shmem_enabled`: save it, write `advise` (Linux's default is `never`; GKI 6.1 has
 `CONFIG_TRANSPARENT_HUGEPAGE=y` and `..._MADVISE=y`), and write the saved value back at the return before zygote.
 With `advise` only mappings that ask (`MADV_HUGEPAGE`: xnuhost's window of the RAM memfd) get 2 MiB shmem pages, so
@@ -238,18 +240,18 @@ The fork's side: its `docs/oneios.md`, "Android takeover" (fork branch `takeover
 1. root's `switch <versionCode> <ack> takeover` (the iOS 27 card's Switch sheet, its "Android takeover (faster,
    experimental)" box, offered on the S24 Ultra and S26 Ultra profiles only) passes `ONEIOS_SESSION_MODE=takeover`;
    without the third word nothing is passed;
-2. else the last `session-mode=` line of `image/xnuhost.conf`, then `image/overlay/userland/xnuhost.conf`, then (once
-   the fork follows `config/xnuhost.conf`) `config/xnuhost.conf`;
+2. else the last `session-mode=` line of `image/xnuhost.conf`, then `image/overlay/userland/xnuhost.conf`, then
+   `config/xnuhost.conf` (the fork follows it now);
 3. else `hosted`.
 
-**Follow-up asked of the fork (2026-11-29, updated 2026-11-30 for issue #109):** xnuhost and `oneios-tool` support
+**Done in the fork's scripts (issue #109, 2026-11-30):** xnuhost and `oneios-tool` support
 mutable session config at `$STAGE/config/xnuhost.conf` (outside `image/` and `manifest.json`), and `image verify`,
 archive verify, and `phone image-check` all skip session config (`xnuhost.conf`, `overlay/userland/xnuhost.conf`) so
 edits never break verification. For backward compatibility with OneOS app `<= 0.5.104`, `oneios-tool image manifest`
 (since 2026-11-30, issue #109) keeps listing `overlay/userland/xnuhost.conf` in `manifest.json` when present on disk so
 `oneios_root.sh`'s `conf_lists` / `manifest_refile` does not block the Switches UI or Edit file; `phone manifest DIR`
-also inserts a missing `overlay/userland/xnuhost.conf` entry when repairing a `v0.1.54` manifest. Still needed in the
-`app/` (`akshaynexus/OneOS`) submodule:
+also inserts a missing `overlay/userland/xnuhost.conf` entry when repairing a `v0.1.54` manifest. Done in the
+`app/` (`akshaynexus/OneOS`) submodule now:
 (a) `oneios_switch.sh`'s preflight (`session_mode_pick`, `display_back_pick`, `takeover_stops_pick`, `takeover_conf`,
 `takeover_checks`, `--stop-loop`) still reads only `$STAGE/image/xnuhost.conf` and `$STAGE/image/overlay/userland/xnuhost.conf`
 (it should append `$STAGE/config/xnuhost.conf` last, and bind-mount `/data/config` read-only in `--inner`);
@@ -261,7 +263,7 @@ All other xnuhost settings in `$STAGE/config/xnuhost.conf` already work immediat
 `--inner` binds `$STAGE` to `/data`.
 
 `hosted` is the session of sections 4 to 6 exactly as it was: no file, no line, no step, the same xnuhost command line.
-Another word is refused by the preflight (`session-mode 'X' ... is not hosted or takeover`).
+Another word is refused by the preflight (`session-mode 'X' (from SOURCE) ... is not hosted or takeover`).
 
 **`takeover`, before anything changes** (the switch's preflight; each a `PREFLIGHT REFUSED` line, One UI untouched):
 the stop list `takeover-stops=` of the image's `xnuhost.conf` (below) must be `default`, `none` or names of the list,
@@ -271,8 +273,7 @@ rows); a runtime without `--host-info` (from before 2026-11-23) is refused, and 
 when the image names it (xnuhost then refuses the conf); at least one cpufreq policy and the cell's temperature must be
 readable. The preflight then prints `Session mode: Android takeover (session-mode=takeover, from the app|the image's
 xnuhost.conf; host-info's line): iOS gets the touchscreen alone; Android's services stopped for the session: NAMES
-(from the default list|the image's xnuhost.conf (takeover-stops=...)); a CPU cap from the cell's temperature (50 C
-up); ...`.
+(from the default list|the image's xnuhost.conf (takeover-stops=...)); a battery CPU cap at 50/52/55 C with case policy logged by the watcher (only battery level 3 asks for return); ...`.
 
 **The stop list** (`takeover-stops=`, takeover-stages 2026-11-23; the plan's stage 2b): services of One UI's zygote's
 restart list that no bridge of a session uses. Every return restarts that list already (section 6), so a stop adds no
@@ -281,7 +282,7 @@ new step to the way back. `default` (or no line): `cameraserver` (the camera bri
 `mediametrics`, `netd`, and `media` only when named (`takeover-stops=cameraserver,...,mediametrics,netd,media`):
 `mediametrics` was removed from `default` on 2026-11-28 because `oneios-encoder`'s `AMediaCodec` blocks in
 `libmediametrics` when `mediametrics` is held stopped; a Wi-Fi join and an encode without `netd`/`media` are not yet
-checked on the phone. `none`: no stop. A service is stopped only when `init.svc.NAME` says `running`
+checked on the phone. `none`: no stop. With `display=drm` the switch also stops `surfaceflinger` and the composer dynamically. A service is stopped only when `init.svc.NAME` says `running`
 and an `.rc` file of `/system`, `/system_ext`, `/product`, `/vendor`, `/odm` or `/apex/*/etc` defines it without the
 `critical` option; otherwise it is named in the line as not stopped (`no such service`, `critical in its .rc`, `no .rc
 names it`). xnuhost checks the same word (`config.rs` `TAKEOVER_STOPPABLE`) and names it in its takeover line.
@@ -294,10 +295,10 @@ names it`). xnuhost checks the same word (`config.rs` `TAKEOVER_STOPPABLE`) and 
 | `EVIOCGRAB` of the native touchscreen `sec_touchscreen` (never a key device: the chord's devices are read as always) | xnuhost | the kernel, when xnuhost's file closes: every exit, a SIGKILL, the return's kill of the namespace |
 | `setprop ctl.stop NAME` of each service of the stop list (`takeover_stops`, after zygote's stop, system_server's end and the cap's start, before the stop loop and xnuhost): each name written to `control/base/stopped` before its stop; then up to 5 s for init to say each is no longer running, so `ram=auto` sees the RAM they held. Line: `Android takeover: stopped NAMES (from ...; control/base/stopped)[; not stopped: NAME(why) ...][; still running after 5 s: ...]; host MemAvailable A -> B MiB`. Nothing persistent: a reboot brings each back | the switch | the stop loop keeps them stopped (another service's `onrestart` can start them); the return starts them with zygote's restart list in Gate B (`ctl.restart cameraserver`, `ctl.start media mediaextractor mediametrics`, `ctl.restart wificond`, `ctl.restart perfmond media.tuner` when they ran at the switch), then for each name of `control/base/stopped` (only names of the list) one more `ctl.start` if it does not run and up to 10 s for `init.svc.NAME=running`, before One UI's zygote; a stopped `netd` gets `ctl.start` instead of `ctl.restart` (init runs `onrestart` only for a running service) and zygote is started at once. `return.log`: `Android takeover: its stops run again: NAMES (control/base/stopped)` |
 | The memory steps (`takeover_memory`, takeover-ram 2026-11-23, right after the stops, before the stop loop and xnuhost; [docs/booter.md](../docs/booter.md) 2.9d "More RAM in the takeover"), from the last line of the image's `xnuhost.conf` files: `takeover-reclaim=1` (the default; `0` off): `sync`, `echo 3 > /proc/sys/vm/drop_caches`, `echo 1` to each `/sys/block/zram*/compact`; line `Android takeover: caches dropped, zram compacted on N device(s) (takeover-reclaim=1; nothing to put back); host MemAvailable A -> B MiB, MemFree .. -> .. MiB, zram's RAM .. -> .. MiB, dma-buf heap pools .. -> .. MiB`. `takeover-swappiness=N` (0-200; `keep`, the default: nothing): One UI's `/proc/sys/vm/swappiness` written to `control/base/swappiness` first, then N; line `Android takeover: vm.swappiness OLD -> N for the session (takeover-swappiness=N; control/base/swappiness: the return writes OLD back)`. A word it does not take is logged and changes nothing (xnuhost's `--host-info --config` in the preflight refuses it first) | the switch | the caches: nothing (they fill again as One UI reads). `vm.swappiness`: every return (both of its ways: One UI stopped, and a switch that ended before) writes `control/base/swappiness` back and reads it back (`return.log`: `vm.swappiness back: OLD`; a failed write is logged, never the failsafe: a restart sets One UI's own) |
-| `scaling_max_freq` of each cpufreq policy that `clocks_save` saved, lowered by the CPU cap (`oneios_switch.sh --cpu-cap`, in init's namespace, root cgroup, no OOM score or nice of its own) from the cell (`power_supply/battery/temp`) only: level 1 (80 % of the policy's top) at 50 C, level 2 (60 %) at 52 C, level 3 (60 %, and `session/return.request` `thermal: the Android takeover's limit: cell ...`) at 55 C; down one level when the cell is 2 C under it for 3 readings (2 s each). The case (`lrp`, else `sec-ap-thermistor`) is read and logged (`?` when it cannot be read), never a level. Never `scaling_min_freq`, a thermal node, a GPU node, `/sys/power` | the switch's cap | the return: `control/cpu-cap.off`, the cap killed and waited for (2 s), then section 4's clock restore writes One UI's saved values (on every path that stopped One UI, a killed xnuhost's too) |
+| `scaling_max_freq` of each cpufreq policy that `clocks_save` saved, lowered by the CPU cap (`oneios_switch.sh --cpu-cap`, in init's namespace, root cgroup, no OOM score or nice of its own) strictest of two caps: the cell (`power_supply/battery/temp`) at 50/52/55 C → 80/60/60 %, level 3 asks for return, down one level 2 C under for 3 readings (2 s each); and the case (`lrp`, else `sec-ap-thermistor`) at 45/47/50 C → 80/65/50 %, case-only top never returns. Never `scaling_min_freq`, a thermal node, a GPU node, `/sys/power` | the switch's cap | the return: `control/cpu-cap.off`, the cap killed and waited for (2 s), then section 4's clock restore writes One UI's saved values (on every path that stopped One UI, a killed xnuhost's too) |
 | `control/base/mode` (`takeover`), `control/base/stopped`, `control/base/swappiness`, `control/cpu-cap.{pid,level,log,off,ended}` | the switch, the cap | the next switch removes `control/` |
 
-**Why the cap acts on the cell only, from 50 C** (re-judged 2026-11-23). The first cap (the case at 46/48/50 C, the cell
+**Why the cap acts on cell and case, from 50/45 C** (re-judged 2026-11-23; two caps since). The first cap (the case at 46/48/50 C, the cell
 at 46/47/48 C) was a guess from YMGPwcca's limits. The hosted sessions of 2026-11-23 (`out/session-logs/2026-11-23-mac-*`)
 run with no cap of ours either (One UI's SSRM goes with system_server in both modes), on the kernel's own trips (the SoC
 at 92-95 C), with the case at 44-50.1 C and the cell up to 43.6 C: that cap would have cut the clocks at once and ended
@@ -380,7 +381,7 @@ be written back`). At level 0 a node that cannot be written back is logged only,
    `SIGTERM` — makes xnuhost stop at once. Keep the fork's SIGTERM-to-SIGKILL budget at or above the image's
    `return-graceful-ms`; a shorter one has `SIGKILL` cut the shutdown short (still a correct, if abrupt, way back).
 2. `SIGKILL` to every process still in the namespace.
-   **Asked of the fork, not in it yet (radio2, 2026-11-12):** after this step and before zygote, when
+   **Still open in the return script (radio2, 2026-11-12):** after this step and before zygote, when
    `session/wifi.state` exists (xnuhost was killed before its own stop), run `runtime/bin/wifictl restore
    /data/local/tmp/oneios/session/wifi.state`: it puts wlan0's GRO and `disable_ipv6` back and removes the file.
    Without it nothing breaks (`docs/hardware.md` section 3, "Return": IPv6 off is how One UI's framework itself
@@ -395,7 +396,7 @@ works whatever xnuhost is doing, as long as xnuhost does not grab that device.
 ## 6a. USB and adb during a session
 
 **The rule: adb over USB works for the whole session, across unplug and replug, and the return leaves the USB
-gadget as One UI had it.** It is the fork's to keep (fork branch `fix-usb-adb`, akshaynexus/OneOS PR #1, **not merged yet**, 2026-11-13; its `docs/oneios.md`, "USB and
+gadget as One UI had it.** It lives in the switch/return scripts now (fork branch `fix-usb-adb`, akshaynexus/OneOS PR #1, in this tree's scripts since; its `docs/oneios.md`, "USB and
 adb during a session"); xnuhost only reads and logs it (`docs/booter.md` 2.9a).
 
 **Today the fork only records and logs (the repairs are off by default):** until a phone session has shown them right,
@@ -417,7 +418,7 @@ What the fork does (`oneios_switch.sh`, `oneios_return.sh`):
    `persist.sys.usb.config`, or `settings get global adb_enabled` = 1). `switch.log`: `USB of One UI: ...`.
 2. **After the framework's stop**, with USB debugging on, a USB watcher (`oneios_switch.sh --usb-watch`, a shell loop
    in init's namespace and the root cgroup, never in xnuhost's; not a realtime thread; `control/usb.log`) reads the
-   gadget every 3 s and logs it when it changed, and makes at most one repair every 21 s, each only back to One UI's
+   cable every 3 s (full gadget on change / every 30 s, with a 2-sample cable debounce) and logs it when it changed, and makes at most one repair every 21 s, each only back to One UI's
    own value: adbd not running (`ctl.start adbd`); adb gone from `sys.usb.config` (One UI's config again); the UDC
    file empty while One UI had it bound (One UI's controller written into it); a cable in (`/sys/class/power_supply/usb/online`
    = 1) for 15 s with `/sys/class/udc/<sys.usb.controller>/state` still `not attached`, `attached` or `powered`
@@ -465,8 +466,8 @@ it builds (the command line wins per setting):
 
 | Setting | Values | Default |
 |---|---|---|
-| `hw-backend` | `samsung`, `treble` | `samsung` |
-| `hw-backend-<bridge>` | `samsung`, `treble`; bridge: `backlight`, `battery`, `thermal`, `haptics`, `touch`, `keys`, `audio`, `camera`, `wifi`, `bluetooth`, `display` | `hw-backend`'s |
+| `hw-backend` | `samsung`, `treble`, `auto` | `samsung` |
+| `hw-backend-<bridge>` | `samsung`, `treble`; bridge: `backlight`, `battery`, `thermal`, `haptics`, `touch`, `keys`, `audio`, `camera`, `wifi`, `bluetooth`, `display`, `encoder` | `hw-backend`'s |
 | `hw-backend-fallback` | `0` (a missing treble interface leaves the bridge off), `1` (it uses its samsung form) | `0` |
 
 On the command line: `--hw-backend treble`, `--hw-backend-battery samsung`, `--hw-backend-fallback 1` (or `--set
@@ -527,8 +528,8 @@ same files, redacted. It reads these lines and nothing else, so change one only 
   the inner shell's `oneios inner: DATE TIME xnuhost PID ended: exit N | killed by signal S (NAME)` (section 4),
   the last line of every log from the OneOS app after 0.5.80.
 
-An exit with code 2 (setup) has no line of its own: the fork shows the last `xnuhost E` line of a log that never
-entered the kernel. A line that said so (`exit 2`) would be better, and the fork would read it as it is.
+An exit with code 2 (setup) prints `exit 2` (`exit_code()` in the session path); the fork shows the last `xnuhost E` line of a log that never
+entered the kernel.
 
 ## 9. oneios-tool in the app (fork branch `app-oneios-tool`, 2026-11-15; not run on the phone yet)
 
@@ -541,7 +542,7 @@ the phone": why there and not in the APK). The fork runs it for one flow at a ti
   `exec`s `nice -n 10 runtime/bin/oneios-tool serve --stage /data/local/tmp/oneios` with `TMPDIR=<stage>/tool`, on
   the app's pipe. From there the lines are the tool's protocol (`tools/oneios-tool/README.md`, "serve": protocol 1,
   one JSON object a line; the fork's `OneiosTool.kt` reads them). The fork reads `hello`'s `proto` and refuses
-  another one. `hello`'s `tool` is the release's version (runtime/package.sh builds with `ONEIOS_VERSION`; up to
+  another one. `hello`'s `tool` is the release's version (the packager crate builds with `ONEIOS_VERSION`; no `runtime/package.sh`); up to
   v0.1.16 every release said the crate's `0.1.0`, which the app shows as "0.1.0 · 8 threads": issue 75); the fork
   only shows it. `hello`'s `kb` (2 since 2026-11-22; absent in runtimes up to 0.1.13, which read 1) is the format of
   the pairing files the tool's prelink reads, the fork's `kb.json` `kb`: format 2 is `match/` with the reviewed
