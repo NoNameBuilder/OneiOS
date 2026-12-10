@@ -112,7 +112,8 @@ enforces this on every package, and `runtime/package/test.sh` tests it:
 
 A refusal ends with exit code 3 and no package. CI also refuses firmware-like names, Mach-O files and files over
 5 MiB in git (`.github/scripts/check-tracked-files.sh`), and a package with a member outside `runtime.json`,
-`NOTICE`, `LICENSE`, `bin/`, `lib/`, `scripts/` and `kernel/xnu.macho` with its record (the runtime job, which never
+`NOTICE`, `LICENSE`, `bin/`, `lib/`, `scripts/`, `kernel/xnu.macho` with its record, `kernel/gpuaddon` (with
+`.cdhashes`) and `kernel/24B156/*` (the runtime job, which never
 checks out the fork's tree `app/`).
 
 **The APK** carries no package set, no system image and no firmware: nothing of Apple's, Samsung's, Google's or
@@ -161,8 +162,8 @@ Why it is separate:
 What the archive holds. `scripts/release/release.sh`'s kit lane calls `oneios-tool build kit VERSION`, which runs
 the existing builders (`oneios-tool build guest sapd --component ios,inject` for the phone signer and the inject
 and compatibility dylibs; no host binary and no asset component; then `oneios-tool build helpers core` for the
-signed arm64e service manager), stages the members, checks them, packs the stage with the Rust archive helper and
-`zstd -19`, and verifies the archive with the phone's own `kit-fetch` reader. The same command is a lane of
+signed arm64e service manager), stages the members, checks them, and delegates packing to `oneios-tool build kit`,
+which packs the stage and checks the archive against it. The same command is a lane of
 `oneios-tool build all` (`--no-kit`, or `--no-sapd`, leaves it out):
 
 | In the archive | What |
@@ -258,9 +259,11 @@ from `KERNEL_MORE_DIRS` and `METAL_MORE_DIRS` (its header); `scripts/release/rel
   `workflow run` dispatch only picks the runtime or the APK alone.
 - The APK's versionName and versionCode need no hand bump: `app-android/app/build.gradle.kts` reads the fork's git
   history (the commits since OneiOS 0.1.10's fork commit on top of 143 for the code, the same count in the name's
-  patch number), and the apk step only checks the code grew past 143 (`AppUpdate` compares codes).
-- The CI caches the pinned NDK, the Rust toolchain and cargo between runs (`actions/cache`): the first run after a
-  change to the pin or `Cargo.lock` saves them, the next runs restore in seconds and skip the installs.
+  patch number); the local apk lane checks only that the code grew past 143, CI accepts the gradle value or
+  anything past 143 (`AppUpdate` compares codes).
+- The CI caches the pinned NDK, the Rust toolchain and cargo between runs (`actions/cache` in the checks job,
+  `Swatinem/rust-cache` in host-tests and runtime): the first run after a change to the pin or `Cargo.lock` saves
+  them, the next runs restore in seconds and skip the installs.
 - 0.x while nothing boots. The minor number goes up when the session ABI, the image format or the kernel-to-booter
   interface changes; the patch number for everything else.
 - `session_abi` and `image_formats` are what the fork checks at run time. A package with a new `session_abi` needs a
@@ -319,13 +322,14 @@ plan ──┬── checks       ubuntu-24.04   submodule guard, tracked-files,
 ```
 
 `checks`, `host-tests`, `runtime`, `apk`, and `apk-macos` start in parallel after `plan` (subject to path filtering).
-The runtime job builds no guest plug-ins itself; it downloads the seed runtime and takes the optional
-guest plug-ins (`lib/guest/`) and GPU add-ons from it (`.github/scripts/stage-release-runtime.sh`).
+The runtime job builds no guest plug-ins itself; it stages the pinned inputs (seed download: kernels, GPU add-ons,
+A56 bundles, guest plug-ins) via `.github/scripts/stage-release-runtime.sh` and packages them — a missing required
+input fails locally before any auth warning (`check-release-runtime.sh`).
 
 | Trigger | Builds | Releases |
 |---|---|---|
 | a pull request, a push to `main` | `checks` always; `host-tests` + `runtime` when non-app/non-doc paths change; `apk` + `apk-macos` only when `app/` (or APK CI scripts) change; docs-only changes run `checks` only | nothing (the runtime package and APK are Actions artifacts) |
-| a tag `vN.N.N` or `vN.N.N-suffix` on `main` | all build jobs (skipped if `release.sh` already published that tag) | the runtime and the APK on the release of the tag |
+| a tag `vN.N.N` or `vN.N.N-suffix` on `main` | gated build jobs (skipped if `release.sh` already published that tag); the ungated `checks` job still runs | the runtime and the APK on the release of the tag |
 | a dispatch on `main` (Actions, "build and release", Run workflow; inputs `version` and `both` / `runtime only` / `apk only`) | `checks` plus runtime (`host-tests` + `runtime`) and/or `apk` (+ `apk-macos`) as selected | the release `v<version>`, its tag made at the dispatched commit when missing |
 | a dispatch of `metal-plugin` (Actions; input `target`, default `iPhone18,2 24A446`) | the selected Metal plug-in on `xcode-27` | no release; a separate Actions artifact |
 
@@ -361,17 +365,17 @@ guest plug-ins (`lib/guest/`) and GPU add-ons from it (`.github/scripts/stage-re
   A new release is uploaded as a draft, then published after remote asset digests have been checked.
   Dispatch with `publish=false` to verify a versioned build without creating a tag or release.
   If `docs/changelogs/v<VERSION>.md` exists, its contents are used in the release notes.
-- **apk** and **apk-macos**: run only when `app/` (or APK CI scripts) change or on a release. Both cache Android SDK
-  platform 37 / build-tools 37.0.0 and pass `--parallel --build-cache` plus `maxParallelForks` (via
+- **apk** and **apk-macos**: run only when `app/` (or APK CI scripts) change or on a release. **apk** caches Android SDK
+  platform 37 / build-tools 37.0.0; **apk-macos** installs the SDK via sdkmanager (no cache step). Both pass `--parallel --build-cache` plus `maxParallelForks` (via
   `.github/scripts/gradle-test-events.gradle`) so JUnit test classes run across all runner cores. `git submodule update --init
   --remote app` (the head of the branch `.gitmodules` names, `oneios`; the commit recorded in OneiOS is printed beside
   it); the token for tribalfs' packages (below); JDK 21 (Temurin); Gradle (`setup-gradle`, its open-source `basic`
   cache); Android SDK platform 37 and build-tools 37.0.0; the debug key of the secret `ONEIOS_DEBUG_KEYSTORE_B64`
   (set since 2026-11-22: the key of `secrets/oneios-debug.keystore`, "The debug key" below; without the secret a key
   of the run's own); `app/scripts/build-guest-manager.sh --debug`; mksh;
-  `./gradlew --max-workers=3 test assembleFullDebug` in `app/app-android` (what `oneios-tool app build` runs), with
-  plain per-test start/end logs and a 50-minute process-group timeout (the step is capped at 55 minutes); the
-  APK's versionName and versionCode from `aapt2 dump badging` (the versionCode must be `app/build.gradle.kts`'s);
+  `./gradlew --max-workers=4 test assembleFullDebug` in `app/app-android` (what `oneios-tool app build` runs), with
+  plain per-test start/end logs and a 35-minute process-group timeout (the step is capped at 40 minutes, the job at 45); the
+  APK's versionName and versionCode from `aapt2 dump badging` (CI accepts `app/build.gradle.kts`'s value or anything past 143);
   `check-apk.sh` (above). Artifact `oneos-apk`: `OneOS-oneios-<versionName>-debug.apk` and its `.sha256`.
   The commit recorded for `app/` is `ff2e4a6` (2026-11-23: fork branch `sm8850-support` on `5568231`, for `oneios`: the tribalfs packages from their three GitHub Packages registries with the environment's token first, JitPack never asked for them (YMGPwcca/OneOS `ab28274`, `590b4a6`); an early return writes the shmem THP mode back too, which the switch now writes only under its stop lock (part of their `403d8b4`); the Galaxy S26 Ultra warned with what is known, not refused (their refusal not taken: `docs/s26.md`); Gradle tests on the build laptop (:core:model:test :core:safety:test :core:root:testDebugUnitTest): 706, 0 failures) on `5568231` (2026-11-23: fork branch `s928w-support` on `726b66a`, for `oneios`: every S24 Ultra model number, the Canadian SM-S928W with its US bootloader and vendor model too, gets the SM-S928B's iOS 27 card, gate and switch, host-tested in `OneiosTest`, `ProfilesTest` and `OneiosScriptTest`; Gradle tests on the build laptop (:core:model:test :core:safety:test :core:root:testDebugUnitTest): 703, 0 failures) on `726b66a` (2026-11-23: fork `oneios` with `0cd45ad`, the boot screen's bar, and `2ef79b6`, CI signs with the shared key, merged into the upstream merge; the merged tree's Gradle tests on the build laptop: 701, 0 failures) on `6abbf5b` (2026-11-22: upstream OneOS 0.5.32 to 0.5.35 merged into `oneios` (`925a978`: Debloat, PixelOS 17, the Z Fold8's One UI 9.5 files, Bring apps search, Wireless debugging paired in a guest; no iOS script, root verb, stage path or session ABI changed), then the core:root tests' `head` stand-in for `head -c 0` on a Mac (`6abbf5b`); version 0.5.65 (194); on the Mac `./gradlew test assembleFullDebug` built 0.5.64 (193) at `925a978`, 700 tests, 1 failure (that `head`), then `:core:root` 320 tests, 0 failures, 6 skipped; not run on the phone; before it `43fc1b3`: a check that another job blocks waits visibly and starts by itself, the button spins only while a job runs; before it `bc837b4`: status quick by the files' ids, its steps and seconds shown, 20 s without an answer from su is "Root didn't answer", the setup steps on iOS 27's page, clearer runtime and image choices, live hardware-check output, debug builds signed with the shared key; 689 tests, 0 failures, 76 skipped; before it `5ffc71c`, the CI doc on the key, and `84b0ba5`: the pairing files without XnuPrelink's Python sources, kb
   format 2, 688 tests, 0 failures, 76 skipped; before it `7e34fa4`, 2026-11-21: Make iOS image with `make-image` on a
@@ -385,8 +389,8 @@ guest plug-ins (`lib/guest/`) and GPU add-ons from it (`.github/scripts/stage-re
   macOS's own `stat`, `shasum`, `perl` and `awk` (a Mac without coreutils). GNU `timeout` is invoked by its absolute
   Homebrew path, not added to the test `PATH`. Every test's start and end is in the log
   (`--init-script .github/scripts/gradle-test-events.gradle`, failures with their whole exception); the last `STARTED`
-  event identifies a test that stalls. GNU `timeout` sends TERM to the Gradle process group after 50 minutes and KILL
-  after a 30-second grace period; the step limit is 55 minutes within the 60-minute job. This bounded process-group
+  event identifies a test that stalls. GNU `timeout` sends TERM to the Gradle process group after 35 minutes and KILL
+  after a 30-second grace period; the step limit is 40 minutes within the 45-minute job. This bounded process-group
   timeout replaces the old watchdog, whose unbounded `jstack`/Gradle-stop diagnostics could themselves stall. On a
   failure the job summary lists the failed tests; the reports and results are the artifact `oneos-tests-macos`.
   Not a gate of the release. The macOS results are in
@@ -843,7 +847,7 @@ runners. It runs four lanes in parallel (runtime, apk, tests, kit; `--no-kit` le
 When every lane that ran passes, it checks every `.sha256` and writes the notes: the changelog since the last `v` tag, see the top
 of this file. It then creates the release as a
 draft with every asset and makes it public, which creates the tag at HEAD. The tag's CI run sees the release
-already exists (plan job), so it builds and tests again and uploads nothing.
+already exists (plan job), so the gated build jobs skip and it uploads nothing (the ungated `checks` job still runs).
 
 ```sh
 git pull --rebase origin main            # HEAD must be on origin/main, and app/'s commit on the fork's origin/oneios
@@ -881,7 +885,7 @@ Options:
   `.github/release-guest-pin.txt` to that release's tag, runtime archive SHA-256, and manifest commit in that order.
   Until then, do not list source-only guest changes as shipped in the Actions build.
 - The Galaxy A56's GPU plug-ins (since 2026-11-25; [a56-gpu.md](a56-gpu.md) 6) go beside the Adreno one: built from HEAD
-  in the runtime lane (`userland/metal-amd/build.sh all` and `air/build.sh plugin` with `METAL_AMD_OUT=OUT/guest-a56`: Mesa
+  in the runtime lane (`oneios-tool build guest radeon --out OUT/guest-a56`: Mesa
   radeonsi, the Metal and the OpenGL ES layers; about 10 minutes and 1.5 GB the first time; it needs `out/ios16-tbd`,
   `external/mesa-droidvm` and `external/Jesvi-iOS`), or `--metal-amd-dir DIR` packs ones built before (userland/metal-amd's
   output folder, `out/metal-amd`: `OneiOSRadeonMetal.bundle`, `gl/OneiOSRadeonGL.bundle`, `libdrm-2.4.133/`), or
@@ -919,7 +923,8 @@ Notes on the build:
 
 ### The debug key
 
-Every OneOS APK in a release is signed with one debug key, `secrets/oneios-debug.keystore`. It was made on the Linux
+The local lane signs every release APK with (and requires) the one debug key, `secrets/oneios-debug.keystore`; CI
+falls back to a run-own key when the secret is absent. It was made on the Linux
 build machine on 2026-11-22 and copied to the Mac's checkout (the build host now) on 2026-11-23, certificate checked
 with `keytool -list -v`. CI: until fork `2ef79b6` (2026-11-23) the fork's runs did not sign with it (0.5.51 and 0.5.52
 had keys of their own), the fork's `docs/oneios.md` "CI".
