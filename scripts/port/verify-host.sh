@@ -7,6 +7,7 @@
 #   SM-S931* pa1q SM8750   Galaxy S25 (docs/s25.md)                      Adreno 830, KGSL
 #   SM-S936* pa2q SM8750   Galaxy S25+ (docs/s25.md)                     Adreno 830, KGSL
 #   SM-S948* m3q  SM8850   Galaxy S26 Ultra (docs/s26.md)            Adreno 840, KGSL
+#   SM-S942*/SM-S941* m1q SM8850 Galaxy S26 / S26+  (SC-51G/SCG36)      Adreno 840, KGSL
 #   SM-F741* b6q SM8650   Galaxy Z Flip6 (docs/flip6.md)                Adreno 750, KGSL
 #   SM-S911* dm1q SM8550   Galaxy S23 (docs/s23.md, issue #111)    Adreno 740, KGSL
 #   SM-S906* g0q  SM8450   Galaxy S22+ (docs/s22.md)                Adreno 730, KGSL (kernel 5.10, no udmabuf)
