@@ -52,7 +52,7 @@ Xcode 27.2 27B52, macOS 27.2.1): see "macOS" below.
 | `.../series.txt` | the 94 patches in order |
 | `out/kernel/current` | link to the last build |
 
-Last build: `xnu-12377.121.6-ios-27.0.1-24A446-62c8ff7800cd`, 23,735,992 bytes, clang 23.1.4 + ld64-956.6.
+Last native build recorded here: `xnu-12377.121.6-ios-27.0.1-24A446-62c8ff7800cd`, 23,735,992 bytes, clang 23.1.4 + ld64-956.6 (release pins now in `kernel/release-kernel.txt`: `7343d382388a` + `53fdcda649a7`).
 The build id is a hash of the inputs (XNU commit, patches, configuration, UniXNU commit, the board archives'
 sources), not of the machine. The kernel's bytes are not reproducible: two builds of the same id differ.
 
@@ -82,9 +82,9 @@ patched tree with one commit per patch, for writing patches), `kernel/tests/host
 6. The board's own archives, built between the two kernel passes by `oneios-tool kernel gen board` (`tools/oneios-tool`, Rust:
    the kernel scripts build it when it is missing or stale and put it on `PATH`; it was `device/scripts/build-oneios-board.py`) and
    force-loaded through `CONFIG_XNU_EXTRA_LD_ARCHIVES`: `liboneiosdrivers.a` (`oneios-tool kernel drivers`, the list `drivers/sources.txt`: the bridge
-   transport, haptics, Bluetooth; 9 sources) and `liboneiosboard.a` (Droid-VM's `DroidVMCpufreq.c`, unchanged).
+   transport, haptics, Bluetooth, brightness, battery, thermal, camera; see `drivers/sources.txt`) and `liboneiosboard.a` (Droid-VM's `DroidVMCpufreq.c`, unchanged).
    `oneios_board_late_start()` (`oneios-board-start.patch`), called from `bsd_init` after the storage hook, runs
-   `droidvm_cpufreq_attach()` and `oneios_drivers_start()`. The build record lists the ten sources.
+   `droidvm_cpufreq_attach()` and `oneios_drivers_start()`. The build record lists the sources.
 
 The driver stops before the prelink (`--skip-prelink`): no kernelcache is read.
 
@@ -147,7 +147,7 @@ both in UniXNU's link step and after hosted fixup.
 
 `oneios-tool kernel prepare-xnu-source` replaces `prepare-xnu-source.py` at both UniXNU call sites. It restores
 DriverKit, DriverKit/crypto and TrustCache headers, uses `UNIXNU_DRIVERKIT_TAG` / `UNIXNU_TRUSTCACHE_TAG`, caches
-the GitHub contents responses, retries each transfer four times with a 60-second timeout, verifies Git blob SHA-1,
+the GitHub contents responses, tries each transfer four times (three retries) with a 60-second timeout, verifies Git blob SHA-1,
 and records SHA-256. `GITHUB_TOKEN` or `GH_TOKEN` is sent only to `api.github.com` and
 `raw.githubusercontent.com`. Downloads use at most 16 workers and report files/s and ETA through the job progress
 API as well as the preparer's text stream. Existing headers are left alone. New records retain source-list order,
@@ -194,7 +194,7 @@ series replaces those headers with public ones.
 `-Wuninitialized-const-pointer`), `0038-proc-pid-declared.patch` (the RELEASE reference). `build-macos.sh` (the VM
 kernel) shares the Xcode setup but **has not run** on the Mac. Nobody has compared a Mac kernel with a Linux one.
 The GNU-only commands of the kernel scripts (`sed -i`, `stat -c`, `nproc`, `sha256sum`) go through `lib/host.sh`;
-`kernel/tests/host.sh` checks those helpers on both (Mac, and Linux in an arm64 `python:3.13-slim` container).
+`kernel/tests/host.sh` checks those helpers on both (Mac, and Linux in an arm64 slim container).
 
 ## What the booter gets (kernel -> booter)
 
@@ -204,8 +204,8 @@ The GNU-only commands of the kernel scripts (`sed -i`, `stat -c`, `nproc`, `sha2
 | Format | Mach-O 64, `CPU_TYPE_ARM64` / `CPU_SUBTYPE_ARM64E` (caps PAC00), `MH_EXECUTE`, `MH_PIE`, `LC_DYLD_CHAINED_FIXUPS` |
 | Link addresses | `__TEXT` `0xfffffff007004000`, `__PRELINK_TEXT` `0xfffffff004004000`; segments 16 KiB aligned; last address `0xfffffff0087c4000` in the last build |
 | Entry | `LC_UNIXTHREAD` pc `0xfffffff007545488` in the last build (`_start`, `osfmk/arm64/start.s`); it moves with every change, read it from the file or the record |
-| Entry state the kernel expects **today** | as DarwinBoot gives it: EL1, MMU and caches off, at the **physical** address of `_start`, `x0` = physical address of `boot_args`, interrupts masked |
-| `boot_args` | revision 2, version 2: `virtBase`, `physBase`, `memSize`, `topOfKernelData`, `Video` (six 64-bit values), `machineType`, `deviceTreeP`, `deviceTreeLength`, `CommandLine[1024]`, `bootFlags`, `memSizeActual` (UniXNU boot chain, "DarwinBoot to XNU": offsets 0x00 to 0x478) |
+| Entry state the kernel expects **today** | as DarwinBoot gives it (native/VM kernel): EL1, MMU and caches off, at the **physical** address of `_start`, `x0` = physical address of `boot_args`, interrupts masked. The hosted kernel differs: virtual `boot_args`, no MMU, `x1`/`x2` per `hostcall.h` |
+| `boot_args` | revision 2, version 2: `virtBase`, `physBase`, `memSize`, `topOfKernelData`, `Video` (six 64-bit values), `machineType`, `deviceTreeP`, `deviceTreeLength`, `CommandLine[1024]` (hosted 0130: 4096), `bootFlags`, `memSizeActual` (UniXNU boot chain, "DarwinBoot to XNU": offsets 0x00 to 0x478 native; hosted size 0x1080) |
 | Self-relocation | built with chained fixups (`CONFIG_XNU_KERNEL_CHAINED_FIXUPS=y`): the kernel rebases itself for the slide it is loaded at |
 | Page size | 4 KiB kernel (`BCM2837` config, `__ARM64_PMAP_SUBPAGE_L1__`), 16 KiB user ABI |
 | Device tree | Apple format. ArmDTPlatform needs `/cpus`, `/arm-io`, `/defaults`, `/options` and a CHRP NVRAM proxy in `/chosen`; ArmCpu the GICv3 windows, the timer and `/psci` (`runtime/loader` already builds these from Droid-VM's `make-droidvm-adt.py`). Identity: `kernel/profiles/iphone18-2-ios27.md` section 2 |
@@ -214,7 +214,7 @@ The GNU-only commands of the kernel scripts (`sed -i`, `stat -c`, `nproc`, `sha2
 | Timebase | `droidvm-timebase-24mhz`: userland sees 24 MHz; the boot argument `droidvm-timebase-hz` gives the target |
 | Boot arguments to start from | Droid-VM's `ipados27/board.toml` `kernel_args`, with its `sheng-`/`droidvm-` display values replaced as in `kernel/profiles/iphone18-2-ios27.md` section 4. For the GPU: `vgpu-3d=1 droidvm-gpu-metal=1` |
 | CPU topology | `__ARM_AMP__` (`droidvm-amp.patch`): **every `/cpus` node must carry `cluster-type`** (`"E"` or `"P"`), or the kernel panics in `cluster_type_to_pset_type()`. `/arm-io/cpufreq` is DroidVMCpufreq's window (`drivers/cpu/README.md`) |
-| Board drivers | ArmDTPlatform, ArmCpu, the bridge transport, haptics, Bluetooth and cpufreq. **No storage, display, input or GPU driver yet.** See "Not done" |
+| Board drivers | ArmDTPlatform, ArmCpu, the bridge transport, haptics, Bluetooth, brightness, battery, thermal, camera and cpufreq (VM board). **No storage, display, input or GPU driver in the VM board yet** (hosted archives exist). See "Not done" |
 | Linking a board archive | build it in `oneios-tool kernel gen board` (`tools/oneios-tool/crates/oneios-kernel/src/build_oneios_board.rs`) into `{tree}/build/oneios-NAME/` with an `objects.json` (path and SHA-256 of each source), add it to `CONFIG_XNU_EXTRA_LD_ARCHIVES` in the defconfig, and start it from `oneios_board_late_start()`; storage starts from `native_source_storage_start()` (weak), just before |
 
 Privileged instructions, for the trap layer (`llvm-objdump -d` of the first build, `b41b5b1d4a8e`, before the board
@@ -225,21 +225,17 @@ of 85 distinct registers, 127 `wfe`, 101 `tlbi`, 85 `dc`, 4 `ic`, 4 `at`, 4 `wfi
 
 1. **The hosted machine layer.** `runtime/xnuhost/include/xnuhost/hostcall.h` describes a kernel entered with
    `x0` = virtual `boot_args`, `x1` = the host vector, `x2` = the vCPU block, no MMU, interrupts as a software flag
-   and tasks through `task_map`/`thread_run`. This kernel has none of that: its `start.s`, `locore.s`, pmap,
-   `cpu.c`, context switch and copyio are the EL1 ones. It can only run where EL1 is emulated or trapped
-   (the plan's M2: a `LINUXHOST` machine configuration beside `BCM2837`, new pmap, kernel linked low).
-   The kernel is also linked in the high half (`0xfffffff0...`), which a Linux process cannot map.
+   and tasks through `task_map`/`thread_run`. This was the native kernel's state at writing; the hosted kernel now has it: series `kernel/patches/oneios-hosted/` (0001 hosted machine layer, `CONFIG_XNU_HOSTED=y`), entered with virtual `boot_args`/`x1`/`x2`, no MMU.
 2. **The board's drivers.** Droid-VM's source storage (NativeVirtioBlock, RamBlock, the Data store, verified root),
    legacy display, HID input, virtio-gpu and devices archives are not in `board.toml`. They are the ones xnuhost's
    virtio models need (references agent, `docs/agents.md`). Two of their reviewed inputs
-   (`legacy-display-24A446.json`, `hid-device-24A446.json`) are for the iPad kernelcache and must be redone for
+   (`legacy-display-24A446-v54.json`, `IOHIDDevice-24A446-v54.json` in the hosted patches) are redone for
    `kernelcache.release.v54`; the storage archive needs the owner keys. For the hosted kernel the storage, GPU and
    display archives exist (`patches/oneios-hosted/storage`, `gpu`, `display`; the display's input is redone there,
    `display/legacy-display-24A446-v54.json`); the VM kernel still has none of them.
-3. **The prelink** (`kernel.kc`): needs the AMFI address, the class list and the reviewed fileset of the iPhone
-   kernelcache (`profiles/iphone18-2-ios27.md` section 3). `kernelcache_sha256` is pinned.
+3. **The prelink** (`kernel.kc`): done: AMFI address, class list and reviewed filesets per build (`kernel/prelink/reviewed-*-v54.json`); `kernelcache_sha256` is pinned.
 4. A comparison of a Mac kernel with a Linux one (the hosted kernel builds on both since 2026-11-12).
-5. Any boot.
+5. Any boot of the native/VM kernel (the hosted kernel boots; see above).
 
 ## Releases and licences
 
@@ -247,7 +243,7 @@ of 85 distinct registers, 127 `wfe`, 101 `tlbi`, 85 `dc`, 4 `ic`, 4 `at`, 4 `wfi
   build record names every modification (APSL 2.2).
 - **The VM kernel and the hosted kernel built by `kernel/build-hosted.sh` without `ONEIOS_CRYPTO` (the script's
   default is `source`; `oneios-tool build kernel` defaults to `original` instead) may not be released**, and
-  `runtime/package.sh` leaves them out: UniXNU's kernel recipe links its source corecrypto (`corecrypto-2023`,
+  the packager (`build_package.rs`) leaves them out: UniXNU's kernel recipe links its source corecrypto (`corecrypto-2023`,
   Apple's Internal Use License, no redistribution), and the ArmCpu and pthread recipes require it to be built. The
   record says `"releasable": false`.
 - **The release kernel is the hosted `ONEIOS_CRYPTO=original` one** (the owner's call of 2026-11-21: the OneOS
