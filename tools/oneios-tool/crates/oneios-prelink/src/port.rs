@@ -415,7 +415,7 @@ impl<'a> Porter<'a> {
                     how: format!("{} (+{offset:#x})", how.name()),
                 });
             }
-            if offset % 4 != 0 {
+            if !offset.is_multiple_of(4) {
                 return None;
             }
             let at = lcs(&fa.shape, &fb.shape)?.get(&(offset as usize / 4)).copied()?;

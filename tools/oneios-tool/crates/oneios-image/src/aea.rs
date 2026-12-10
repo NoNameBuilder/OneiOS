@@ -2,9 +2,12 @@
 
 use crate::{crash, err, py, Fail};
 
+/// The fields of an AEA1 header, in the header's order: (name, bytes).
+pub type AeaFields = Vec<(String, Vec<u8>)>;
+
 /// The profile number and the fields of an AEA1 header, in the header's order (of two with one key, the later
 /// value at the first one's place).
-pub fn aea_info(data: &[u8]) -> Result<(u32, Vec<(String, Vec<u8>)>), Fail> {
+pub fn aea_info(data: &[u8]) -> Result<(u32, AeaFields), Fail> {
     if data.get(..4) != Some(b"AEA1") {
         return Err(err!("not an AEA1 archive"));
     }

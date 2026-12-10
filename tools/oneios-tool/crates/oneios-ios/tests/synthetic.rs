@@ -17,7 +17,7 @@ struct Sym {
 }
 
 fn pad8(v: &mut Vec<u8>) {
-    while v.len() % 8 != 0 {
+    while !v.len().is_multiple_of(8) {
         v.push(0);
     }
 }
@@ -172,7 +172,7 @@ const ENT_SHA256: &str = "de6228d48fd732f29798aefb8b468f2b535063d517f128a2f9a25a
 const ENT_CDHASH: &str = "5515101bd83a3614d348a9f88574af765c951438";
 
 /// Sign the made-up file in place of codesign_allocate (its room is already there) and write it.
-fn signed(f: &mut Vec<u8>, id: &str) {
+fn signed(f: &mut [u8], id: &str) {
     let (sig, _) = sign::signature(f, id, None).unwrap();
     let m = oneios_ios::macho::MachO::parse(f).unwrap();
     let (off, _) = m.signature().unwrap();

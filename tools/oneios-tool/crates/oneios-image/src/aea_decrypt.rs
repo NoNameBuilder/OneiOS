@@ -901,7 +901,7 @@ pub fn aea_decrypt(input: &str, out: &str, opts: &AeaOptions) -> Result<AeaDone,
     let jobs = if opts.jobs == 0 { job::jobs() } else { opts.jobs }.max(1);
     let workers = jobs
         .min((MEMORY / seg / 2).max(1) as usize)
-        .min(((root.plain.saturating_sub(from) + seg - 1) / seg).max(1) as usize);
+        .min((root.plain.saturating_sub(from).div_ceil(seg)).max(1) as usize);
     let in_flight = (workers * 4).min((MEMORY / seg) as usize).max(2);
     let (pool_tx, pool_rx) = mpsc::sync_channel::<Vec<u8>>(in_flight);
     for _ in 0..in_flight {
@@ -1091,7 +1091,7 @@ fn parse_key(text: &str) -> Result<[u8; 32], Fail> {
         base64::engine::general_purpose::STANDARD.decode(b64.trim()).ok()
     } else {
         let hex = text.strip_prefix("hex:").unwrap_or(text).trim();
-        (hex.len() % 2 == 0)
+        (hex.len().is_multiple_of(2))
             .then(|| {
                 (0..hex.len())
                     .step_by(2)
@@ -1110,7 +1110,7 @@ pub fn profile_pin(profile: &str, input: &str) -> Result<Option<String>, Fail> {
     let name = crate::py::basename(input);
     let m = p
         .members()
-        .into_iter()
+        .iter()
         .find(|m| m.get("path").and_then(|v| v.as_str()).map(crate::py::basename) == Some(name))
         .ok_or_else(|| err!("{profile}: no member {name}"))?;
     let pin = m.get("plain_sha256").and_then(|v| v.as_str()).map(str::to_string);

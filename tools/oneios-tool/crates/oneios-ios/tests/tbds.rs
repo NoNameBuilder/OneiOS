@@ -55,7 +55,7 @@ fn str_cmd(cmd: u32, at: usize, fields: &[u32], s: &str) -> Vec<u8> {
     }
     c.extend(s.as_bytes());
     c.push(0);
-    while c.len() % 8 != 0 {
+    while !c.len().is_multiple_of(8) {
         c.push(0);
     }
     let n = c.len() as u32;

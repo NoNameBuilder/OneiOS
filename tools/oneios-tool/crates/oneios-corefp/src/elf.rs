@@ -244,13 +244,12 @@ pub fn read(path: &Path) -> Result<ElfDyn> {
             return Vec::new();
         }
         let n = sz / relaent;
-        let types = (0..n)
+        (0..n)
             .map(|i| {
                 let r = o + i as usize * relaent as usize;
                 u32at(bytes, r + 8)
             })
-            .collect::<Vec<_>>();
-        types
+            .collect::<Vec<_>>()
     };
     let rela_types = count_rela(rela_v, relasz);
     let plt_types = count_rela(jmprel_v, pltrelsz);

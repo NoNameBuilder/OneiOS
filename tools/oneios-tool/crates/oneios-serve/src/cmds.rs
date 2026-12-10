@@ -1100,7 +1100,7 @@ fn tweaks(rq: &Rq) -> Result<Done, Fail> {
         .opt_str("device")?
         .filter(|device| !device.is_empty())
         .or_else(|| std::env::var("ONEIOS_DEVICE").ok().filter(|device| !device.is_empty()));
-    let allow_no_metal = std::env::var("ONEIOS_ALLOW_NO_METAL").map_or(false, |value| value == "1");
+    let allow_no_metal = std::env::var("ONEIOS_ALLOW_NO_METAL").is_ok_and(|value| value == "1");
     let scale = rq.req.opt_u64("scale")?;
     let args = rq.req.list("args")?;
     let owners = match rq.req.opt_str("owners")? {
@@ -1687,10 +1687,13 @@ fn stage_cached_kernelcache(stage: &str, build: Option<&str>) -> Option<String> 
     Path::new(&path).is_file().then_some(path)
 }
 
+/// The staged guest plug-ins: (default metal, default camera, per-target (metal, camera)).
+type GuestStage = (Option<String>, Option<String>, Vec<(String, Option<String>)>);
+
 /// The staged runtime's guest plug-ins: the default target's (`runtime.json` "metal" `bundle` and "camera" `path`,
 /// runtime/package.sh's lib/guest/) and every other target's ("metals" after it, each with the "cameras" entry of its
 /// target: lib/guest/<build>/), each when it is there below the runtime. Older runtimes have neither.
-fn stage_guest(stage: &str) -> (Option<String>, Option<String>, Vec<(String, Option<String>)>) {
+fn stage_guest(stage: &str) -> GuestStage {
     let Some(v) = std::fs::read_to_string(format!("{stage}/runtime/runtime.json"))
         .ok()
         .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
@@ -1759,7 +1762,7 @@ fn make_image(rq: &Rq) -> Result<Done, Fail> {
     let tweak = oneios_imagebuild::Tweak {
         helpers: read_opt("helpers")?,
         metal_plugin: read_opt("metal_plugin")?,
-        allow_no_metal: std::env::var("ONEIOS_ALLOW_NO_METAL").map_or(false, |value| value == "1"),
+        allow_no_metal: std::env::var("ONEIOS_ALLOW_NO_METAL").is_ok_and(|value| value == "1"),
         camera_plugin: read_opt("camera_plugin")?,
         scale: rq.req.opt_str("scale")?,
         config: read_opt("tweaks_config")?,

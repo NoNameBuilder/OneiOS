@@ -213,8 +213,9 @@ fn the_log_of_the_newest_checkpoint_that_passes() {
     }
 
     type Damage = fn(&mut Store, &Layout, &Layout);
+    type CheckpointCase<'a> = (&'a str, Damage, &'a [&'a str], bool, &'a [&'a str]);
     // (case, the damage, the options, whether the older state is expected, what stderr must hold)
-    let cases: [(&str, Damage, &[&str], bool, &[&str]); 9] = [
+    let cases: [CheckpointCase<'_>; 9] = [
         ("good", |_, _, _| {}, &[], false, &["volume 2 (Data) is read at checkpoint xid 6 (superblock at block 4, volume superblock xid 5): the newest of 2; block 0 has xid 5;"]),
         ("good --block0", |_, _, _| {}, &["--block0"], true, &["volume 2 (Data) is read as block 0 has it (xid 5, volume superblock xid 5)"]),
         ("good --checkpoint 5", |_, _, _| {}, &["--checkpoint", "5"], true, &["is read at checkpoint xid 5 (superblock at block 2, volume superblock xid 5): the one asked for of 2;"]),

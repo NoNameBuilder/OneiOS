@@ -864,14 +864,14 @@ mod tests {
         ];
         for path in &files {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, b"same".to_vec()).unwrap();
+            fs::write(path, b"same").unwrap();
         }
         let first = input_fingerprint(&plan, &root).unwrap();
         assert_eq!(input_fingerprint(&plan, &root).unwrap(), first);
         assert_eq!(input_stamp(&plan), root.join("out/image/.24B156.oneios-inputs"));
-        fs::write(&plan.kernel_kc, b"changed".to_vec()).unwrap();
+        fs::write(&plan.kernel_kc, b"changed").unwrap();
         assert_ne!(input_fingerprint(&plan, &root).unwrap(), first);
-        fs::write(&plan.kernel_kc, b"same".to_vec()).unwrap();
+        fs::write(&plan.kernel_kc, b"same").unwrap();
         assert_eq!(input_fingerprint(&plan, &root).unwrap(), first);
         let _ = fs::remove_dir_all(root);
     }

@@ -378,7 +378,7 @@ fn build_bench_apfs_image(
             let file_oid = ids;
             ids += 1;
             let file_idx = d * files_per_dir + f;
-            let is_comp = file_idx % compressed_every == 0;
+            let is_comp = file_idx.is_multiple_of(compressed_every);
             let fname = if is_comp { format!("cmp_{f:03}.bin") } else { format!("raw_{f:03}.dat") };
             records.push(drec(dir_oid, &fname, file_oid, 8));
             total_files += 1;

@@ -115,7 +115,7 @@ impl Plist {
                 }
                 line(out, level, &format!("<integer>{n}</integer>"));
             }
-            Plist::Real(f) => line(out, level, &format!("<real>{}</real>", format!("{f:?}"))),
+            Plist::Real(f) => line(out, level, &format!("<real>{f:?}</real>")),
             Plist::Date(d) => line(out, level, &format!("<date>{d}</date>")),
             Plist::Data(data) => {
                 line(out, level, "<data>");

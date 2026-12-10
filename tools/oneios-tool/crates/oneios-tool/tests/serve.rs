@@ -835,7 +835,7 @@ fn sums_checks_a_folder_against_its_list() {
         );
     }
     let total: u64 = files.iter().map(|(_, d)| d.len() as u64).sum();
-    let last_progress = events.iter().filter(|v| v["ev"] == "progress").next_back().unwrap();
+    let last_progress = events.iter().rfind(|v| v["ev"] == "progress").unwrap();
     assert_eq!(
         (
             last_progress["done"].as_u64(),
@@ -2758,7 +2758,7 @@ fn aea_decrypts_with_the_key_services_key_and_refuses_a_changed_archive() {
     assert_eq!(std::fs::read(&out).unwrap(), plain);
     let steps: Vec<&str> = events.iter().filter(|v| v["ev"] == "step").map(|v| v["step"].as_str().unwrap()).collect();
     assert_eq!(steps, ["key", "decrypt", "place"]);
-    let last = events.iter().filter(|v| v["ev"] == "progress" && v["step"] == "decrypt").last().unwrap();
+    let last = events.iter().rfind(|v| v["ev"] == "progress" && v["step"] == "decrypt").unwrap();
     assert_eq!((last["done"].as_u64(), last["unit"].as_str()), (Some(plain.len() as u64), Some("bytes")), "{last}");
     assert!(events.iter().any(|v| v["ev"] == "space"), "a space event");
     assert!(Path::new(&cache).join("Kid=.pem").is_file());

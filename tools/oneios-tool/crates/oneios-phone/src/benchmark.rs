@@ -84,7 +84,7 @@ fn windows(args: &[String]) -> Result<Vec<Window>> {
     if args.is_empty() {
         return Ok(vec![Window { label: "mixed/unannotated".into(), range: None }]);
     }
-    if args.len() % 3 != 0 {
+    if !args.len().is_multiple_of(3) {
         bail!("expected LABEL START END triplets (monotonic log seconds)");
     }
     let mut result: Vec<Window> = Vec::new();
@@ -295,8 +295,7 @@ fn ready(raw: &str) -> bool {
         && raw
             .lines()
             .filter_map(|l| l.split_once("KMS atomic modeset ")?.1.split_whitespace().next())
-            .filter(|mode| mode.as_bytes().first().is_some_and(u8::is_ascii_digit))
-            .next_back()
+            .rfind(|mode| mode.as_bytes().first().is_some_and(u8::is_ascii_digit))
             == Some("1440x3120@120")
 }
 
@@ -450,7 +449,7 @@ fn restore(adb: &Adb, before: u64) -> Result<Option<String>> {
     let deadline = Instant::now() + Duration::from_secs(if in_progress { 180 } else { 0 });
     loop {
         let tail = adb.root(&format!("tail -c +{} {STAGE}/return.log 2>/dev/null\n", before.saturating_add(1)))?;
-        if let Some(line) = tail.out.lines().filter(|l| l.contains("One UI restored")).next_back() {
+        if let Some(line) = tail.out.lines().rfind(|l| l.contains("One UI restored")) {
             return Ok(Some(line.to_owned()));
         }
         if Instant::now() >= deadline {

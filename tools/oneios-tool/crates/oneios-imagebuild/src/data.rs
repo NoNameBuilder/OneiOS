@@ -21,6 +21,9 @@ use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::io::AsRawFd;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// One directory level's scan: (bytes, entries, subdirs) or the failure.
+type LevelScan = Result<(u64, u64, Vec<u64>), Fail>;
+
 /// The xattrs tree-copy drops (`seed.rs` `DROP_XATTRS`).
 const DROP_XATTRS: [&str; 3] = ["com.apple.decmpfs", "com.apple.ResourceFork", "com.apple.fs.symlink"];
 
@@ -152,7 +155,7 @@ pub fn tree_size(image: &str, subdir: &str) -> Result<(u64, u64), Fail> {
     let mut level = vec![top];
     let (mut bytes, mut entries) = (0u64, 0u64);
     while !level.is_empty() {
-        let found: Vec<Result<(u64, u64, Vec<u64>), Fail>> = level
+        let found: Vec<LevelScan> = level
             .par_iter()
             .map(|dir| {
                 let (mut bytes, mut count, mut dirs) = (0, 0, Vec::new());

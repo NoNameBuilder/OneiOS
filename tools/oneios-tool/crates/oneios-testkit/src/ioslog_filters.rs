@@ -126,7 +126,7 @@ pub fn run(tool: &str, source: &str, reference: &str, work: &str) -> Result<i32>
         .lines()
         .filter(|l| boot_line.is_match(l))
         .filter_map(|l| l.split_whitespace().next())
-        .last()
+        .next_back()
         .map(str::to_string);
 
     let grep = r"(?i)fail(ed|ure)?\b.*\d";

@@ -238,9 +238,12 @@ fn class_slots(layout: &Value, parent: &str) -> Result<Vec<Slot>> {
     slots(gen::key_list(gen::key(gen::key(layout, "classes")?, parent)?, "slots")?)
 }
 
+/// Per parent the probe's vtable.
+type Vtables = Vec<Vec<Entry>>;
+
 /// {mangled family function: linked address}, and per parent the probe's vtable; stops when the headers are not
 /// the record's classes.
-pub fn check_layout(layout: &Value, probe: &Object) -> Result<(IndexMap<String, u64>, Vec<Vec<Entry>>)> {
+pub fn check_layout(layout: &Value, probe: &Object) -> Result<(IndexMap<String, u64>, Vtables)> {
     let mut address_of = IndexMap::new();
     let mut tables = Vec::new();
     for (parent, _, symbol) in PARENTS {
@@ -578,7 +581,7 @@ pub fn main() -> Result<()> {
     let mut list = Value::list();
     for path in [transport_source, start, subtype_source, awdl_cpp, awdl_neighbor_c, proto, layout_path, staged]
         .into_iter()
-        .chain(awdl_core_sources.into_iter())
+        .chain(awdl_core_sources)
     {
         list.push(gen::source_entry(ctx.relative(&path).unwrap_or_else(|_| gen::s(&path)), None, &path)?);
     }

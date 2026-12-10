@@ -111,8 +111,7 @@ fn sha256_hex(bytes: &[u8]) -> String {
 /// first), else inputs/corefp, else out/corefp.  Nothing is downloaded.
 fn materials(libs: Option<&Path>) -> Result<PathBuf> {
     let have = |d: &Path| d.join(CORE_FP).is_file();
-    if libs.is_some() {
-        let s = libs.unwrap();
+    if let Some(s) = libs {
         if have(s) {
             return Ok(s.to_path_buf());
         }
@@ -297,7 +296,7 @@ security boundary; not a release default; the boot check is: oneios-tool corefp 
     }
     if let Some(rec_path) = rec.as_ref() {
         let got = sha256_hex(&std::fs::read(&staged).unwrap_or_default());
-        let text = std::fs::read_to_string(&rec_path).unwrap_or_default();
+        let text = std::fs::read_to_string(rec_path).unwrap_or_default();
         let want = text.lines().find_map(|l| {
             let t = l.trim();
             if t.starts_with("\"libCoreFP\": \"") {

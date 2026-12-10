@@ -37,7 +37,7 @@ pub fn main() -> Result<()> {
 }
 
 /// 1. drivers/: its own list of sources, with this tree's records and output place (the script ran
-/// `drivers/build.py --records RECORDS --out TREE/build/oneios-drivers`).
+///    `drivers/build.py --records RECORDS --out TREE/build/oneios-drivers`).
 fn drivers_archive(ctx: &Ctx) -> Result<()> {
     crate::drivers_build::build(
         &crate::drivers_build::here(&ctx.repo)?,

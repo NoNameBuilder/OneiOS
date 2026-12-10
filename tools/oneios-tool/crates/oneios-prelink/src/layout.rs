@@ -17,7 +17,9 @@ pub fn align(value: u64, alignment: u64) -> u64 {
 }
 
 /// The linker's split-segment v2 records: (kind, source section, source offset, target section, target offset).
-fn split_references(image: &Image) -> Result<Vec<(u64, u64, u64, u64, u64)>> {
+type SplitRef = (u64, u64, u64, u64, u64);
+
+fn split_references(image: &Image) -> Result<Vec<SplitRef>> {
     let (found, _) =
         image.command(0x1e).ok_or_else(|| anyhow!("Native image has no split-segment relocation information"))?;
     let (offset, size) = (u32_at(image.data, found + 8) as usize, u32_at(image.data, found + 12) as usize);

@@ -241,7 +241,7 @@ fn prepare_with_fetch(
     if !destination.is_dir() {
         bail!("Create the local XNU work source before preparing headers");
     }
-    let workers = jobs.max(1).min(16);
+    let workers = jobs.clamp(1, 16);
     let sources = tree.join(".cache/sources");
     let version = driverkit_tag.strip_prefix("xnu-").unwrap_or(driverkit_tag);
     let cache = sources.join(format!("xnu-driverkit-{version}.json"));

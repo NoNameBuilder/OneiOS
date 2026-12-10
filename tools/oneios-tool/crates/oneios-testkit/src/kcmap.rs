@@ -42,7 +42,7 @@ impl Seg {
 pub fn open_map(path: &str) -> Result<memmap2::Mmap> {
     let file = std::fs::File::open(path).with_context(|| path.to_string())?;
     // Safety: the file is read in place and not changed while the helper runs.
-    Ok(unsafe { memmap2::Mmap::map(&file) }.with_context(|| path.to_string())?)
+    unsafe { memmap2::Mmap::map(&file) }.with_context(|| path.to_string())
 }
 
 fn u32_at(data: &[u8], at: usize) -> u32 {

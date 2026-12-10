@@ -526,6 +526,7 @@ pub fn hook_defines(hooks: &serde_json::Value) -> Result<String> {
 /// - NBLibrary answers newFunctionWithName:constantValues:pipelineLibrary:error: (and its completionHandler: form):
 ///   CMImaging's -[FigMetalContext computePipelineStateFor:constants:additionalPipelineOptions:reflection:] asks it,
 ///   and the unknown selector's nil was `Fig assert: "function" ... function is nil` (FigMetalContext.m:565).
+///
 /// NativeMetal b0d6a07's choice of the encode thread's scheduling: round-robin at a fixed priority (54) in the render
 /// server, or in any process with /private/var/ngpu/debug/encode-priority.
 const ENCODE_PRIORITY_UPSTREAM: &str = concat!(
@@ -1912,6 +1913,152 @@ pub fn bundle_record(root: &Path, bundle: &Path, record: &Path, target: &str, so
 /// The files of a sidecar: (name, mode, the unpacked bytes). The fully validating reader the tests check `gpuaddon` with.
 pub use crate::addon::read as read_gpuaddon;
 
+/// The command pool row (userland/metal/CommandPoolRow.inc, appended by build.sh after this edit): its start declared
+/// near the top of the plug-in and called where a process gets its device, the render server's path and a client's
+/// (docs/gpu.md, "Who keeps a blob").
+fn pool_row_edits() -> Vec<(&'static str, String, &'static str)> {
+    vec![
+        (
+            "static unsigned gClientPort;\n",
+            "static unsigned gClientPort;\nextern \"C\" void oneios_gpu_pool_row_start(unsigned port);   // CommandPoolRow.inc (OneiOS)\n".into(),
+            "declare the command pool row's start (CommandPoolRow.inc)",
+        ),
+        (
+            "        gpu->mark(0x6802);\n        startMemoryWriter();\n",
+            "        gpu->mark(0x6802);\n        startMemoryWriter();\n        oneios_gpu_pool_row_start(gpu->port);\n".into(),
+            "the render server's command pool row",
+        ),
+        (
+            "        startPassReporter(port);\n        startMemoryWriter();\n",
+            "        startPassReporter(port);\n        startMemoryWriter();\n        oneios_gpu_pool_row_start(port);\n".into(),
+            "a client's command pool row",
+        ),
+    ]
+}
+
+/// Persistent shader-cache directory fallback for clients whose confstr temp directory is emptied at boot
+/// (`/var/mobile/tmp`, `/var/tmp`, `/tmp`) or empty/unwritable in a sandbox (`$HOME/Library/Caches/<app>/m2v`;
+/// ported from YumikoHayamato/OneiOS 5da0d970 `0008`). `ONEIOS_CLIENT_CACHE=temp` (`oneios-client-cache=temp`)
+/// disables it. Keeps `candidates[0]` (user cache) and `candidates[1]` (user temp) intact so upstream's
+/// `build-adreno-metal-plugin.py` fallback check stays unchanged.
+fn client_cache_edits() -> Vec<(&'static str, String, &'static str)> {
+    vec![
+        (
+            "static id clientDevice(unsigned port) {\n",
+            concat!(
+                "// OneiOS (oneios-tool ios metal-stage-edit): persistent $HOME/Library/Caches/<app>/m2v fallback for\n",
+                "// clients whose confstr temp dir is emptied at boot by dirs_cleaner or empty/unwritable in a sandbox.\n",
+                "static size_t clientTempEmptiedAtBoot(const char *dir) {\n",
+                "    static const char *const emptied[] = {\"/private/var/mobile/tmp/\", \"/var/mobile/tmp/\", \"/private/var/tmp/\", \"/var/tmp/\", \"/private/tmp/\", \"/tmp/\"};\n",
+                "    for (const char *prefix : emptied)\n",
+                "        if (!strncmp(dir, prefix, strlen(prefix))) return strlen(prefix);\n",
+                "    return 0;\n",
+                "}\n",
+                "static bool clientCacheName(const char *name) {\n",
+                "    if (!name[0] || !strcmp(name, \".\") || !strcmp(name, \"..\")) return false;\n",
+                "    for (const char *c = name; *c; ++c)\n",
+                "        if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '_' || *c == '-')) return false;\n",
+                "    return true;\n",
+                "}\n",
+                "static void clientPersistentCache(const char *temp, char *out, size_t size) {\n",
+                "    out[0] = 0;\n",
+                "    if (const char *mode = getenv(\"ONEIOS_CLIENT_CACHE\"); mode && !strcmp(mode, \"temp\")) return;\n",
+                "    const size_t prefix = temp[0] ? clientTempEmptiedAtBoot(temp) : 0;\n",
+                "    if (temp[0] && !prefix && access(temp, W_OK) == 0) return;\n",
+                "    const char *home = getenv(\"HOME\");\n",
+                "    if (!home || home[0] != '/')\n",
+                "        if (const passwd *user = getpwuid(getuid()); user && user->pw_dir) home = user->pw_dir;\n",
+                "    if (!home || home[0] != '/' || clientTempEmptiedAtBoot(home) || !strncmp(home, \"/var/empty\", 10) || !strncmp(home, \"/private/var/empty\", 18)) return;\n",
+                "    char name[128] = {};\n",
+                "    if (prefix) {\n",
+                "        strlcpy(name, temp + prefix, sizeof name);\n",
+                "        name[strcspn(name, \"/\")] = 0;\n",
+                "    }\n",
+                "    if (!clientCacheName(name)) {\n",
+                "        name[0] = 0;\n",
+                "        if (CFBundleRef bundle = CFBundleGetMainBundle())\n",
+                "            if (CFStringRef identifier = CFBundleGetIdentifier(bundle)) CFStringGetCString(identifier, name, sizeof name, kCFStringEncodingUTF8);\n",
+                "        if (!clientCacheName(name)) strlcpy(name, getprogname(), sizeof name);\n",
+                "        if (!clientCacheName(name)) return;\n",
+                "    }\n",
+                "    char caches[512];\n",
+                "    snprintf(caches, sizeof caches, \"%s/Library/Caches\", home);\n",
+                "    struct stat st = {};\n",
+                "    if (stat(caches, &st) != 0 || !S_ISDIR(st.st_mode)) return;\n",
+                "    char folder[512];\n",
+                "    if ((size_t)snprintf(folder, sizeof folder, \"%s/%s\", caches, name) >= sizeof folder - 8) return;\n",
+                "    mkdir(folder, 0700);\n",
+                "    if (access(folder, W_OK) != 0) return;\n",
+                "    if (strlcpy(out, folder, size) >= size - 1) {out[0] = 0; return;}\n",
+                "    strlcat(out, \"/\", size);\n",
+                "}\n",
+                "static id clientDevice(unsigned port) {\n"
+            )
+            .into(),
+            "add clientPersistentCache helper for $HOME/Library/Caches/<app>/m2v",
+        ),
+        (
+            concat!(
+                "    char candidates[2][512] = {};\n",
+                "    if (!confstr(_CS_DARWIN_USER_CACHE_DIR, candidates[0], sizeof candidates[0] - 16)) candidates[0][0] = 0;\n",
+                "    if (!confstr(_CS_DARWIN_USER_TEMP_DIR, candidates[1], sizeof candidates[1] - 16)) candidates[1][0] = 0;\n",
+                "    id device = nil;\n",
+                "    const char *lastError = \"\";\n",
+                "    unsigned usable = 0;\n",
+                "    for (unsigned i = 0; i < 2 && !device; ++i) {\n",
+                "        if (!candidates[i][0]) continue;\n",
+                "        strlcat(candidates[i], \"m2v\", sizeof candidates[i]);\n",
+                "        mkdir(candidates[i], 0700);\n",
+                "        if (access(candidates[i], W_OK) != 0) continue;\n",
+                "        ++usable;\n",
+                "        @try {\n",
+                "            device = native_bridge_metal_open(turnip, candidates[i], registryID, nullptr);\n",
+                "        } @catch (NSException *exception) {\n",
+                "            device = nil;\n",
+                "            lastError = \"exception\";\n",
+                "        }\n",
+                "        if (!device && !lastError[0]) lastError = nmb_last_error();\n",
+                "    }\n"
+            ),
+            concat!(
+                "    char candidates[3][512] = {};\n",
+                "    if (!confstr(_CS_DARWIN_USER_CACHE_DIR, candidates[0], sizeof candidates[0] - 16)) candidates[0][0] = 0;\n",
+                "    if (!confstr(_CS_DARWIN_USER_TEMP_DIR, candidates[1], sizeof candidates[1] - 16)) candidates[1][0] = 0;\n",
+                "    clientPersistentCache(candidates[1], candidates[2], sizeof candidates[2] - 16);\n",
+                "    id device = nil;\n",
+                "    const char *lastError = \"\";\n",
+                "    unsigned usable = 0;\n",
+                "    static const unsigned order[] = {2, 0, 1};\n",
+                "    for (unsigned i : order) {\n",
+                "        if (device) break;\n",
+                "        if (!candidates[i][0]) continue;\n",
+                "        strlcat(candidates[i], \"m2v\", sizeof candidates[i]);\n",
+                "        mkdir(candidates[i], 0700);\n",
+                "        if (access(candidates[i], W_OK) != 0) continue;\n",
+                "        ++usable;\n",
+                "        @try {\n",
+                "            device = native_bridge_metal_open(turnip, candidates[i], registryID, nullptr);\n",
+                "        } @catch (NSException *exception) {\n",
+                "            device = nil;\n",
+                "            lastError = \"exception\";\n",
+                "        }\n",
+                "        if (!device && !lastError[0]) lastError = nmb_last_error();\n",
+                "        if (device && i == 2)\n",
+                "            if (Gpu *gpu = makeGpu(port)) {\n",
+                "                char text[64];\n",
+                "                const char *shown = strstr(candidates[i], \"/Library/Caches/\");\n",
+                "                snprintf(text, sizeof text, \"cache %.56s\", shown ? shown + 1 : candidates[i]);\n",
+                "                streamText(*gpu, text);\n",
+                "                delete gpu;\n",
+                "            }\n",
+                "    }\n"
+            )
+            .into(),
+            "clientDevice tries persistent $HOME/Library/Caches/<app>/m2v before emptied/unwritable temp dirs",
+        ),
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2442,7 +2589,7 @@ mod tests {
             }
             fields.extend_from_slice(&[32, 2, 0, 12]);
             fields.extend_from_slice(&0u32.to_be_bytes());
-            let mut directory = vec![0xFADE0C02u32.to_be_bytes().as_slice()].concat();
+            let mut directory = [0xFADE0C02u32.to_be_bytes().as_slice()].concat();
             directory.extend_from_slice(&((8 + fields.len() + ident_z.len() + code_hash.len()) as u32).to_be_bytes());
             directory.extend_from_slice(&fields);
             directory.extend_from_slice(&ident_z);
@@ -2504,150 +2651,4 @@ mod tests {
 
         std::fs::remove_dir_all(&dir).unwrap();
     }
-}
-
-/// The command pool row (userland/metal/CommandPoolRow.inc, appended by build.sh after this edit): its start declared
-/// near the top of the plug-in and called where a process gets its device, the render server's path and a client's
-/// (docs/gpu.md, "Who keeps a blob").
-fn pool_row_edits() -> Vec<(&'static str, String, &'static str)> {
-    vec![
-        (
-            "static unsigned gClientPort;\n",
-            "static unsigned gClientPort;\nextern \"C\" void oneios_gpu_pool_row_start(unsigned port);   // CommandPoolRow.inc (OneiOS)\n".into(),
-            "declare the command pool row's start (CommandPoolRow.inc)",
-        ),
-        (
-            "        gpu->mark(0x6802);\n        startMemoryWriter();\n",
-            "        gpu->mark(0x6802);\n        startMemoryWriter();\n        oneios_gpu_pool_row_start(gpu->port);\n".into(),
-            "the render server's command pool row",
-        ),
-        (
-            "        startPassReporter(port);\n        startMemoryWriter();\n",
-            "        startPassReporter(port);\n        startMemoryWriter();\n        oneios_gpu_pool_row_start(port);\n".into(),
-            "a client's command pool row",
-        ),
-    ]
-}
-
-/// Persistent shader-cache directory fallback for clients whose confstr temp directory is emptied at boot
-/// (`/var/mobile/tmp`, `/var/tmp`, `/tmp`) or empty/unwritable in a sandbox (`$HOME/Library/Caches/<app>/m2v`;
-/// ported from YumikoHayamato/OneiOS 5da0d970 `0008`). `ONEIOS_CLIENT_CACHE=temp` (`oneios-client-cache=temp`)
-/// disables it. Keeps `candidates[0]` (user cache) and `candidates[1]` (user temp) intact so upstream's
-/// `build-adreno-metal-plugin.py` fallback check stays unchanged.
-fn client_cache_edits() -> Vec<(&'static str, String, &'static str)> {
-    vec![
-        (
-            "static id clientDevice(unsigned port) {\n",
-            concat!(
-                "// OneiOS (oneios-tool ios metal-stage-edit): persistent $HOME/Library/Caches/<app>/m2v fallback for\n",
-                "// clients whose confstr temp dir is emptied at boot by dirs_cleaner or empty/unwritable in a sandbox.\n",
-                "static size_t clientTempEmptiedAtBoot(const char *dir) {\n",
-                "    static const char *const emptied[] = {\"/private/var/mobile/tmp/\", \"/var/mobile/tmp/\", \"/private/var/tmp/\", \"/var/tmp/\", \"/private/tmp/\", \"/tmp/\"};\n",
-                "    for (const char *prefix : emptied)\n",
-                "        if (!strncmp(dir, prefix, strlen(prefix))) return strlen(prefix);\n",
-                "    return 0;\n",
-                "}\n",
-                "static bool clientCacheName(const char *name) {\n",
-                "    if (!name[0] || !strcmp(name, \".\") || !strcmp(name, \"..\")) return false;\n",
-                "    for (const char *c = name; *c; ++c)\n",
-                "        if (!((*c >= 'a' && *c <= 'z') || (*c >= 'A' && *c <= 'Z') || (*c >= '0' && *c <= '9') || *c == '.' || *c == '_' || *c == '-')) return false;\n",
-                "    return true;\n",
-                "}\n",
-                "static void clientPersistentCache(const char *temp, char *out, size_t size) {\n",
-                "    out[0] = 0;\n",
-                "    if (const char *mode = getenv(\"ONEIOS_CLIENT_CACHE\"); mode && !strcmp(mode, \"temp\")) return;\n",
-                "    const size_t prefix = temp[0] ? clientTempEmptiedAtBoot(temp) : 0;\n",
-                "    if (temp[0] && !prefix && access(temp, W_OK) == 0) return;\n",
-                "    const char *home = getenv(\"HOME\");\n",
-                "    if (!home || home[0] != '/')\n",
-                "        if (const passwd *user = getpwuid(getuid()); user && user->pw_dir) home = user->pw_dir;\n",
-                "    if (!home || home[0] != '/' || clientTempEmptiedAtBoot(home) || !strncmp(home, \"/var/empty\", 10) || !strncmp(home, \"/private/var/empty\", 18)) return;\n",
-                "    char name[128] = {};\n",
-                "    if (prefix) {\n",
-                "        strlcpy(name, temp + prefix, sizeof name);\n",
-                "        name[strcspn(name, \"/\")] = 0;\n",
-                "    }\n",
-                "    if (!clientCacheName(name)) {\n",
-                "        name[0] = 0;\n",
-                "        if (CFBundleRef bundle = CFBundleGetMainBundle())\n",
-                "            if (CFStringRef identifier = CFBundleGetIdentifier(bundle)) CFStringGetCString(identifier, name, sizeof name, kCFStringEncodingUTF8);\n",
-                "        if (!clientCacheName(name)) strlcpy(name, getprogname(), sizeof name);\n",
-                "        if (!clientCacheName(name)) return;\n",
-                "    }\n",
-                "    char caches[512];\n",
-                "    snprintf(caches, sizeof caches, \"%s/Library/Caches\", home);\n",
-                "    struct stat st = {};\n",
-                "    if (stat(caches, &st) != 0 || !S_ISDIR(st.st_mode)) return;\n",
-                "    char folder[512];\n",
-                "    if ((size_t)snprintf(folder, sizeof folder, \"%s/%s\", caches, name) >= sizeof folder - 8) return;\n",
-                "    mkdir(folder, 0700);\n",
-                "    if (access(folder, W_OK) != 0) return;\n",
-                "    if (strlcpy(out, folder, size) >= size - 1) {out[0] = 0; return;}\n",
-                "    strlcat(out, \"/\", size);\n",
-                "}\n",
-                "static id clientDevice(unsigned port) {\n"
-            )
-            .into(),
-            "add clientPersistentCache helper for $HOME/Library/Caches/<app>/m2v",
-        ),
-        (
-            concat!(
-                "    char candidates[2][512] = {};\n",
-                "    if (!confstr(_CS_DARWIN_USER_CACHE_DIR, candidates[0], sizeof candidates[0] - 16)) candidates[0][0] = 0;\n",
-                "    if (!confstr(_CS_DARWIN_USER_TEMP_DIR, candidates[1], sizeof candidates[1] - 16)) candidates[1][0] = 0;\n",
-                "    id device = nil;\n",
-                "    const char *lastError = \"\";\n",
-                "    unsigned usable = 0;\n",
-                "    for (unsigned i = 0; i < 2 && !device; ++i) {\n",
-                "        if (!candidates[i][0]) continue;\n",
-                "        strlcat(candidates[i], \"m2v\", sizeof candidates[i]);\n",
-                "        mkdir(candidates[i], 0700);\n",
-                "        if (access(candidates[i], W_OK) != 0) continue;\n",
-                "        ++usable;\n",
-                "        @try {\n",
-                "            device = native_bridge_metal_open(turnip, candidates[i], registryID, nullptr);\n",
-                "        } @catch (NSException *exception) {\n",
-                "            device = nil;\n",
-                "            lastError = \"exception\";\n",
-                "        }\n",
-                "        if (!device && !lastError[0]) lastError = nmb_last_error();\n",
-                "    }\n"
-            ),
-            concat!(
-                "    char candidates[3][512] = {};\n",
-                "    if (!confstr(_CS_DARWIN_USER_CACHE_DIR, candidates[0], sizeof candidates[0] - 16)) candidates[0][0] = 0;\n",
-                "    if (!confstr(_CS_DARWIN_USER_TEMP_DIR, candidates[1], sizeof candidates[1] - 16)) candidates[1][0] = 0;\n",
-                "    clientPersistentCache(candidates[1], candidates[2], sizeof candidates[2] - 16);\n",
-                "    id device = nil;\n",
-                "    const char *lastError = \"\";\n",
-                "    unsigned usable = 0;\n",
-                "    static const unsigned order[] = {2, 0, 1};\n",
-                "    for (unsigned i : order) {\n",
-                "        if (device) break;\n",
-                "        if (!candidates[i][0]) continue;\n",
-                "        strlcat(candidates[i], \"m2v\", sizeof candidates[i]);\n",
-                "        mkdir(candidates[i], 0700);\n",
-                "        if (access(candidates[i], W_OK) != 0) continue;\n",
-                "        ++usable;\n",
-                "        @try {\n",
-                "            device = native_bridge_metal_open(turnip, candidates[i], registryID, nullptr);\n",
-                "        } @catch (NSException *exception) {\n",
-                "            device = nil;\n",
-                "            lastError = \"exception\";\n",
-                "        }\n",
-                "        if (!device && !lastError[0]) lastError = nmb_last_error();\n",
-                "        if (device && i == 2)\n",
-                "            if (Gpu *gpu = makeGpu(port)) {\n",
-                "                char text[64];\n",
-                "                const char *shown = strstr(candidates[i], \"/Library/Caches/\");\n",
-                "                snprintf(text, sizeof text, \"cache %.56s\", shown ? shown + 1 : candidates[i]);\n",
-                "                streamText(*gpu, text);\n",
-                "                delete gpu;\n",
-                "            }\n",
-                "    }\n"
-            )
-            .into(),
-            "clientDevice tries persistent $HOME/Library/Caches/<app>/m2v before emptied/unwritable temp dirs",
-        ),
-    ]
 }

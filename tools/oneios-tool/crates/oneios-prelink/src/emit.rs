@@ -325,9 +325,12 @@ fn chain_word(pointer: &Fix, target_offset: u64, step: u64) -> Result<u64> {
     Ok(value)
 }
 
+/// Per segment: per page, (offset in page, value).
+type PageChains = Vec<(u64, Vec<(u64, u64)>)>;
+
 /// The ordered chain sites of every root segment that carries a table: per segment (in the image's order), per
 /// page, (offset in page, value).
-fn chain_pages(image: &Image) -> Result<Vec<(usize, Vec<(u64, Vec<(u64, u64)>)>)>> {
+fn chain_pages(image: &Image) -> Result<Vec<(usize, PageChains)>> {
     let data = image.data;
     let (found, _) =
         image.command(LC_DYLD_CHAINED_FIXUPS).ok_or_else(|| anyhow!("the collection has no chained fixups"))?;

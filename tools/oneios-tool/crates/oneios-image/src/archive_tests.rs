@@ -80,7 +80,7 @@ fn a_packed_set_verifies() {
     let names: Vec<String> =
         archive.entries().unwrap().map(|e| e.unwrap().path().unwrap().display().to_string()).collect();
     assert_eq!(names.first().map(String::as_str), Some("manifest.json"));
-    assert!(tar[tar.len() - 1024..].iter().all(|b| *b == 0) && tar.len() % 512 == 0);
+    assert!(tar[tar.len() - 1024..].iter().all(|b| *b == 0) && tar.len().is_multiple_of(512));
 }
 
 #[test]

@@ -79,6 +79,7 @@ fn dict(pairs: Vec<(&str, Value)>) -> Value {
 }
 
 impl Context {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         root: Tree,
         data: Tree,

@@ -849,7 +849,6 @@ pub fn run(cache_path: Option<&Path>, roots: &[PathBuf], outdir: &Path, sample: 
             word_text.insert(w, text);
         }
     }
-    drop(class_of);
     fs::write(outdir.join("sysreg.tsv"), sysreg_lines)?;
     let flagged = WordSet::new();
     for &w in word_class.keys() {

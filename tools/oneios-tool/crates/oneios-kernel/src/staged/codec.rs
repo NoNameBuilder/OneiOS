@@ -13,16 +13,16 @@
 ///    messages, as 24A446's VideoToolbox writes and reads them (its own host, `vtParavirtualizationHostEncoderSession_
 ///    HandleEncoder*Tile*`, and its guest, `ParavirtualizedVideoEncoder_*Tile*` and `paravirtualizedVideoEncoder_
 ///    HandleMessageFromHost`):
-///      ests  StartTileSession: ,twh the tile size (VTInt32Size, "=32s": width, height), ,esp the session's
-///            properties. Answered ,err. The device is opened at the tile size, and the host sends TEsa (,twh and
-///            ,pba, the tiles' pixel buffer attributes: 420v), as esta sends Epba.
-///      epti  PrepareToEncodeTiles (,ept): ,err.
-///      etil  EncodeTile: ,til the tile ID (s64), ,tio its origin in the surface ("=32p": x, y), ,tia its size (at
-///            most the tile size), ,tip options, ,uui the pixel buffer's UUID and the surface. Answered ,err ,efl (1,
-///            asynchronous); the tile is copied from its part of the surface and coded as a frame is (every frame of
-///            the phone's encoder is a key frame), then handed over by TEcd (,cod ,wdt ,hgt ,ext: the guest makes the
-///            format description, as Efds) and TEem (,til ,err ,efl ,sbf ,uui, as Eemt with ,til for ,frm).
-///      ecti  CompleteTiles: ,err once every tile given is handed over (ecfr's drain and deadline).
+///    ests  StartTileSession: ,twh the tile size (VTInt32Size, "=32s": width, height), ,esp the session's
+///    properties. Answered ,err. The device is opened at the tile size, and the host sends TEsa (,twh and
+///    ,pba, the tiles' pixel buffer attributes: 420v), as esta sends Epba.
+///    epti  PrepareToEncodeTiles (,ept): ,err.
+///    etil  EncodeTile: ,til the tile ID (s64), ,tio its origin in the surface ("=32p": x, y), ,tia its size (at
+///    most the tile size), ,tip options, ,uui the pixel buffer's UUID and the surface. Answered ,err ,efl (1,
+///    asynchronous); the tile is copied from its part of the surface and coded as a frame is (every frame of
+///    the phone's encoder is a key frame), then handed over by TEcd (,cod ,wdt ,hgt ,ext: the guest makes the
+///    format description, as Efds) and TEem (,til ,err ,efl ,sbf ,uui, as Eemt with ,til for ,frm).
+///    ecti  CompleteTiles: ,err once every tile given is handed over (ecfr's drain and deadline).
 ///    TEsr (the host's tile encode requirements) is optional and not sent.
 /// 3. A small HEVC session (2026-11-22): the phone's c2.qti encoders code nothing below 96x96 (chronod's widget tiles
 ///    are 84x84). An HEVC session smaller than MinCodedSize is coded at MinCodedSize, the part past its size the last

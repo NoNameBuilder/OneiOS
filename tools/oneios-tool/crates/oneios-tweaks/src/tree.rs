@@ -439,6 +439,7 @@ impl Tree {
         Ok(changed)
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn write_plist(
         &self,
         m: &mut Manifest,
@@ -455,6 +456,7 @@ impl Tree {
     }
 
     /// Sets `values` in the dictionary at `path`, keeping its other keys. The keys that changed.
+    #[allow(clippy::too_many_arguments)]
     pub fn merge_plist(
         &self,
         m: &mut Manifest,

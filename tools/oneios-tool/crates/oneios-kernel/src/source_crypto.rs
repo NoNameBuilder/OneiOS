@@ -308,6 +308,7 @@ mod tests {
         data[at..at + value.len()].copy_from_slice(value);
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn segment(
         data: &mut [u8],
         at: usize,

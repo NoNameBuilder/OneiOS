@@ -141,17 +141,23 @@ fn free_bytes(path: &Path) -> Option<(PathBuf, u64)> {
     Some((at.to_path_buf(), st.f_bavail as u64 * st.f_frsize as u64))
 }
 
+/// The last rows by kind: kind -> (name, value) rows.
+type Rows = HashMap<String, Vec<(String, Value)>>;
+
+/// The numbers of the last `progress` line (step, done, total, items done, items).
+type Progress = (String, u64, u64, u64, u64);
+
 /// What a running request shows the app, and what its handler may ask about it.
 pub struct ReqSink {
     id: String,
     out: Arc<Out>,
     steps: &'static [(&'static str, &'static str)],
     /// The last row of each kind (a handler reads a count a command gave as a row).
-    rows: Mutex<HashMap<String, Vec<(String, Value)>>>,
+    rows: Mutex<Rows>,
     /// A refusal a hook inside another crate's code made (the space check of a copy).
     refusal: Mutex<Option<Fail>>,
     /// The numbers of the last `progress` line (step, done, total, items done, items).
-    last_progress: Mutex<Option<(String, u64, u64, u64, u64)>>,
+    last_progress: Mutex<Option<Progress>>,
     /// The request asked for the room of all its work at once (`make-image`): the room checks of the commands it
     /// runs inside (a fetch, a copy) say no `space` event of their own.
     space_asked: std::sync::atomic::AtomicBool,

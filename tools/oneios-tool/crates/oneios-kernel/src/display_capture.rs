@@ -63,6 +63,9 @@ impl Hello {
     pub fn len(&self) -> usize {
         self.stride as usize * self.height as usize
     }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 fn words(message: &[u8]) -> [u32; 4] {
@@ -528,7 +531,7 @@ mod tests {
         run(&args, &mut out).unwrap();
         server.join().unwrap();
         let text = String::from_utf8(out).unwrap();
-        let lines: Vec<&str> = text.lines().map(|l| l.trim_start().splitn(2, "s ").nth(1).unwrap()).collect();
+        let lines: Vec<&str> = text.lines().map(|l| l.trim_start().split_once("s ").unwrap().1).collect();
         assert_eq!(lines[0], "hello 4x3 stride 16");
         assert!(lines[1].starts_with("1 flushes, last (0, 0, 4, 3), 1 colours sampled, frame "), "{text}");
         assert!(lines[1].ends_with(&format!(" -> {prefix}-001.png")), "{text}");

@@ -30,9 +30,8 @@ fn compression_name(c: &apk_info_zip::FileCompressionType) -> String {
 /// `lib/arm64-v8a/libCoreFP.so`; the member's name ("") is the top zip, the
 /// manifest is the XAPK's when it has one.
 pub fn find_corefp(path: &Path) -> Result<(ZipEntry, String, Option<Vec<u8>>)> {
-    let top = ZipEntry::open(path)
-        .map_err(|e| anyhow::Error::new(e))
-        .with_context(|| format!("{}: not a zip", path.display()))?;
+    let top =
+        ZipEntry::open(path).map_err(anyhow::Error::new).with_context(|| format!("{}: not a zip", path.display()))?;
     if top.contains(CORE_FP) {
         return Ok((top, String::new(), None));
     }
@@ -52,7 +51,7 @@ pub fn find_corefp(path: &Path) -> Result<(ZipEntry, String, Option<Vec<u8>>)> {
         }
         let nested = top
             .open_nested(name)
-            .map_err(|e| anyhow::Error::new(e))
+            .map_err(anyhow::Error::new)
             .with_context(|| format!("{}: member {} is not a zip", path.display(), name))?;
         if nested.contains(CORE_FP) {
             return Ok((nested, name.to_string(), manifest));
@@ -72,7 +71,7 @@ pub fn main_impl(apk: &Path, dir: &Path) -> Result<()> {
             continue; /* only the files; a zip may list its directories */
         }
         let (bytes, compression) =
-            zip.read(name).map_err(|e| anyhow::Error::new(e)).with_context(|| format!("read {}", name))?;
+            zip.read(name).map_err(anyhow::Error::new).with_context(|| format!("read {}", name))?;
         if name == CORE_FP {
             fp_bytes = Some(bytes.clone());
         }
@@ -133,12 +132,11 @@ fn json_get(text: &str, key: &str) -> Option<String> {
         return None;
     }
     let rest = text[i..].trim_start();
-    if rest.starts_with('"') {
-        let inner = &rest[1..];
+    if let Some(inner) = rest.strip_prefix('"') {
         let end = inner.find('"').unwrap_or(inner.len());
         Some(inner[..end].to_string())
     } else {
-        let end = rest.find(&[',', '}']).unwrap_or(rest.len());
+        let end = rest.find([',', '}']).unwrap_or(rest.len());
         Some(rest[..end].trim().to_string())
     }
 }

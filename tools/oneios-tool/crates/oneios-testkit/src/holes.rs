@@ -11,8 +11,11 @@ use std::os::unix::io::AsRawFd;
 
 use anyhow::{Context, Result};
 
+/// The data regions; None where the file system does not report them.
+pub type Regions = Option<Vec<(u64, u64)>>;
+
 /// (length, allocated bytes, the data regions; None where the file system does not report them)
-pub fn holes(path: &str) -> Result<(u64, u64, Option<Vec<(u64, u64)>>)> {
+pub fn holes(path: &str) -> Result<(u64, u64, Regions)> {
     let f = std::fs::File::open(path).with_context(|| path.to_string())?;
     f.sync_all().with_context(|| format!("fsync {path}"))?;
     let st = f.metadata().with_context(|| path.to_string())?;

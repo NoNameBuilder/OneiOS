@@ -117,6 +117,15 @@ pub struct Func {
     strings: BTreeSet<String>,
 }
 
+/// One scanned function: (start, func, body, refs-by-address).
+type Scanned = Option<(u64, Func, Body, Vec<u64>)>;
+
+/// A masked shape's key: (digest, length).
+type ShapeKey = ([u8; 16], usize);
+
+/// Addresses grouped per side: (originals, natives).
+type AddrPair = (Vec<u64>, Vec<u64>);
+
 fn md5_words(words: &[u32]) -> [u8; 16] {
     use md5::Digest;
     let mut bytes = Vec::with_capacity(words.len() * 4);
@@ -166,9 +175,9 @@ impl<'a> Side<'a> {
             .collect::<BTreeSet<u64>>()
             .into_iter()
             .collect();
-        let scanned: Vec<Option<(u64, Func, Body, Vec<u64>)>> = (0..starts.len())
+        let scanned: Vec<Scanned> = (0..starts.len())
             .into_par_iter()
-            .map(|index| -> Result<Option<(u64, Func, Body, Vec<u64>)>> {
+            .map(|index| -> Result<Scanned> {
                 let start = starts[index];
                 let mut end = exec_ranges
                     .iter()
@@ -934,7 +943,7 @@ impl<'s, 'a> Matcher<'s, 'a> {
     /// A relocation-masked instruction sequence owned by exactly one function per side (`checked`: with the
     /// compiler's PAC checks taken out).
     fn anchor_shapes(&mut self, checked: bool) -> usize {
-        let mut groups: IndexMap<([u8; 16], usize), (Vec<u64>, Vec<u64>)> = IndexMap::new();
+        let mut groups: IndexMap<ShapeKey, AddrPair> = IndexMap::new();
         for (index, side) in [self.original, self.native].into_iter().enumerate() {
             for (address, func) in &side.functions {
                 let body = if checked { &side.checked[address] } else { &func.body };

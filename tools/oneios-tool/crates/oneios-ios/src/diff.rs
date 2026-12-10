@@ -22,9 +22,12 @@ fn files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// (install name, re-exports, names) per document.
+type DocExports = Vec<(String, Vec<String>, BTreeSet<String>)>;
+
 /// (install name, re-exports, names) per document. `listed`: only the names a document lists as symbols (its
 /// `symbols`, `weak-symbols`, `thread-local-symbols`), not those its Objective-C lists stand for.
-fn read(path: &Path, target: &str, listed: bool) -> Result<Vec<(String, Vec<String>, BTreeSet<String>)>> {
+fn read(path: &Path, target: &str, listed: bool) -> Result<DocExports> {
     let text = std::fs::read_to_string(path).with_context(|| path.display().to_string())?;
     if !listed {
         return Ok(tbd::exports(&text, target)?

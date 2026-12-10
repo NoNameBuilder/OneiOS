@@ -22,8 +22,7 @@ fn stub_import_names(src: &str) -> Vec<String> {
     let mut v = Vec::new();
     for line in src.lines() {
         let t = line.trim();
-        if t.starts_with("IMP(\"") {
-            let rest = &t[5..];
+        if let Some(rest) = t.strip_prefix("IMP(\"") {
             let end = rest.find('"').unwrap_or(rest.len());
             v.push(rest[..end].to_string());
         }

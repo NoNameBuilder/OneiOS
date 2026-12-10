@@ -414,13 +414,11 @@ pub fn copy_to(image: &str, src: &str, dst: &str, volume: Option<&str>, pick: Pi
     Ok(CopyResult { files: done.files, bytes: done.bytes, compressed: done.compressed, skipped: done.skipped })
 }
 
+/// (mode, uid, gid, size, name) of each entry, by name.
+pub type Entries = Vec<(u16, u32, u32, u64, String)>;
+
 /// `image apfs-ls` for `serve`: (mode, uid, gid, size, name) of each entry, by name.
-pub fn list(
-    image: &str,
-    path: &str,
-    volume: Option<&str>,
-    pick: Pick,
-) -> Result<Vec<(u16, u32, u32, u64, String)>, Fail> {
+pub fn list(image: &str, path: &str, volume: Option<&str>, pick: Pick) -> Result<Entries, Fail> {
     let tree = open(image, volume, pick)?;
     let dir = tree.find(path)?.ok_or_else(|| err!("{image}: no /{} in the volume", path.trim_matches('/')))?;
     let mut entries = tree.list(dir)?;

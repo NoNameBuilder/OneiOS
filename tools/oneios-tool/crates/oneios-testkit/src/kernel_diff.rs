@@ -29,8 +29,10 @@ fn name(raw: &[u8]) -> String {
 /// The symbol table's place: (symoff, nsyms, stroff, strsize).
 type Symtab = (usize, usize, usize, usize);
 
+type Places = Vec<(usize, usize, String)>;
+
 /// [(start, end, name)] of the header's parts and of every section, and the symbol table's place.
-fn layout(data: &[u8]) -> Result<(Vec<(usize, usize, String)>, Symtab)> {
+fn layout(data: &[u8]) -> Result<(Places, Symtab)> {
     if data.len() < 32 || u32_at(data, 0) != 0xfeed_facf {
         bail!("not a 64-bit Mach-O");
     }
@@ -118,7 +120,9 @@ fn symbol_place(a: &[u8], symoff: usize, at: usize) -> String {
 }
 
 /// The kinds of difference every two builds have: (what it is, is this place one).
-const KINDS: [(&str, fn(&str) -> bool); 4] = [
+type KindTest = fn(&str) -> bool;
+
+const KINDS: [(&str, KindTest); 4] = [
     ("the build's time in the version string", |name| name.ends_with("(in a string)")),
     ("the link's UUID", |name| name == "header: LC_UUID"),
     ("the object files' modification times (N_OSO)", |name| name.starts_with("symbol table: N_OSO entries, the value")),

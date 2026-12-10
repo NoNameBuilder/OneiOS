@@ -74,10 +74,8 @@ fn find_ndk(explicit: Option<&Path>) -> Result<PathBuf> {
                 continue;
             }
             let dir = std::fs::read_dir(b).context("read the NDK dir")?;
-            for e in dir {
-                if let Ok(e) = e {
-                    v.push(e.path());
-                }
+            for e in dir.flatten() {
+                v.push(e.path());
             }
         }
         v

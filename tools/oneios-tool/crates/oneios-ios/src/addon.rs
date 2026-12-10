@@ -384,7 +384,7 @@ mod tests {
         }
         fields.extend_from_slice(&[32, 2, 0, 12]);
         fields.extend_from_slice(&0u32.to_be_bytes());
-        let mut directory = vec![0xFADE0C02u32.to_be_bytes().as_slice()].concat();
+        let mut directory = [0xFADE0C02u32.to_be_bytes().as_slice()].concat();
         directory.extend_from_slice(&((8 + fields.len() + ident.len() + code_hash.len()) as u32).to_be_bytes());
         directory.extend_from_slice(&fields);
         directory.extend_from_slice(ident);
@@ -469,10 +469,10 @@ mod tests {
         let gpu = file("addons/NativeAdrenoMetal.publish", b"1\n");
         let camera = file("camera/MediaCapture/H9ISP.mediacapture", b"camera");
         let service = file("oneios/enabled/sapd", b"");
-        let files = merge(&[gpu.clone(), camera.clone()], &[service.clone()]).unwrap();
+        let files = merge(&[gpu.clone(), camera.clone()], std::slice::from_ref(&service)).unwrap();
         let blob = pack(&files).unwrap();
         assert_eq!(read(&blob).unwrap(), files);
-        assert!(merge(&[gpu.clone()], &[gpu]).is_err());
+        assert!(merge(std::slice::from_ref(&gpu), std::slice::from_ref(&gpu)).is_err());
     }
 
     #[test]

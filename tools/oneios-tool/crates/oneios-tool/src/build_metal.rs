@@ -93,7 +93,7 @@ impl<'a> MetalBuild<'a> {
         paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
         let path = std::env::join_paths(paths)?;
         let ar = if ios.host == "Darwin" {
-            let brew = output_text(&mut Command::new("brew").args(["--prefix", "llvm"]), "brew llvm")
+            let brew = output_text(Command::new("brew").args(["--prefix", "llvm"]), "brew llvm")
                 .unwrap_or_else(|_| "/opt/homebrew/opt/llvm".into());
             let candidate = PathBuf::from(brew).join("bin/llvm-ar");
             if oneios_ios::is_executable(&candidate) {
@@ -233,7 +233,7 @@ impl<'a> MetalBuild<'a> {
         let meson = find_tool("meson").ok_or("metal: no meson in PATH")?;
         symlink(&meson, &self.staged.join(".cache/mesa-venv/bin/meson"))?;
         if self.ios.host == "Darwin" {
-            if let Ok(prefix) = output_text(&mut Command::new("brew").args(["--prefix", "bison"]), "brew bison") {
+            if let Ok(prefix) = output_text(Command::new("brew").args(["--prefix", "bison"]), "brew bison") {
                 let bison = PathBuf::from(prefix).join("bin/bison");
                 if oneios_ios::is_executable(&bison) {
                     symlink(&bison, &self.staged.join(".cache/mesa-tools/bin/bison"))?;

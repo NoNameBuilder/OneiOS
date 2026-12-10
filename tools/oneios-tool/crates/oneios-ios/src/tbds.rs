@@ -299,7 +299,7 @@ pub fn run(repo: &Path, o: &Options) -> Result<i32> {
         .map(|(addr, path)| {
             let r = image_stub(&cache, *addr, path);
             let n = done.fetch_add(1, Ordering::Relaxed) + 1;
-            if n % 1000 == 0 {
+            if n.is_multiple_of(1000) {
                 eprintln!("tbds: read {n} of {} images", images.len());
             }
             r

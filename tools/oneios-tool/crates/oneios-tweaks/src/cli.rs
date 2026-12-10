@@ -176,6 +176,7 @@ pub fn parse_apply(words: &[String]) -> Result<Apply> {
     }
 }
 
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand, Debug)]
 enum Command {
     /// apply the tweaks to an extracted root and its Data tree (roottweak apply)

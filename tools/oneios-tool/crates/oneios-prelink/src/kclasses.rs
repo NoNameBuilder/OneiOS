@@ -34,6 +34,9 @@ use std::collections::{BTreeMap, HashMap};
 const RET: u32 = 0xd65f_03c0;
 const BTI_C: u32 = 0xd503_245f;
 
+/// Metaclass object -> (name, parent metaclass object).
+type ClassMap = BTreeMap<u64, (String, Option<u64>)>;
+
 #[derive(clap::Args, Debug)]
 pub struct Args {
     #[arg(long)]
@@ -82,8 +85,7 @@ pub fn run(args: Args) -> Result<()> {
     known.extend(records::pairs(&reviewed, "data")?);
     let word = |address: u64| -> Result<u32> { Ok(u32_at(&raw, cache.offset_of(address, 4)?)) };
     // metaclass object -> (name, parent metaclass object); function -> the metaclass object it returns
-    let (mut classes, mut getters): (BTreeMap<u64, (String, Option<u64>)>, HashMap<u64, u64>) =
-        (BTreeMap::new(), HashMap::new());
+    let (mut classes, mut getters): (ClassMap, HashMap<u64, u64>) = (BTreeMap::new(), HashMap::new());
     for segment in &kernel.segments {
         if segment.name != "__TEXT_EXEC" || segment.filesize == 0 {
             continue;

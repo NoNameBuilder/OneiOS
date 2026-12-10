@@ -283,14 +283,16 @@ fn is_ptrauth_alias(name: &str) -> bool {
 }
 
 /// The assembly of the original functions' stubs and of their targets, for the IOHIDDevice names the objects import;
-/// and the functions bound, by name.
+/// and the functions bound, by name: (stubs, targets, bound by name).
+type BindingsOut = (String, String, Vec<(String, u64)>);
+
 pub fn bindings(
     layout: &Value,
     layout_name: &str,
     slot_of: &IndexMap<String, usize>,
     table: &[Entry],
     imports: &BTreeSet<String>,
-) -> Result<(String, String, Vec<(String, u64)>)> {
+) -> Result<BindingsOut> {
     let slots = slots(gen::key_list(layout, "slots")?)?;
     let mut functions = Vec::new();
     for name in imports {

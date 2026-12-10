@@ -423,7 +423,7 @@ fn size_of(path: &str) -> Option<u64> {
 
 /// The record `fetch` keeps in INDIR (`inputs.json`), when it is there.
 fn inputs_record(indir: &str) -> Option<oneios_common::json::Value> {
-    oneios_common::json::load(&format!("{indir}/inputs.json")).ok()
+    oneios_common::json::load(format!("{indir}/inputs.json")).ok()
 }
 
 /// An AEA member's decrypted image is in INDIR and is the one `record-plain` recorded (fetch's
@@ -439,7 +439,9 @@ fn plain_recorded(m: &Member, indir: &str, record: Option<&oneios_common::json::
 
 /// The AEA decryption (since 2026-11-21: `oneios_image::aea_decrypt`, README "aea-decrypt"): PROFILE, the encrypted
 /// member, the plain image. `None` would make the build refuse (`not-ported`) when it needs it.
-fn aea_decryptor() -> Option<fn(&str, &str, &str) -> Result<(), String>> {
+type AeaDecryptor = fn(&str, &str, &str) -> Result<(), String>;
+
+fn aea_decryptor() -> Option<AeaDecryptor> {
     Some(decrypt_aea)
 }
 
@@ -622,7 +624,7 @@ fn build_with_kits(args: &Args, space: Space, kits: &ImageKits, host: &host::Opt
             && !tweak.allow_no_metal
             && tweak.metal_plugin.as_deref().is_none_or(|path| !Path::new(path).is_dir())
         {
-            return Err(refused("metal", format!("step check: S24 Ultra image requires out/userland/NativeAdrenoMetal.bundle (or --metal-plugin); build it with userland/metal/build.sh, or set ONEIOS_ALLOW_NO_METAL=1")));
+            return Err(refused("metal", "step check: S24 Ultra image requires out/userland/NativeAdrenoMetal.bundle (or --metal-plugin); build it with userland/metal/build.sh, or set ONEIOS_ALLOW_NO_METAL=1".to_string()));
         }
         oneios_tweaks::preflight_metal(
             device,
@@ -1222,7 +1224,7 @@ fn build_with_kits(args: &Args, space: Space, kits: &ImageKits, host: &host::Opt
     // ---- 11. the lists, the set in place
     between()?;
     job::step("lists");
-    let manifest = oneios_common::json::load(&format!("{set_s}/manifest.json"))
+    let manifest = oneios_common::json::load(format!("{set_s}/manifest.json"))
         .map_err(|e| failed(format!("{set_s}/manifest.json: {e:#}")))?;
     let mut sums: Vec<(String, String)> = Vec::new();
     for f in manifest.get("files").and_then(|f| f.as_list()).unwrap_or(&[]) {
@@ -1510,7 +1512,13 @@ fn free_bytes(path: &Path) -> Option<(PathBuf, u64)> {
     Some((at.to_path_buf(), st.f_bavail as u64 * st.f_frsize as u64))
 }
 
-fn parse(args: &[String]) -> Result<Option<(Args, ImageKits, Option<String>, host::Options)>, String> {
+/// `parse`'s result: the arguments, the image kits, the profile, the host options.
+type ParseOut = (Args, ImageKits, Option<String>, host::Options);
+
+/// The tweak path slots `parse` accumulates: helpers, metal, camera, scale, config, extra args.
+type TweakPaths = (Option<String>, Option<String>, Option<String>, Option<String>, Option<String>, Vec<String>);
+
+fn parse(args: &[String]) -> Result<Option<ParseOut>, String> {
     let mut kits = ImageKits::default();
     let (mut patch_fairplay, mut patch_sapd) = (false, false);
     let (mut fairplay_opt_out, mut sapd_opt_out) = (false, false);
@@ -1523,14 +1531,8 @@ fn parse(args: &[String]) -> Result<Option<(Args, ImageKits, Option<String>, hos
     let (mut pprofile, mut reviewed, mut pairs, mut stubs, mut xnuprelink, mut sums, mut ids) =
         (None, None, None, None, None, None, None);
     let mut more: Vec<String> = Vec::new();
-    let (mut t_helpers, mut t_metal, mut t_camera, mut t_scale, mut t_config, mut t_args): (
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Vec<String>,
-    ) = (None, None, None, None, None, Vec::new());
+    let (mut t_helpers, mut t_metal, mut t_camera, mut t_scale, mut t_config, mut t_args): TweakPaths =
+        (None, None, None, None, None, Vec::new());
     let (mut fetch, mut resume, mut tweaks, mut no_kernel, mut keep_work) = (true, false, true, false, false);
     let mut connections =
         if job::jobs_given() { job::jobs() } else { std::thread::available_parallelism().map_or(1, usize::from) };
@@ -1767,7 +1769,7 @@ fn parse(args: &[String]) -> Result<Option<(Args, ImageKits, Option<String>, hos
             }
         }
     }
-    tweak.allow_no_metal = std::env::var("ONEIOS_ALLOW_NO_METAL").map_or(false, |value| value == "1");
+    tweak.allow_no_metal = std::env::var("ONEIOS_ALLOW_NO_METAL").is_ok_and(|value| value == "1");
     t_metal = t_metal.or_else(|| std::env::var("ONEIOS_METAL_PLUGIN").ok().filter(|p| !p.is_empty()));
     t_camera = t_camera.or_else(|| std::env::var("ONEIOS_CAMERA_PLUGIN").ok().filter(|p| !p.is_empty()));
     for (slot, given) in [
@@ -1811,6 +1813,30 @@ fn parse(args: &[String]) -> Result<Option<(Args, ImageKits, Option<String>, hos
         archive,
         host,
     )))
+}
+
+/// The most memory this process has held (getrusage's ru_maxrss: KiB on Linux and Android, bytes on macOS).
+pub fn peak_rss() -> u64 {
+    // Safety: getrusage fills the zeroed block it is given.
+    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
+    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) } != 0 {
+        return 0;
+    }
+    let max = ru.ru_maxrss.max(0) as u64;
+    if cfg!(target_os = "macos") {
+        max
+    } else {
+        max << 10
+    }
+}
+
+/// The bytes of the files below `path` (a file: its own; links not followed; what cannot be read: 0).
+fn tree_bytes(path: &Path) -> u64 {
+    let Ok(meta) = std::fs::symlink_metadata(path) else { return 0 };
+    if !meta.is_dir() {
+        return if meta.is_file() { meta.len() } else { 0 };
+    }
+    std::fs::read_dir(path).map(|entries| entries.flatten().map(|e| tree_bytes(&e.path())).sum()).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -1947,28 +1973,4 @@ mod tests {
         assert!(runtime.for_image("iPhone18,2", "24A446").1.contains("is for no image (no oneios-target)"));
         let _ = std::fs::remove_dir_all(&dir);
     }
-}
-
-/// The most memory this process has held (getrusage's ru_maxrss: KiB on Linux and Android, bytes on macOS).
-pub fn peak_rss() -> u64 {
-    // Safety: getrusage fills the zeroed block it is given.
-    let mut ru: libc::rusage = unsafe { std::mem::zeroed() };
-    if unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut ru) } != 0 {
-        return 0;
-    }
-    let max = ru.ru_maxrss.max(0) as u64;
-    if cfg!(target_os = "macos") {
-        max
-    } else {
-        max << 10
-    }
-}
-
-/// The bytes of the files below `path` (a file: its own; links not followed; what cannot be read: 0).
-fn tree_bytes(path: &Path) -> u64 {
-    let Ok(meta) = std::fs::symlink_metadata(path) else { return 0 };
-    if !meta.is_dir() {
-        return if meta.is_file() { meta.len() } else { 0 };
-    }
-    std::fs::read_dir(path).map(|entries| entries.flatten().map(|e| tree_bytes(&e.path())).sum()).unwrap_or(0)
 }

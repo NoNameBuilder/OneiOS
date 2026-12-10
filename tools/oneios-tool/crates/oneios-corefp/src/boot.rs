@@ -134,8 +134,7 @@ fn fairplay_selectors(text: &str) -> Vec<FairplaySelector> {
             .map(|i| from + i)
             .unwrap_or_else(|| rest[from..].find(' ').map(|i| from + i).unwrap_or(rest.len()));
         let process = rest[from..end].trim().to_string();
-        let result =
-            rest[end..].trim().trim_start_matches(':').trim().split_whitespace().next().unwrap_or("").to_string();
+        let result = rest[end..].trim().trim_start_matches(':').split_whitespace().next().unwrap_or("").to_string();
         out.push(FairplaySelector { number, process, result, known: selectors::name(number) });
     }
     out
