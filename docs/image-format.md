@@ -301,8 +301,10 @@ changes it (section 6).
   their bytes (now the `plist` crate's binary writer), not in their values.
 
   The guest turns it into a volume on its first start (hosted 0004 unpacks the seed; xnuhost carries the seed's SHA-256 in the data disk's device-tree node, and no helper disk is involved): an APFS container in the
-  Data store (`data/` on the stage, `store_gib` GiB, sparse) with one case-sensitive volume named
-  `volume_name` with UUID `volume_uuid`, with the seed unpacked into it
+  Data store (`data/` on the stage, sparse) with one case-sensitive volume, with the seed unpacked into it.
+  `store_gib` is parsed but the store is created at 32 GiB (`DATA_DEFAULT_BYTES`, `blk.rs`) or the seed's length
+  when larger; hosted 0004 names the volume `Data` with no `-U` (found by its disk, whatever UUID it gets), and
+  `volume_uuid` is written only into the data disk's device-tree node (`board.rs`)
   as root with numeric owners. A store whose recorded seed
   hash differs from the manifest's belongs to another seed and is started over, as UniXNU's Data store does.
   So a set built with a new seed starts the phone's Data store over on its first boot; a set already staged keeps
@@ -383,9 +385,7 @@ device key/SE), and the acceptance proxy after a staged boot is `oneios-tool cor
 **On the phone, onto an already-staged set (2026-12-10).** The same kit reaches a set that is already on the
 phone, from the **installed Apple Music package** itself, no PC or download: `oneios-tool image corefp-place
 --stage STAGE --out DIR [--apk FILE]... | [--libs DIR]` writes the .so set, the record and the set's manifest
-into an empty `DIR` only, and the app's root verb (`oneios_root.sh corefp-place APK`, the iOS 27 menu's "Put
-Apple Music's FairPlay kit into the image") checks every file line and moves it into `image/overlay/userland/corefp/`,
-rewriting `image.sha256`, `image.ids` and `manifest.json` atomically. The `@@COREFP file:` / `@@COREFP placed:`
+into an empty `DIR` only, and the intended app root verb (`oneios_root.sh corefp-place APK`, designed for the iOS 27 menu's "Put Apple Music's FairPlay kit into the image"; not present in the app tree at this writing — `docs/corefp.md` says the same) would check every file line and move it into `image/overlay/userland/corefp/`, rewriting `image.sha256`, `image.ids` and `manifest.json` atomically. The `@@COREFP file:` / `@@COREFP placed:`
 lines are root's interface; a package with no `libCoreFP.so` says `none` and leaves the set as it was.
 [corefp.md](corefp.md) has it, and what the boot must show.
 
@@ -448,7 +448,7 @@ changes.
 `sha256sum` line). The owner copies the archive to the phone and imports it in the fork's app; it is never
 uploaded.
 
-- zstd, window 2^27 (`--long=27`; the fork accepts up to 2^31).
+- zstd, window 2^27 (`--long=27`; the fork caps its decode at 2^27 too (`setLongMax(27)`), and `--long=31` in this tool is decode-only for foreign archives).
 - tar (the `tar` crate's ustar headers; a size past 8 GiB in the base-256 form, which the fork's reader takes):
   `manifest.json` first, then the files in manifest order, folders before their files. Regular
   files and folders only, mode 0644/0755, owner 0, time 0.
