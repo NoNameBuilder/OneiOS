@@ -2295,8 +2295,9 @@ session). [V iOS 16, iOSPlus10 docs/haptics-plan.md 8.1; I for iOS 27] the physi
 becomes that VAD; UIKit's level 2 (taps, keyboard) and Core Haptics need MobileGestalt's closed-loop answer, which is
 `IODeviceTree:/product/haptics closed-loop`. The V54 device tree has `/product/haptics {closed-loop 1,
 supports-3rd-party-haptics 1, power-control-features 2, controller-coeff-cal "syscfg/CLCL"}`; the loader does not
-copy it (`/product`'s children are not copied). The kernel drops MobileGestalt's cache at each boot
-(`gestalt-cache-drop`), so a node published before the first answer is what it reads.
+copy it (`/product`'s children are not copied). The kernel drops MobileGestalt's cache only when the tree it was
+made from changed (patch 0084, `oneios-mg-cache=1` default; `=2` drops at every boot), so on a fresh identity a
+node published before the first answer is what it reads.
 
 What is built:
 - **The device**: the audio archive (`oneios-tool kernel gen audio`) stages a third
@@ -5697,14 +5698,14 @@ The second target; the facts, what changed for it and what is unknown are in [s2
 the CPU topology rule (`runtime/bridges/cpu/topology.rs`: a Qualcomm core, MIDR implementer 0x51, is never E, and a
 host whose cores are all P but of different speeds lends its slowest cores to the guest as E vCPUs), the
 read-only phone probe (`tools/probe/s25-probe.sh`), and — for the S25 Ultra (SM-S938, pa3q) — the Adreno 830 fence
-default (`0007-a830`), `virgl_fence_table_init`, the host profile, `scripts/port/verify-host.sh`,
+default (`0007-a830`; `virgl_fence_table_init` is not built — patch 0013, fences retire per timeline), the host profile, `scripts/port/verify-host.sh`,
 `scripts/phone/ssh-forward.sh` and the guest shell builders ([s25.md](s25.md), "Galaxy S25 Ultra"). The S24 Ultra sections above stay as they were.
 
 
 ## S25 / iOS 16.5 fork notes (kept through the 2026-12-09 upstream merge)
 ### 3.4b Cellular data over the tap (`wifi=cell`, 2026-11-25)
 
-The owner asked for cellular. iOS cannot have the phone's cellular radio (section 7i: the guest's side is Apple's
+The owner asked for cellular. iOS cannot have the phone's cellular radio (section 7j: the guest's side is Apple's
 baseband on Apple's PCIe/SPMI, the phone's is Qualcomm's over QMI), but it can have **data over whatever uplink the
 phone has**, mobile data included. That is what `wifi=cell` does: a made-up, already-joined Wi-Fi network whose
 frames go to the tap of the old route and are NATed by `oneios-net.sh`'s `ip route get 1.1.1.1` uplink.
@@ -5725,7 +5726,8 @@ frames go to the tap of the old route and are NATed by `oneios-net.sh`'s `ip rou
 - **The switch.** `wifi=cell` in `xnuhost.conf` (or `--set wifi=cell`) instead of `wifi=auto`; it needs the bridges on,
   `/dev/tun`, and root for the script (its address, forwarding, policy rules and NAT). `wifi=tap` keeps the raw route
   (a guest built with the plain Ethernet driver). The DNS the bridge hands out is 8.8.8.8/1.1.1.1 unless configured;
-  the uplink's own carrier DNS is not read (Android's resolver state is netd's, and the query itself is NATed).
+  the relay reads the uplink gateway first (from `oneios-net.sh`'s `gateway:` line; none on mobile data's
+  point-to-point links, where the public pair stands).
 - **Safety, and what changed in the script.** `oneios-net.sh` used to delete its policy rules by priority alone, which
   would have removed netd's rule at priority 16000 (`fwmark 0x10063/0x1ffff iif lo lookup local_network`) — a way to
   break One UI's own mobile data. Every delete now names its selector, and our way-back rule is at 16020
@@ -5764,8 +5766,9 @@ session). [V iOS 16, iOSPlus10 docs/haptics-plan.md 8.1; I for iOS 27] the physi
 becomes that VAD; UIKit's level 2 (taps, keyboard) and Core Haptics need MobileGestalt's closed-loop answer, which is
 `IODeviceTree:/product/haptics closed-loop`. The V54 device tree has `/product/haptics {closed-loop 1,
 supports-3rd-party-haptics 1, power-control-features 2, controller-coeff-cal "syscfg/CLCL"}`; the loader does not
-copy it (`/product`'s children are not copied). The kernel drops MobileGestalt's cache at each boot
-(`gestalt-cache-drop`), so a node published before the first answer is what it reads.
+copy it (`/product`'s children are not copied). The kernel drops MobileGestalt's cache only when the tree it was
+made from changed (patch 0084, `oneios-mg-cache=1` default; `=2` drops at every boot), so on a fresh identity a
+node published before the first answer is what it reads.
 
 What is built:
 - **The device**: the audio archive (`oneios-tool kernel gen audio`) stages a third
@@ -5864,8 +5867,7 @@ the remaining boundary; feeding iOS cellular state is (next paragraph).
 function with Apple's BHIDevice protocol, an SPMI/HEB endpoint, the OCP billboard handshake, Apple's baseband
 firmware ABI (the "M20"/"N71" split says the firmware and protocol vary per modem generation), then QMI↔Apple
 translation for SIM, registration, SMS and IMS. That is a baseband emulator plus a cellular stack, not a host
-bridge: there is no prior art in any iOS-on-Android port (the SM8750 ports in `docs/pa1q.md` list the modem as
-"not started"), and the entitlements for calls and SMS are Apple's and the carrier's. That emulator is not built, and the
+bridge: there is no prior art in any iOS-on-Android port, and the entitlements for calls and SMS are Apple's and the carrier's. That emulator is not built, and the
 absence on the default path is deliberate: a half-started baseband stack would crash-loop CommCenter and could make the boot worse,
 which the non-cellular job avoids. The experimental native-cellular path instead bridges the host modem behind `/baseband` on eligible Takeover sessions only. What changed 2026-12-09: the QMI half (SIM presence, identity, registration,
 signal) is a host bridge after all (`telephony.rs`, above) — the modem answers it directly. The remaining
