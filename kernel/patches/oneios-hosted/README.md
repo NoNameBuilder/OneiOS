@@ -50,6 +50,11 @@ the 64 bytes every Arm core (and the S24 Ultra's) has; with `max` the first larg
 Seen on 2026-11-11 with series 0001-0015 and a collection from `kernel/prelink` (277 original kernel functions still
 on the panic stub). In order, with the console in xnuhost's log:
 
+(2026-12-10 note: this section is the November 2026 qemu record, series 0001-0027. The series has since grown to
+126 patches, highest numbered 0137; phone boots reaching `session/ready`, drawn frames and swaps are recorded in the
+series comments (0080, 0085, 0112) and `docs/releases.md`. Endpoint claims below — no swap, no `session/ready`,
+0027 not yet on the phone — describe those November runs only.)
+
 1. `arm_init` to `kernel_bootstrap_thread`, corecrypto's POST (the sealed kernel), IOKit, 8 CPUs through PSCI.
 2. The collection's kexts: AppleImage4 (with the software IOAESAccelerator of 0008), AMFI, Seatbelt, the trust caches,
    APFS; the root mount from xnuhost's verified disks; `bsd_init` complete; the SystemCryptex mount.
