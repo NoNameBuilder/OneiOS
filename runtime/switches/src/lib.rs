@@ -605,6 +605,20 @@ pub const SWITCHES: &[Switch] = &[
         )
     },
     Switch {
+        auto: Some(
+            "xnuhost adds oneios-motion-stable=1 only on a positively identified Galaxy S24 Ultra SM-S928B with \
+             guest orientation enabled",
+        ),
+        ..text(
+            arg("oneios-motion-stable", BOOL, "0", Some("0")),
+            "Sensors",
+            "Stable motion orientation",
+            "1: guest orientation waits for at least 160 ms of consecutive confident readings (about 160-200 ms at \
+             20-50 Hz), rejecting short reversals; raw CoreMotion axes and the report protocol are unchanged. 0: \
+             orientation follows every reading, as before.",
+        )
+    },
+    Switch {
         auto: Some("xnuhost adds oneios-als-spu=1 when the light comes from the sensor hub (sensors=auto)"),
         ..text(
             arg("oneios-als-spu", BOOL, "0", Some("0")),
@@ -847,6 +861,13 @@ pub const SWITCHES: &[Switch] = &[
         "Speaker mute step floor",
         "Silence speaker volume steps 0..N to gain 0 (e.g. 12 silences slider 0 on routes that stop at -58 dB). 0: \
          only step 0 is silent.",
+    ),
+    text(
+        arg("oneios-airfair-deadline", BOOL, "0", None),
+        "iOS",
+        "AirFair migration deadline",
+        "1: bound untimed AirFair Mach traffic inside the migration wrapper to 30 seconds per IPC phase, for a \
+         24B156 image upgrade. 0: no bound, as before.",
     ),
     Switch {
         line: false,
@@ -1442,6 +1463,22 @@ mod tests {
         assert!(s.line);
         assert!(check(&s.rule(), "0").is_ok() && check(&s.rule(), "1").is_ok());
         assert!(check(&s.rule(), "2").is_err() && check(&s.rule(), "yes").is_err());
+    }
+
+    #[test]
+    fn motion_stable_and_airfair_are_kernel_boot_args() {
+        let s = switch("oneios-motion-stable").unwrap();
+        assert_eq!(s.place, Place::BootArg);
+        assert_eq!(s.part, "kernel");
+        assert_eq!(s.default, "0");
+        assert_eq!(s.off, Some("0"));
+        assert!(s.auto.is_some());
+        let s = switch("oneios-airfair-deadline").unwrap();
+        assert_eq!(s.place, Place::BootArg);
+        assert_eq!(s.part, "kernel");
+        assert_eq!(s.default, "0");
+        assert_eq!(s.off, None);
+        assert!(check(&s.rule(), "1").is_ok() && check(&s.rule(), "2").is_err());
     }
 
     #[test]
