@@ -15,7 +15,7 @@ const DT_SONAME: u64 = 14;
 const DT_NULL: u64 = 0;
 
 /// The program header of an ELF written by [`shared_object`].
-fn ph(bytes: &mut Vec<u8>, at: usize, ptype: u32, offset: u64, vaddr: u64, filesz: u64, memsz: u64) {
+fn ph(bytes: &mut [u8], at: usize, ptype: u32, offset: u64, vaddr: u64, filesz: u64, memsz: u64) {
     bytes[at..at + 4].copy_from_slice(&ptype.to_le_bytes());
     bytes[at + 8..at + 16].copy_from_slice(&offset.to_le_bytes());
     bytes[at + 16..at + 24].copy_from_slice(&vaddr.to_le_bytes());
@@ -23,7 +23,7 @@ fn ph(bytes: &mut Vec<u8>, at: usize, ptype: u32, offset: u64, vaddr: u64, files
     bytes[at + 40..at + 48].copy_from_slice(&memsz.to_le_bytes());
 }
 
-fn dyn_ent(bytes: &mut Vec<u8>, at: usize, tag: u64, value: u64) {
+fn dyn_ent(bytes: &mut [u8], at: usize, tag: u64, value: u64) {
     bytes[at..at + 8].copy_from_slice(&tag.to_le_bytes());
     bytes[at + 8..at + 16].copy_from_slice(&value.to_le_bytes());
 }
@@ -238,9 +238,8 @@ fn it_places_the_kit_and_the_manifest_of_a_staged_set() {
         "the record's own SHA-256"
     );
     // The image's own manifest.json on the stage is untouched: the output is a patch, not an edit.
-    assert_eq!(
-        std::fs::read_to_string(image.join("manifest.json")).unwrap().contains("corefp"),
-        false,
+    assert!(
+        !std::fs::read_to_string(image.join("manifest.json")).unwrap().contains("corefp"),
         "the staged manifest is only read"
     );
     let _ = std::fs::remove_dir_all(&root);
