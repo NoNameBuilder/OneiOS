@@ -966,7 +966,7 @@ phone on a box without one, 2026-11-12): until its first run there, the commands
 the ones that were run, and `scripts/phone/stage.sh` stays.
 
 The app's checkout is the submodule `app/` (section 7): clone with `git clone --recurse-submodules`, and
-`git submodule update --remote app` brings it to the head of the fork's branch `oneios` before an `app` or `cycle`
+`git submodule update --init --remote app` brings it to the head of the fork's branch `oneios` before an `app` or `cycle`
 build.
 
 ```sh
@@ -1293,7 +1293,7 @@ path of `oneios-<s25|s25-plus>-probe-<time>.tar.gz` (a folder per run; with the 
 
 **Galaxy S25 Ultra, S25, S25+, S26 Ultra, S26, A56, S23, Xiaomi Mi A3:** `scripts/port/verify-host.sh` is the read-only gate before any of the above on a
 phone other than the S24 Ultra (root, One UI running): it accepts `SM-S928`/`e3q`/`SM8650` (S24 Ultra),
-`SM-S938`/`pa3q`/`SM8750` (S25 Ultra), `SM-S931`/`pa1q`/`SM8750` (S25), `SM-S936`/`pa2q`/`SM8750` (S25+), `SM-S948`/`m3q`/`SM8850` (S26 Ultra, since 2026-11-23: [s26.md](s26.md)), `SM-S942`/`m1q`/`SM8850` and `SC-51G` (S26) and `SM-S942`/`m1s`/`s5e9965` (S26 Exynos), `SM-A566`/`a56x`/`s5e8855` (A56), `SM-S911`/`dm1q`/`SM8550` (S23, issue #111: [s23.md](s23.md)) and `Mi A3`/`laurel_sprout`/`SM6125` (Xiaomi Mi A3), the
+`SM-S938`/`pa3q`/`SM8750` (S25 Ultra), `SM-S931`/`pa1q`/`SM8750` (S25), `SM-S936`/`pa2q`/`SM8750` (S25+), `SM-S948`/`m3q`/`SM8850` (S26 Ultra, since 2026-11-23: [s26.md](s26.md)), `SM-S942`/`m1q`/`SM8850` and `SC-51G` (S26) and `SM-S942`/`m1s`/`s5e9965` (S26 Exynos), `SM-A566`/`a56x`/`s5e8855` (A56), `SM-S911`/`dm1q`/`SM8550` (S23, issue #111: [s23.md](s23.md)) and `Mi A3`/`laurel_sprout`/`SM6125` (Xiaomi Mi A3), `SM-F741`/`b6q`/`SM8650` (Galaxy Z Flip6), `SM-S906`/`g0q`/`SM8450` (Galaxy S22+) and `SM-A556`/`a55x`/`s5e8845` (Galaxy A55) — the
 model, codename and SoC as one row (an S24 model on an SM8750 is refused), prints the KGSL chip id (the A56: its amdgpu
 render node, 2D only in this tree) and udmabuf limits, and exits 2 otherwise. Host test against stand-in phones:
 `sh scripts/port/test-verify-host.sh` (37 cases; part `port` of `runtime/host-tests.sh`).
@@ -1332,7 +1332,7 @@ git -C app switch oneios                   # to work on the fork in app/: a bran
 
 `--remote` moves only your `app/`; `git status` then shows `app` as modified. The commit OneiOS records for
 `app/` moves forward only in a commit made to pin it (`git commit -m "app: pin the fork at <sha>" --
-app`). Recorded now: `bd4bbf2` (2026-11-23, after v0.1.19: the switch's inner shell waits for xnuhost and records how it ended,
+app`). Recorded now: `5bc46fa` (the `bd4bbf2` line below is the 2026-11-23 pin, after v0.1.19: the switch's inner shell waits for xnuhost and records how it ended,
 `exit N` or `killed by signal S`, in its log and `session/xnuhost.exit`; the watcher copies it into `return.log` with what the
 host saw right after (dmesg, lmkd, logcat, the memory pressure); the app's log view names it (`killed by SIGKILL`); Gradle
 tests on the build laptop (`./gradlew test`): 719, 0 failures) on `6e3e387` (2026-11-23, for v0.1.19: the switch reads system_server's watchdog nodes with one `ls -l`
@@ -1364,7 +1364,7 @@ The checkout is the first of: `--oneos DIR`; `ONEOS_DIR`; the current folder whe
 OneiOS checkout (the submodule: the default); `app/` of the OneiOS main checkout when the command runs in a worktree;
 `OneOS` beside the OneiOS main checkout (the clone from before the submodule). A checkout named by hand comes before
 `app/`, and a named folder that is no checkout is an error, not a reason to take `app/`. A checkout is a folder with
-`app-android/app/build.gradle.kts` and `switcher/assets/oneios_switch.sh`, whatever its name. An empty `app/` (the
+`app-android/app/build.gradle.kts` and `app-android/app/src/full/assets/root/oneios_root.sh`, whatever its name. An empty `app/` (the
 submodule is not initialised) is not one: the tool says so with the command, `git submodule update --init --remote app`,
 and looks further; with nothing found it ends with status 1 and lists the places. Each command's first line says
 which checkout and how it was found; `$T app dir` prints the path alone. `cycle` (section 6) uses the same lookup.
@@ -1785,7 +1785,7 @@ See [the 24B156 migration note](migration-24b156-2026-12-04.md) for the session 
 `scripts/debug/dsc.py`, deleted 2026-11-12), `log` (reads an xnuhost session log, and since 2026-12-09 `log redact`
 rewrites a pulled log bundle for a public issue), `image` (`scripts/image/imagetool.py`), `ioslog` (iOS's
 own unified log out of a copy of the phone's Data store, without a mount) and `prelink` (all sixteen steps of
-`kernel/prelink/build.sh`, behind `PRELINK_IMPL=rust`), and `kernel` (the kernel build's own steps: the
+`kernel/prelink/build.sh`; the steps are Rust-only now — `PRELINK_IMPL` was retired), and `kernel` (the kernel build's own steps: the
 board archive generators `kernel gen NAME`, the build record, the records made from the kernelcache, and since 2026-11-13
 the drivers' build, the fixup of the linked kernel, the series check and the KDK headers), `package` (the runtime package's
 Apple-file check, manifest and archive) and `debug` (the tests' helpers). `image aea-decrypt` (2026-11-21) decrypts the IPSW's AEA images
@@ -1849,7 +1849,7 @@ it: our reader reads the sealed volumes and their compressed files, so the dyld 
 the image with `oneios-tool image apfs-copy out/image/24A446/systemos.img System/Library/Caches/com.apple.dyld DIR`
 (no mount, Linux and macOS).
 
-Rust 1.95 or newer (apk-info-zip 1.1.1 needs 1.95; built with 1.98.0 and 1.99.1); the first build downloads the crates and one git dependency
+Rust 1.95 or newer in practice (apk-info-zip 1.1.1 needs 1.95; built with 1.98.0 and 1.99.1; no manifest pins a `rust-version`, so this is the used toolchain floor, not an enforced one); the first build downloads the crates and one git dependency
 (macos-unifiedlogs, pinned by commit in `Cargo.lock`). Linux x86_64 and macOS arm64. `oneios-tool --help` and
 `oneios-tool TOOL --help` list every command and option (one clap layout for all tools).
 
