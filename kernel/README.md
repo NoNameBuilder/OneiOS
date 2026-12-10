@@ -1,7 +1,7 @@
 # kernel/: the OneiOS XNU
 
 Owner: release-kernel. The XNU that xnuhost runs: **xnu-12377.121.6, arm64e with PAC, 4 KiB pages, iOS 27.0.1 /
-iPhone18,2 profile**, built from Apple's open source with UniXNU's and Droid-VM's patches.
+iPhone18,2 profile** (the original profile; the current default is `ios-27.2.1-24B156`, below), built from Apple's open source with UniXNU's and Droid-VM's patches.
 
 State (2026-11-10): **it compiles and links on this Linux PC in 91 s (clean, 20 cores), with the board's drivers of `drivers/` inside. It has never run.**
 
@@ -136,7 +136,7 @@ The Mac build is the reference for all five. Nobody has compared the two kernels
 It defaults to all CPUs available to the process. The global `--jobs N` flag and the legacy `JOBS`
 environment override set the worker limit for the toolchain bootstrap, compiler, header downloads and prelink.
 The tool decodes the kernelcache and device tree concurrently, checks the kernelcache's SHA-256 against the selected
-OS profile and publishes the decoded inputs with `SHA256SUMS`.
+OS profile and publishes the decoded inputs with `SHA256SUMS` (with `--no-prelink`, input preparation — and that check — is skipped).
 
 `oneios-kernel::hosted_build`, not `kernel/build-hosted.sh`, owns the build orchestration in this path: source and
 submodule staging, the private device repository, original/source corecrypto selection, UniXNU invocation, hosted
@@ -173,7 +173,8 @@ now enter `oneios-kernel` through patch `0004`.
 
 Needs macOS 27 with **Xcode 27.2** at `/Applications/Xcode.app` (`XCODE_APP=`; another version only with
 `ALLOW_XCODE=1`), its iphoneos SDK, and Homebrew's `cmake ninja unifdef llvm lld` (installed when missing;
-`kernel/lib/host.sh` `xcode_setup`, shared by both scripts). No xnu-linux-toolchain, no bubblewrap: Xcode has `xcrun`,
+`kernel/lib/host.sh` `xcode_setup`, which `build-macos.sh` calls; `build-hosted.sh` sources `host.sh` only for
+`host_jobs` and delegates to the Rust builder). No xnu-linux-toolchain, no bubblewrap: Xcode has `xcrun`,
 `plutil`, `codesign`, `ld64` and `mig`, and macOS has `/bin/csh`. UniXNU's driver takes its macOS path
 (`scripts/unixnu/kernel.py`: Xcode's clang, the iphoneos SDK). Two Mac rules that Linux gets from
 `linux/clang-wrapper`'s `-w`: `XNU_BUILD_WERROR=0` for xnu's sources, and `CCC_OVERRIDE_OPTIONS='# +-Wno-error'` for
@@ -244,7 +245,8 @@ of 85 distinct registers, 127 `wfe`, 101 `tlbi`, 85 `dc`, 4 `ic`, 4 `at`, 4 `wfi
 
 - XNU is under the Apple Public Source License 2.0; a kernel in a release carries `kernel/NOTICE.kernel` and its
   build record names every modification (APSL 2.2).
-- **The VM kernel and the default hosted kernel (`ONEIOS_CRYPTO=source`) may not be released**, and
+- **The VM kernel and the hosted kernel built by `kernel/build-hosted.sh` without `ONEIOS_CRYPTO` (the script's
+  default is `source`; `oneios-tool build kernel` defaults to `original` instead) may not be released**, and
   `runtime/package.sh` leaves them out: UniXNU's kernel recipe links its source corecrypto (`corecrypto-2023`,
   Apple's Internal Use License, no redistribution), and the ArmCpu and pthread recipes require it to be built. The
   record says `"releasable": false`.
