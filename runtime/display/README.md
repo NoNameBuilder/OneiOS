@@ -25,10 +25,12 @@ cd runtime && cargo test -p oneios-display   # host: the socket protocol, the fi
                                              # displayctl, and the choice of the panel's native mode (TestModes.java)
 ```
 
-`oneios-tool build runtime STAGE` builds the same display artifacts and strips the three ELF files into the stage. Needs NDK 28.2, rustup's
+`oneios-tool build runtime STAGE` builds the same display artifacts and strips the three ELF files into the stage. Needs an Android NDK
+(`NDK`, `ANDROID_NDK_ROOT` or `ANDROID_NDK_HOME`; without one the default path is NDK 28.2.13676358, and the hard gate is the
+NDK's API 30 clang), rustup's
 `aarch64-linux-android` target, a JDK (`javac`) and `d8` from the Android SDK's build-tools (`ANDROID_SDK_ROOT`,
 `ANDROID_HOME`, or the SDK the NDK is in). No `android.jar`: the Java source reaches the framework by reflection only.
-The Rust builder links the library with `cargo rustc --release --target aarch64-linux-android -p oneios-display
+The Rust builder links the library with `cargo rustc --release --locked --target aarch64-linux-android --jobs N -p oneios-display
 --lib --features jni --crate-type cdylib -- -C link-arg=-Wl,-z,defs -C link-arg=-Wl,-soname,liboneios-display.so`
 (`-z defs`: a symbol that none of its libraries has fails the link; the dataspace calls are libnativewindow's),
 builds the two programs with `+crt-static` in a target dir of their own (`$CARGO_TARGET_DIR-static`, default
@@ -38,7 +40,7 @@ library's NEEDED libraries and undefined symbols against the NDK's API 30 stubs 
 
 | File | What it is |
 |---|---|
-| `src/xhd/` | the portable core, shared with xnuhost (which links this crate): `mod.rs` (formats, dataspaces, `Rect`, `fit`, `copy`, `hold_first`), `protocol.rs` (the `display.sock` messages, `check_hello`, `connect`, `send_panel`, `recv_hello`, `drain`/`drain_direct`, `send_done`; xnuhost's side: `listen`, `send_hello`, `send_flush`, `memfd`), `direct.rs` (the direct frames: `Direct`, `Slot`, `Seg`, `copy_direct`), `snapshot.rs` (`Snapshot`, `hash_tile`), `buffers.rs` (`Buffers`); its tests in `src/xhd/tests.rs` |
+| `src/xhd/` | the portable core, shared with xnuhost (which links this crate): `mod.rs` (formats, dataspaces, `Rect`, `fit`, `copy`, `hold_first`), `protocol.rs` (the `display.sock` messages, `check_hello`, `connect`, `send_panel`, `recv_hello`, `drain`/`drain_direct`, `send_done`; xnuhost's side: `listen`, `send_hello`, `send_flush`, `memfd`), `direct.rs` (the direct frames: `Direct`, `Slot`, `Seg`, `copy_direct`), `snapshot.rs` (`Snapshot`, `hash_tile`), `present.rs` (the write-only present buffers of the `display-present=ahb` path, posted on the run loop's `Layer`), `child.rs` (which call makes that child surface: the layer's window first, then its parent `SurfaceControl`), `buffers.rs` (`Buffers`); its tests in `src/xhd/tests.rs` |
 | `src/xhd/run.rs` | the run loop, portable (2026-11-24): the reader thread (the socket, the snapshot, the answers) and the poster (the layer's buffer, the fill, the post) over a `Layer` trait; host-tested with a stand-in layer (`test_run_*` in `src/xhd/tests.rs`) |
 | `src/jni.rs` | `liboneios-display.so` (feature `jni`, Android only: the `Java_OneiOSDisplay_n*` exports): the socket, the mapped frame, the layer's `ANativeWindow` as `xhd::run::Layer`, the stop signals |
 | `src/frame_perf.rs` | the bounded, allocation-free frame-timing statistics |
@@ -76,7 +78,8 @@ NDK's `ANativeWindow` on that `Surface`, from the mapped memfd straight into the
 The hosted AHardwareBuffer path waits for a release fence or completion notification when all buffers are busy, rather than polling every 4 ms. See [frame handoff](../../docs/idroid-frame-handoff.md#hosted-wait-on-the-release-fences).
 
 - **Protocol.** Connects to `display.sock` (waiting for it to appear, `--wait`), works out the panel (below), sends
-  `panel {"XHDP", width, height, hz, 0}`, the mode the layers will be placed in, from which xnuhost sizes the guest's
+  `panel {"XHDP", width, height, hz, flags}`, where flags bit 0 (`PANEL_DIRECT`) is set by default (`direct` starts true;
+  `--no-direct` clears it), the mode the layers will be placed in, from which xnuhost sizes the guest's
   frame in a session (`docs/booter.md` 2.8), then takes the hello and the memfd and
   maps the frame read-only. The session folder is writable by the guest, so nothing is trusted: the path must be
   a socket (not a link), the sizes are bounded, the stride must cover a row, the frame must fit in the memfd,
