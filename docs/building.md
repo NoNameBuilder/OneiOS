@@ -1208,6 +1208,9 @@ whole table; xnuhost's log has the line at its start. On another phone the defau
 `runtime/bridges/hw/host_device.rs` apply ([hardware.md](hardware.md) 7h); `--host-device none` (or
 `ONEIOS_HOST_DEVICE=none` for the ctl tools) runs today's defaults, `--host-device NAME` forces a row.
 
+For a new device, start with the [device porting guide](porting.md) and its Rust CLI hardware baseline.
+The historical S25 capture below is supplemental, not the generic first step.
+
 **Galaxy S25 probe:** `tools/probe/s25-probe.sh` is a read-only script for the phone (root, One UI running): CPU,
 kernel config, KGSL, panel, touch, haptics, battery, Bluetooth HAL kind, SELinux. `adb push
 tools/probe/s25-probe.sh /data/local/tmp/` then `adb shell su -c 'sh /data/local/tmp/s25-probe.sh'` (`... s25-probe.sh s25-plus` on an S25+: the output names only); it prints the
@@ -1485,6 +1488,12 @@ oneios-tool ios tbd-diff A B                                               # two
 **The Metal plug-in's build (2026-11-23).** `userland/metal/build.sh turnip` sets Turnip's build directory up again when
 the inputs of its cross file changed (record: `out/metal/root/build/mesa-tu-ios27.cross-inputs`); the copies of
 `userland/metal/patches/metal2vulkan` are not applied (docs/gpu.md section 7, "Build notes").
+The default Metal staging call also stays compatible with macOS's Bash 3.2: its optional `--rt` flag is added only for
+`METAL_RUNTIME=rt`, without expanding an empty array under `set -u`.
+
+The reusable macOS workflow builds Metal and the camera plug-in through `oneios-tool build guest metal` and
+`oneios-tool build guest camera` for the same selected guest build. The runtime setup script still honors
+`SETUP_QEMU=0` (skip QEMU) and `SKIP_TOOL_BUILD=1` (skip building the Rust CLI).
 
 **Trust.** The guest runs a binary whose CDHash is in a trust cache. Ours get there through the image hook: it reads
 the CDHash from each signed Mach-O it places and writes `overlay/userland/owner-trust.json` ([userland.md](userland.md)).
