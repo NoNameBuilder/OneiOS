@@ -182,7 +182,7 @@ Another helper adds the config keys and `oneios-tool phone identity imei --from-
 |---|---|---|---|
 | 0 | `onecell-parse`: SIM / registration / data / uplink line and `wifi=cell` verdict from Android's text | **done** (host-tested) | done |
 | 1 | `oneios-tool phone sim [status\|esim\|probe]` + `xnuhost` `wifi=cell` `cell:` startup line (`Snapshot::parse_session`, safe with zygote stopped) | **built & host-tested** (needs first phone session with a SIM/eSIM, mobile data on, Wi-Fi off, `wifi=cell`: proof lines `cell: ... wifi=cell: over mobile data (rmnet_dataN, SIM1 ...)`, `oneios-net: up: oneios0 192.168.77.1/24 -> rmnet_dataN`) | done (code) |
-| 2 | Direct static AIDL `IRadio{Modem,Sim,Network,Data}` v2 host client (`runtime/bridges/cell/src/{iradio,client}.rs`) + `cellctl` binary + opt-in `ONEIOS_CELL_IRADIO=1` xnuhost hook (with `setupDataCall`/`deactivateDataCall` and clean `setResponseFunctions(null, null)` detach on shutdown) | **built & host-tested** (hashes/versions verified read-only on live SM-S928B `rild`; needs first session boot to check whether `rild` keeps One UI's call alive or requires `setupDataCall` + rmnet route setup) | done (client) |
+| 2 | Direct static AIDL `IRadio{Modem,Sim,Network,Data}` v2 host client (`runtime/bridges/cell/src/{iradio,client}.rs`) + `cellctl` binary (packaged as `bin/cellctl`) + opt-in `ONEIOS_CELL_IRADIO=1` xnuhost hook (with `setupDataCall`/`deactivateDataCall` and clean `setResponseFunctions(null, null)` detach on shutdown) | **built & host-tested** (hashes/versions verified read-only on live SM-S928B `rild`; needs first session boot to check whether `rild` keeps One UI's call alive or requires `setupDataCall` + rmnet route setup) | done (client) |
 | 3 | `en1` plain Ethernet (`DroidVMVirtioEthernet`) beside real Wi-Fi on `en0`, link held down while `en0` is joined | next: hosted kernel archive change + device-tree node | 3-5 |
 | 4 | SpringBoard `STTelephonyStateProvider` status-bar hook (bars, operator, RAT, No SIM) fed by Stage 2's `IRadio*` client via a guest bridge/sysctl | next (`24B156` selectors confirmed intact in section 2) | 5-8 |
 | 5 | SMS preservation during a session (`IRadioMessaging` acknowledge + store, hand to One UI at return) | future (builds on Stage 2's `IRadio*` client) | 4-6 |
@@ -206,7 +206,7 @@ Split cleanly into two workspace members in `runtime/Cargo.toml`:
 | `onecell-parse::Snapshot` | all four (or `parse_session` with `getprop` + route alone) | `summary()` (one `cell:` line), `detail_lines()`, `cell_uplink()` verdict |
 | `onecell::iradio` | Frozen AOSP v2 AIDL codecs for `IRadio{Modem,Sim,Network,Data}` | Verified S24U v2 hashes, exact method codes, `CardStatus` (strips ICCID/EID to `has_iccid`/`has_eid`), `RegStateResult` (skips `CellIdentity` union), `SignalStrength` (`best_dbm()`/`bars()`), `DataProfileInfo`, `SetupDataCallResult`, `setupDataCall`, `deactivateDataCall` |
 | `onecell::client` | Static `/dev/binder` client (`probe_slot`, `probe_config`, `RadioClient`) | Read-only probe safe beside One UI; active session client with 8 callback objects, `Condvar` reply waiting (no polling), automatic `*_ACK_EXP` `responseAcknowledgement()`, and clean shutdown (`deactivateDataCall` for owned CIDs + `setResponseFunctions(null, null)`) |
-| `cellctl` | `cellctl probe \| snapshot \| status` | `probe` is read-only beside One UI; `status` refuses while `com.android.phone` is running unless `--force` |
+| `cellctl` (packaged `bin/cellctl`) | `cellctl probe \| snapshot \| status` | `probe` is read-only beside One UI; `status` refuses while `com.android.phone` is running unless `--force` |
 | `oneios-tool phone sim` | `phone sim [status\|esim\|probe]` | Batched read-only root collection over adb (skips `dumpsys` gracefully during an open session), privacy-safe summary + eSIM readiness + `cellctl` probe wrapper |
 
 Host tests (2026-12-06):
@@ -219,7 +219,7 @@ Host tests (2026-12-06):
 - `cargo test --manifest-path tools/oneios-tool/Cargo.toml -p oneios-phone` (includes `phone sim` section/privacy/CLI tests)
 
 Phone proof commands (when ready for a cellular session on SM-S928B):
-- Beside One UI (read-only): `oneios-tool phone sim` / `oneios-tool phone sim esim` / `oneios-tool phone sim probe --binary <path-to-cellctl>`
+- Beside One UI (read-only): `oneios-tool phone sim` / `oneios-tool phone sim esim` / `oneios-tool phone sim probe` (packaged `bin/cellctl` by default; `--binary <path>` overrides)
 - The first mobile-data session (not booted yet): in One UI enable a SIM or eSIM profile and Mobile data, turn Wi-Fi
   off, `oneios-tool phone conf set wifi-cell-if-no-wifi=1` (and `cell-iradio=1` for the IRadio lines), then switch.
   Proof lines in `xnuhost.log`: `net: the phone's IPv4 interfaces at the start: ... rmnet_dataN ...`, `wifi: One UI had

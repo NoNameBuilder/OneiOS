@@ -267,6 +267,7 @@ fn runtime(stage: &Path, component: Component, require_gunyah: bool) -> io::Resu
                 args.extend(["--bin", name]);
             }
             build.cargo(&static_dir, jobs, true, &args)?;
+            build.cargo(&static_dir, jobs, true, &["-p", "onecell", "--bin", "cellctl"])?;
         }
         if gunyah {
             build.cargo(&static_dir, jobs, true, &["-p", "oneios-gunyah", "--bin", "oneios-gunyah"])?;
@@ -317,6 +318,7 @@ fn runtime(stage: &Path, component: Component, require_gunyah: bool) -> io::Resu
     fs::create_dir_all(stage.join("bin"))?;
     if component == Component::All {
         build.stage(&static_dir, &stage, STATIC)?;
+        build.stage(&static_dir, &stage, &["cellctl"])?;
         build.stage(&dynamic_dir, &stage, DYNAMIC)?;
         let net = stage.join("bin/oneios-net.sh");
         fs::copy(build.runtime.join("bridges/net/oneios-net.sh"), &net)?;
