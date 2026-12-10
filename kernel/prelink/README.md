@@ -1,7 +1,7 @@
 # kernel/prelink: `kernel.kc`
 
 Owner: fable-prelink. The hosted XNU (`kernel/build-hosted.sh`) prelinked with the kexts of the iPhone18,2
-iOS 27.0.1 (24A446) kernelcache, as one `MH_FILESET` that xnuhost loads.
+iOS 27.2.1 (24B156, default since 2026-12-04; 24A446 was the original) kernelcache, as one `MH_FILESET` that xnuhost loads.
 
 ```sh
 scripts/bg.sh prelink env REFERENCE=out/kernel/current-hosted/reference.macho kernel/prelink/build.sh
@@ -13,7 +13,7 @@ scripts/bg.sh prelink env REFERENCE=out/kernel/current-hosted/reference.macho ke
 | `out/kernel-inputs/24A446/kernelcache.macho` | `scripts/image/kernel-inputs.sh` (the profile pins its SHA-256) |
 | `REFERENCE=FILE`, optional but worth 4,800 more paired functions (on the Mac: 299 fewer originals on the stub) | `XNU_FILESET_REFERENCE=1 HOSTED_OUT=<you> kernel/build-hosted.sh`: the same source as a RELEASE kernel with LTO and symbols, copied to `out/kernel/current-hosted*/reference.macho` (the tree's `build/xnu/fileset-reference/` has the original). Never booted; it need not be rebuilt for each kernel |
 
-| Output (`out/kernel/24A446/`) | |
+| Output (`out/kernel/24B156/` by default; `24A446` with `BUILD=24A446`) | |
 |---|---|
 | `kernel.kc` | the collection, about 96 MB (varies by build). Made from Apple's kexts: **never committed, never released** |
 | `kernel.kc.build.json` | the record: inputs and hashes, roots, each kext left out with its reason, the fileset entries, the rewrites, the AMFI pins, counts |
@@ -35,16 +35,15 @@ they were retired after every step's files and stdout were compared byte for byt
 (`tests/prelink/golden/`: the released kernel `326e2144` and the kernelcache alone, 2026-11-22; the Python chain's
 goldens were removed that day). Each Rust module carries its
 Python original's description. The build takes 14 s (Python: about two minutes) and needs neither `python3` nor
-`llvm-nm`; `llvm-mc` only with `X18=1`. XnuPrelink's checkout (`external/XnuPrelink`, pin `9b950f2`) is still read
-for its reviewed fixtures (`fixtures/`) only; the matcher signature, written into the pairing and checked by the
+`llvm-nm`; `llvm-mc` only with `X18=1`. XnuPrelink's checkout (`external/XnuPrelink`, pin `9b950f2`) was read
+for its reviewed fixtures (`fixtures/`) only (absent in this checkout; fallback `external/Droid-VM-UniXNU/kits/XnuPrelink`); the matcher signature, written into the pairing and checked by the
 emitter, is over the Rust matcher's version and those fixtures (until 2026-11-22 over XnuPrelink's Python sources
 too; the same `kernel.kc` either way); `matcher.rs`, `emit.rs` and `layout.rs` are ports of that pin and must follow
 it when it moves. The tools run by hand, not part of the build, are commands too since 2026-11-13 (they were
 `classes.py`, `unmapped.py`, `port-fixture.py`, `stubs-check.py`, `lead/imports.py` and `lead/between.py`; their
 output is frozen in `tools/oneios-tool/tests/prelinkpy`): `oneios-tool prelink classes`, `prelink unmapped`,
 `prelink port-fixture`, `prelink stubs-check KERNEL.KC`, `prelink lead-imports [--add] [--kext ID]` and
-`prelink lead-between NAME_A NAME_B [--add [NOTE]]` (each takes its script's arguments; the two lead tools read the
-files of this checkout or of `--repo CHECKOUT`, and write `kernel/prelink/lead/lead-reviewed.json`).
+`prelink lead-between NAME_A NAME_B [--add [NOTE]]` (`unmapped` takes `--xnuprelink --kernelcache --report` before its `ADDRESS`es; the lead tools hardcode 24A446 paths, take `--repo` only, and write `kernel/prelink/lead/lead-reviewed.json`).
 
 **The whole build in one process (2026-11-15): `oneios-tool prelink build`.** For the phone, which has no bash, and
 for the OneOS app's `oneios-tool serve` (its `prelink` request): the steps below with the same arguments and files,
@@ -70,15 +69,14 @@ on the phone.** Options and numbers: `tools/oneios-tool/README.md`, "prelink bui
    reference with ours, by strings, call graphs, vtables and, with `REFERENCE`, names of the RELEASE build.
 5. What the matcher left, inferred (each pair is listed in the report, `reviewed_applied.aligned`):
    - `prelink align`: by link order, ours inside a source file with the reference's function of the same name as the
-     shape (immediates, field offsets, named callees, strings), then the reference's own order. The error rate is
-     measured on known pairs with their pairing hidden and written into the output (2 % today);
+     shape (immediates, field offsets, named callees, strings), then the reference's own order. The holdout (known pairs, pairing hidden) is written into the output as `holdout{features,position:{right,wrong}}` — no `error_rate` field; about 3–4 % wrong on current outputs;
      `--explain ADDRESS` prints a window.
    - `prelink structors`: constructors and base destructors of classes that kexts subclass, by the vtable they store, and
      factories (`X::withFoo`) by the class they allocate and the init slot they call.
    - `prelink vtables`: every vtable paired by name, slot by slot (the public layouts are ABI). A slot overrides an
      order-inferred pair; its disagreements with other pairs are listed under `conflicts`.
-6. `prelink emit`: XnuPrelink's fileset emitter with our roots, the inferred pairs (slots and structors first) and the
-   reviewed records, which win (`reviewed-24A446-v54.json`: functions, data, one pointer site, the AMFI
+6. `prelink emit`: XnuPrelink's fileset emitter with our roots, the inferred pairs (slots and structors first), the
+   reviewed records, and over both the known-good pairs file (`--pairs --stubs`, below), which wins (`reviewed-24A446-v54.json`: functions, data, one pointer site, the AMFI
    initializer; each with evidence and a hash of the original bytes it was read from). Apple's kernel entry is
    replaced by ours, kexts stay where they are, the collection's header takes our kernel's CPU subtype (the loader
    compares them), and the kernel's `__DATA` becomes a root segment of its own (`__DATA_KERNEL`) at the end when it
@@ -98,18 +96,16 @@ rerun it only when that fixture changes. `prelink unmapped` names the original f
 kernel built with `ONEIOS_CRYPTO=original` has no such field: the emitter then seals nothing and the report says
 `"corecrypto_hmac_sha256": "none: no source corecrypto in the kernel"` (a OneiOS change to the port, not in
 XnuPrelink). With one field it does exactly what it did before. Such a kernel's collection is
-`OUT=out/kernel/24A446-nocc` in docs/building.md section 2.
+`OUT=out/kernel/<build>-release` in docs/building.md section 2 (there is no `nocc` name there).
 
 ## Which kexts (`prelink roots`)
 
 Every kext of the collection is a root, except one all of whose IOKit personalities attach to hardware xnuhost
 does not present (an Apple SoC block, I2C/SPI/SPMI part, RTBuddy/AFK/AOP endpoint, SEP endpoint, PCIe, USB,
-Thunderbolt, accessory port), and seven decided by hand (`FORCE_OUT`: `kec.pthread`, the SEP keystore and its two
-clients, the ANE HAL, FairPlayIOKit, and IOAudioCodecs, whose start waits for FairPlayIOKit; since 2026-11-25 also
-the sensor processor AppleSPU and the four kexts that link it, below). The profile's 31 roots are kept whatever their personalities. A left-out kext that a kept one
+Thunderbolt, accessory port), and fourteen decided by hand (`FORCE_OUT` in `roots.rs`: `kec.pthread`, the SEP keystore and its two clients, the ANE HAL, FairPlayIOKit, IOAudioCodecs, `com.apple.IOTextEncryptionFamily`, `com.apple.audio.TrustedClockingKEXT`, and since 2026-11-25 the sensor processor AppleSPU with the four kexts that link it, below). The profile's 31 roots are kept whatever their personalities. A left-out kext that a kept one
 links against returns for its code only, without personalities. FairPlayIOKit is out although it is not hardware
 (obfuscated calls through computed tables; reason in `prelink roots`). Since 2026-12-03 the opt-in software
-**FairPlayIOKit bridge** (series 0118, `oneios-tool kernel gen fairplay`, default off: `oneios-fairplay=1`) stands
+**FairPlayIOKit bridge** (series 0118, `oneios-tool kernel gen fairplay`, on by default: `oneios-fairplay=0` disables) stands
 the service back up in the kernel's own classes (the pattern of the software AppleKeyStore, 0022), so a boot can
 evaluate fairplayd's channel without the obfuscated kext (kernel/patches/oneios-hosted/fairplay/README.md). Today (2026-11-12): 319 in the kernelcache, 130
 roots, 150 in the closure (20 returned dependencies), 169 absent, 135 fileset entries (15 of the closure are codeless
@@ -200,7 +196,7 @@ scheduler's E -> P edges, 2026-11-23, `HOSTED_OUT=anim`): `out/kernel/anim-24A44
 ## AMFI and launch constraints
 
 - `early_security_init`: AMFI's kmod start does nothing here (NULL `_realmain`); its policy registration is the
-  eight-instruction wrapper at `0xfffffe00092329cc`, which `OSKext::start` calls through
+  eight-instruction wrapper at `0xfffffe00092329cc` (24A446; the 24B156 default build's is `0xfffffe000927b430`), which `OSKext::start` calls through
   `_NativePrelinkEarlySecurityInit` (`native-security-init.patch`). Evidence in the reviewed file.
 - AMFI's `PAGE_SHIFT_CONST` slot (`0xfffffe000812db68`) is bound to `unixnu_kernel_stack_shift`: the CoreEntitlements
   stack check assumes 16 KiB-aligned stacks.
@@ -305,7 +301,7 @@ Both Mac collections were booted on the S24 Ultra with the Mac runtime 0.1.7-dev
    `.original` stubs** of that collection pointed past it; in the phone's Linux-built `kernel.kc` of 2026-11-11 all
    507 point at their `.original` address. Cause: `b74ed7c` relocates only what the split-segment records name, and
    a branch to an absolute symbol has no record. Fixed by building with `external/XnuPrelink` at `9b950f2`.
-   `build.sh` now also keys the reused pairing on XnuPrelink's `fileset_match.py` (the newer emitter refuses a
+   `build.sh` now also keys the reused pairing on the Rust matcher's signature (version + fixtures; the newer emitter refuses a
    pairing made by the older matcher: "Pairing predates the current matching checks").
    `oneios-tool prelink stubs-check KERNEL.KC` checks every stub against its `.original` (507 good on the Linux and the
    `9b950f2` collection, 0 on the `b74ed7c` one).
@@ -327,12 +323,12 @@ The pairing of a kernelcache's imports must not move when the toolchain that bui
 it did: `fileset_match.py` pairs by code shape, and the Xcode 27.2 kernel and reference have other shapes than the
 Linux PC's. So the result of the pairing is now a committed list, and every build is checked against it.
 
-- `pairs-24A446.json`: 2,712 known-good pairs (2,465 functions, 247 data): every kext import of the collection that
+- `pairs-24A446.json`: 2,714 known-good pairs (2,465 functions, 249 data): every kext import of the collection that
   is bound, original -> our symbol, each with its `why`. `"leaf": true` marks an original that only computes registers
   and returns (`mov w0, #45; ret`): any of our functions with the same instructions is right for it.
   `"absent"` (a reason) marks a name that a kernel of the other toolchain does not define: without it, the original
   stays on the stub (below, "A Linux-built kernel against the list").
-- `stubs-24A446.json`: the 92 originals left on the panic stub and the 9 data targets left unpaired, each with its
+- `stubs-24A446.json`: the 92 originals left on the panic stub and the 7 data targets left unpaired, each with its
   reason, the kexts that import it and the count of call sites in their code.
 - `prelink emit --pairs --stubs` applies the list over the matcher, the inferred pairs and the reviewed records, and leaves
   the stub list unpaired. Names resolve to our kernel's **external** symbol: Xcode's kernel has local functions with
@@ -395,14 +391,14 @@ Per original import target of the 150-kext closure (functions and data):
 
 ### What is still on the stub (`stubs-24A446.json`)
 
-Every one of the 92 functions and 9 data has callers in kext code; none was called in the Linux boot to the Home
+Every one of the 92 functions and 7 data has callers in kext code; none was called in the Linux boot to the Home
 Screen, where all of them were on the stub or unpaired too. That is the evidence, not a proof for every later path:
 - 56 are Tightbeam, the exclaves IPC (`tb_*` names): this kernel has no `tb_*` function and no exclaves. Importers:
   AppleALSColorSensor, AppleFirmwareKit, AppleH16ANEInterface, ExclavesAudioKext, on their exclave paths.
-- 8 are imported only by kexts that never start (personalities dropped: RTBuddy, AppleSEPManager, ApplePTD,
+- 9 are imported only by kexts that never start (personalities dropped: RTBuddy, AppleSEPManager, ApplePTD,
   AppleEmbeddedAudio, AppleHIDTransport, IOSerialFamily, AppleSMC).
 - 1 is `0xfffffe000b271b70` (above: the lead's record contradicted by the code).
-- 36 (functions and data) are not chosen yet: the names between their neighbours in the import tables are several (`prelink lead-imports` prints
+- 34 (functions and data) are not chosen yet: the names between their neighbours in the import tables are several (`prelink lead-imports` prints
   them) and the code has not told them apart. A stub panic from one of these names it (`prelink unmapped`); its pair goes
   into the list.
 
@@ -487,12 +483,10 @@ the HMACs), `prelink audit` 3 s, the record and the chunk hashes 1 s.
   **Still out of order and left**: `OSAction::SetAbortedHandler`/`Create_Impl` (DriverKit, not used here), the data `gIOCommandPoolSizeKey`
   and `gIOKitDebug` (one table each), and 17 of the matcher's `pure-leaf` pairs: functions whose whole body is
   `ret` or `mov w0, #N; ret` given to some other function with the same body. Those return what Apple's returned
-  whatever their name. One of them is deliberately left: `0xfffffe000ab827b8` returns 0 and is imported by 17
+  whatever their name. `0xfffffe000ab827b8` was deliberately left at writing (returns 0, imported by 17 kexts where `kern_config_is_development` sorts); it is paired now
   kexts where `kern_config_is_development` sorts; bound to this DEVELOPMENT kernel's function it would answer
   true and switch the kexts' debug paths on.
-- Not paired on purpose: `0xfffffe000abcf114` (AMFI, IOSurface; frees through a zone *view* in x0 where this
-  source's `kern_os_zfree` takes a zone: the argument differs, so it stays on the stub until a caller shows what
-  it passes) and `0xfffffe000b0dbf28` (sandbox; no counterpart in this source).
+- Not paired on purpose at writing: `0xfffffe000abcf114` and `0xfffffe000b0dbf28` (both paired now: `_kern_os_zfree` and `_vnode_is_rsr`).
 - What the import order cannot do: tell two names apart that sort between the same neighbours, such as the
   overloads of one method. `0xfffffe000b391b04` was first recorded as `IOReportLegend::addLegendEntry` and is
   `addReporterLegend(IOReporter *, const char *, const char *)`: IOHIDFamily's source names the call, and with the
@@ -551,7 +545,7 @@ oneios-tool prelink build --kernel out/kernel/current-hosted-release/xnu.macho \
 24B156's kernelcache (`out/kernel-inputs/24B156/kernelcache.macho`, SHA-256 `f6f31ac4...e9a5939`,
 xnu-13432.42.3) has the same 301 fileset entries as 24A446's, at other addresses. Every record of this folder and of
 the board archives that names an original address is per build (`*-24A446*`, `*-24B156*`); `build.sh` takes
-`BUILD=24B156` (its kernelcache, profile `ios-27.2.1-24B156`, pairs, stubs and reviewed files) and `KERNEL=` a hosted
+`BUILD=24B156` (the default since 2026-12-04; its kernelcache, profile `ios-27.2.1-24B156`, pairs, stubs and reviewed files) and `KERNEL=` a hosted
 kernel built with `ONEIOS_OS_PROFILE=ios-27.2.1-24B156` (docs/building.md 2). One `xnu.macho` cannot serve both: the
 board archives compile the original classes' addresses into it.
 
@@ -626,11 +620,10 @@ How the 24B156 files were made, and how to make them for a next build:
   neighbours, and the answer goes into the reviewed file. When the "from" address is inside our kernel, a kernel
   function made a virtual call on a kext's object: the slot names the method. Unpaired *data* keeps its
   collection address, which is some other object of our kernel: a wrong read, not a panic.
-- **Inferred pairs can be wrong** (2 % of the order pairs on known functions; three seen in the boot so far, each
+- **Inferred pairs can be wrong** (holdout wrong about 3–4 % on current outputs, see align above; three seen in the boot so far, each
   now a reviewed record). XnuPrelink's own order rule also made one (`lck_mtx_gate_close`). A strange fault in a
   kernel function reached from a kext is worth one `prelink unmapped --target` look at the caller's pair.
 - The class list (`abi/original-classes.json` of the iPad profile); `x18` use in kexts is not checked by default
   (`X18=1 build.sh`, slow).
-- `prelink record` fails when `OUT` resolves outside the repository it runs from (a worktree with `out` as a symbolic
-  link): `work/kernel.kc` is complete by then.
-- The phone run of the Mac collection: "On the phone (2026-11-12, prelink)" above.
+- `prelink record` falls back to the absolute `OUT` path when it resolves outside the repository (a worktree with `out` as a symbolic link); it does not fail.
+- The phone run of the Mac collection: done 2026-11-12 (Home Screen reached), see "On the phone (2026-11-12, prelink)" above.
