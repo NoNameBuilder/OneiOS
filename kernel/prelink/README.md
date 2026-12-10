@@ -15,9 +15,11 @@ scripts/bg.sh prelink env REFERENCE=out/kernel/current-hosted/reference.macho ke
 
 | Output (`out/kernel/24A446/`) | |
 |---|---|
-| `kernel.kc` | the collection, 93 MB. Made from Apple's kexts: **never committed, never released** |
+| `kernel.kc` | the collection, about 96 MB (varies by build). Made from Apple's kexts: **never committed, never released** |
 | `kernel.kc.build.json` | the record: inputs and hashes, roots, each kext left out with its reason, the fileset entries, the rewrites, the AMFI pins, counts |
 | `kernel.kc.prelink.json` | the emitter's report: per kext, the original kernel functions bound to the panic stub (`stubbed`) and the data left unpaired (`missing`) |
+| `kernel.kc.hashes` | the collection's chunk hash list (`OIHL1`, 1 MiB chunks; `docs/image-format.md` section 4) |
+| `kernel.kc.binds.json` | every import's binding (see the binds step below) |
 
 A build takes about 80 s on the Linux PC; on the Mac 45 s cold (mac-kernel's figure, before the audit step) and 19 s warm (the pairing is reused while the
 kernel, the kernelcache, the reference and XnuPrelink's matcher are the same). A new kernel needs a new `kernel.kc`: every native address in it is that kernel's.
@@ -53,7 +55,7 @@ run at the same time there (`native-input` and `merge-reviewed` beside `roots` a
 Linux-built kernel `13ed0b70` (`tools/oneios-tool/tests/prelink/compare-build.sh`): `kernel.kc` `ffbe95f7` from
 `build.sh`, from `prelink build` with one thread and with four, and from `serve`; 24 of 24 files the same; 13.7 s
 (`build.sh`) and 11.7 s (`prelink build`) on 4 CPUs. `prelink record` takes `--no-git`, `--oneios-commit` and
-`--xnuprelink-commit` for a host without git (the record's two commits are then the ones given, or null). **Not run
+`--xnuprelink-commit` for a host without git (`--no-git` needs `--repo` naming the checkout; the record's two commits are then the ones given, or null). **Not run
 on the phone.** Options and numbers: `tools/oneios-tool/README.md`, "prelink build, and the threads".
 
 1. `prelink native-input`: the kernel's weak-lookup binds resolved to its own definitions (Linux's ld64 left one,

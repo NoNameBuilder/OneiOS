@@ -161,6 +161,57 @@ fn image_set() {
     list[40] ^= 1;
     rig.put("os.img.hashes", &list);
 
+    // header rules: each mutated list is rehashed into the manifest, so Verify::open reaches the header parse
+    let hdr = |chunk: u64, count: u64| {
+        let mut v = vec![0u8; 32 + 32 * count as usize];
+        v[..5].copy_from_slice(b"OIHL1");
+        v[8..12].copy_from_slice(&(chunk as u32).to_le_bytes());
+        v[12] = 1;
+        v[16..24].copy_from_slice(&(IMAGE as u64).to_le_bytes());
+        v[24..32].copy_from_slice(&count.to_le_bytes());
+        v
+    };
+    let swap = |m: &str, old: &[u8], new: &[u8]| {
+        m.replace(
+            &format!("\"path\": \"os.img.hashes\", \"size\": {}, \"sha256\": \"{}\"", old.len(), hex(&sha256(old))),
+            &format!("\"path\": \"os.img.hashes\", \"size\": {}, \"sha256\": \"{}\"", new.len(), hex(&sha256(new))),
+        )
+    };
+    let mut bad_magic = list.clone();
+    bad_magic[0] = b'X';
+    let mut bad_algo = list.clone();
+    bad_algo[12] = 2;
+    let mut bad_size = list.clone();
+    bad_size[16..24].copy_from_slice(&((IMAGE + 1) as u64).to_le_bytes());
+    let mut bad_count = list.clone();
+    bad_count[24] = 4;
+    bad_count.resize(32 + 4 * 32, 0);
+    let cases = [
+        bad_magic,
+        bad_algo,
+        hdr(2048, 1280),      // chunk < 4096
+        hdr(32 << 20, 1),     // chunk > 16 MiB (the tool reader accepts this; the runtime does not)
+        hdr(4352, 603),       // chunk not 512-aligned
+        bad_size,             // header size != manifest size
+        bad_count,            // count != ceil(size / chunk)
+        list[..16].to_vec(),  // truncated header
+        list[..100].to_vec(), // digest section short
+    ];
+    let manifest0 = fs::read_to_string(dir.join("manifest.json")).unwrap();
+    let mut manifest = manifest0.clone();
+    let mut current = list.clone();
+    for (n, bad) in cases.into_iter().enumerate() {
+        rig.put("os.img.hashes", &bad);
+        manifest = swap(&manifest, &current, &bad);
+        assert!(manifest.contains(&hex(&sha256(&bad))), "manifest rehash case {n}");
+        rig.put("manifest.json", manifest.as_bytes());
+        let set2 = ImageSet::load(&dirs).unwrap().unwrap();
+        assert!(Verify::open(&set2, set2.role("os").unwrap()).is_err(), "bad header case {n} accepted");
+        current = bad;
+    }
+    rig.put("os.img.hashes", &list);
+    rig.put("manifest.json", manifest0.as_bytes());
+
     // the trust cache sidecar: three of Apple's modules and the owner's (two CDHashes, the repeated one once)
     let blob = set.trustcaches().unwrap();
     assert!(xnuloader::boot::trustcaches_valid(&blob));

@@ -368,6 +368,47 @@ mod tests {
     }
 
     #[test]
+    fn header_rejections() {
+        let tmp = Tmp::new("hashes-header");
+        let data = noise(4096 * 5 + 123, 7);
+        let image = tmp.write("a.img", &data);
+        let hashes = tmp.path("a.img.hashes");
+        write_hashes(&image, &hashes, 4096).unwrap();
+        let raw = std::fs::read(&hashes).unwrap();
+        let bad_header = |bytes: &[u8]| {
+            let p = tmp.write("bad.hashes", bytes);
+            matches!(read_hashes(&p), Err(Fail::Error(m)) if m.ends_with("bad chunk hash list header"))
+        };
+        let mut wrong = raw.clone();
+        wrong[0] = b'X'; // bad magic
+        let p = tmp.write("bad.hashes", &wrong);
+        assert!(matches!(read_hashes(&p), Err(Fail::Error(m)) if m.ends_with("not a chunk hash list")));
+        wrong = raw.clone();
+        wrong[12] = 2; // algo != SHA-256
+        assert!(bad_header(&wrong));
+        wrong = raw.clone();
+        wrong[8..12].copy_from_slice(&0u32.to_le_bytes()); // chunk 0
+        assert!(bad_header(&wrong));
+        // chunk < 4096 and non-power-of-two, with count and length kept consistent so only the chunk rule fires
+        for (chunk, count) in [(2048u64, 11u64), (6144, 4)] {
+            let mut v = header(chunk, data.len() as u64);
+            v.resize(32 + 32 * count as usize, 0);
+            assert!(bad_header(&v), "chunk {chunk}");
+        }
+        assert!(bad_header(&raw[..40])); // digest section truncated, header intact
+        assert!(write_hashes(&image, &tmp.path("z.hashes"), 0).is_err());
+        assert!(write_hashes(&image, &tmp.path("z.hashes"), u32::MAX as u64 + 1).is_err());
+        // check_hashes: the image is shorter than its list says
+        let short = tmp.write("short.img", &data[..100]);
+        match check_hashes(&short, &hashes) {
+            Err(Fail::Error(m)) => {
+                assert!(m.ends_with(&format!("100 bytes, its hash list says {}", data.len())), "{m}")
+            }
+            _ => panic!("a size-mismatched image passed check_hashes"),
+        }
+    }
+
+    #[test]
     fn sizes_around_the_segment() {
         let tmp = Tmp::new("hashes-sizes");
         // empty, one byte, exactly one chunk, several segments with a short tail, a chunk larger than a segment
