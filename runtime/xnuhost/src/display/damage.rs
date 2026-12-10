@@ -2,8 +2,9 @@
 //! Damage for the DRM copy path: what of the panel's next buffer is older than the frame.
 //!
 //! The guest's blob flush names a rectangle, but SurfaceFlinger flushes the whole scanout for a moving clock, so the
-//! rectangle is only a hint. The copy thread hashes the guest's frame in tiles from one copy to the next and copies
-//! what actually changed (`DamageTrack` in display.rs); the KMS buffer chain keeps, per buffer, the union of the
+//! rectangle is only a hint for full-frame flushes. The copy thread hashes those in tiles from one copy to the next and copies
+//! what actually changed; a partial flush (at most half the frame, `partial_guest_damage`) is copied from its
+//! guest rectangle directly and leaves the baseline invalid for the next hashed frame (`DamageTrack` in display.rs); the KMS buffer chain keeps, per buffer, the union of the
 //! damage since that buffer was last written (`DamageSet`, here), because with four rotating buffers a frame must
 //! also copy what its buffer missed while the others were on the panel.
 //!
@@ -173,6 +174,23 @@ pub(crate) fn changed_tiles(
     d
 }
 
+/// Whether the guest's flush damage is a partial rectangle worth trusting directly: non-empty, inside the
+/// frame, and at most half the frame by bounding box. The sync writers already trust this rectangle; the async
+/// path hashes only the flushes that name (nearly) the whole frame, where SurfaceFlinger flushes everything and
+/// the hash finds the real change. A frame copied this way leaves the tile baseline invalid, so the next hashed
+/// frame rehashes from scratch and repairs any drift whole.
+pub(crate) fn partial_guest_damage(damage: DamageSet, w: u32, h: u32) -> bool {
+    if damage.is_empty() || w == 0 || h == 0 {
+        return false;
+    }
+    let (x, y, rw, rh) = damage.bbox();
+    rw > 0
+        && rh > 0
+        && x.saturating_add(rw) <= w
+        && y.saturating_add(rh) <= h
+        && u64::from(rw) * u64::from(rh) <= (u64::from(w) * u64::from(h)) / 2
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,6 +247,18 @@ mod tests {
         new[5] = 2; // last tile: 128..192 x 64..100 (the bottom row is 36 px, the rightmost tile is not clipped)
         let d = changed_tiles(&old, &new, tx, ty, 64, 200, 100);
         assert_eq!(d.bbox(), (128, 64, 64, 36));
+    }
+
+    #[test]
+    fn partial_guest_damage_bounds() {
+        assert!(!partial_guest_damage(DamageSet::full(1440, 3120), 1440, 3120));
+        assert!(partial_guest_damage(DamageSet::from_rect((0, 0, 64, 64)), 1440, 3120));
+        // exactly half the frame is partial, more than half is not
+        assert!(partial_guest_damage(DamageSet::from_rect((0, 0, 720, 3120)), 1440, 3120));
+        assert!(!partial_guest_damage(DamageSet::from_rect((0, 0, 721, 3120)), 1440, 3120));
+        assert!(!partial_guest_damage(DamageSet::EMPTY, 1440, 3120));
+        assert!(!partial_guest_damage(DamageSet::from_rect((1400, 0, 64, 64)), 1440, 3120), "outside the frame");
+        assert!(!partial_guest_damage(DamageSet::from_rect((0, 0, 64, 64)), 0, 3120));
     }
 
     #[test]

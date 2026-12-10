@@ -136,7 +136,7 @@ fn host_device() {
             && t[0].takeover
     );
     // Galaxy S25 Ultra: keeps metal2vulkan-rt / camera / pen=auto / encoder=auto / 1440x3120@120 + oneios-fault-around=8;
-    // since 2026-12-08 the cooler @3x frame (1179x2556 @3x subtype 2556 corner-radius 19 at 60 Hz, gpu-level=deadline) and the earlier step.
+    // since 2026-12-08 the cooler @3x frame (1179x2556 @3x subtype 2556 corner-radius 19, gpu-level=deadline) and the earlier step; hz=120 since the owner-directed 120fps default (2026-12-10).
     let s25u = host_find("galaxy-s25-ultra").unwrap();
     assert!(
         s25u.config.contains(&"panel-fallback=1440x3120@120")
@@ -146,7 +146,7 @@ fn host_device() {
                 "scale=3",
                 "artwork-subtype=2556",
                 "corner-radius=19",
-                "hz=60",
+                "hz=120",
                 "gpu-level=deadline",
                 "thermal-cap-uclamp-max=320",
             ]
@@ -159,11 +159,13 @@ fn host_device() {
             && s25u.config.iter().any(|c| c.starts_with("boot-args-add=") && c.contains("oneios-fault-around=8"))
             && s25u.takeover
     );
-    // Galaxy S25 / S25+: oneios-fault-around=8 [I] from the Ultra row's [F] above (hosted 0046+0050, "on SM8750").
+    // Galaxy S25 / S25+: oneios-fault-around=8 [I] from the Ultra row's [F] above (hosted 0046+0050, "on SM8750");
+    // hz=120 pinned on all S25 rows (owner-directed 120fps default, 2026-12-10).
     for name in ["galaxy-s25", "galaxy-s25-plus"] {
         let d = host_find(name).unwrap();
         assert!(
-            d.config.iter().any(|c| c.starts_with("boot-args-add=") && c.contains("oneios-fault-around=8")),
+            d.config.contains(&"hz=120")
+                && d.config.iter().any(|c| c.starts_with("boot-args-add=") && c.contains("oneios-fault-around=8")),
             "{name}"
         );
     }
@@ -274,7 +276,7 @@ fn host_device() {
     );
     // Guest frame [I] from the Ultra row (same panel); corner-radius deliberately unset [U].
     assert!(
-        ["width=1179", "height=2556", "scale=3", "artwork-subtype=2556", "hz=60"]
+        ["width=1179", "height=2556", "scale=3", "artwork-subtype=2556", "hz=120"]
             .iter()
             .all(|k| s25p.config.contains(k))
             && !s25p.config.iter().any(|c| c.starts_with("corner-radius="))

@@ -1777,14 +1777,14 @@ fn host_device() {
         assert!(c.host.is_none() && c.host_line.contains("unknown phone (read: no property area)"));
         assert_eq!(host_clear(c), off);
     }
-    // The S25 Ultra: 1440x3120@120 panel fallback, a 1179x2556 @3x frame (subtype 2556, corner-radius 19) at 60 Hz, built-in side keys, deferred libmalloc reclaim, background job
+    // The S25 Ultra: 1440x3120@120 panel fallback, a 1179x2556 @3x frame (subtype 2556, corner-radius 19) at 120 Hz (owner-directed 120fps default), built-in side keys, deferred libmalloc reclaim, background job
     // disables, S Pen, hardware encoder, and SoC thermal + Oryon CPU placement environment defaults (set by the
     // session, not here).
     let props = host_props(&dir, "s25u", "SM-S938B", "SM8750");
     let c = rig.finish(Some(&props), None, None).unwrap();
     assert!(c.host == find("galaxy-s25-ultra"));
     assert_eq!(c.panel_fallback, Some(PanelMode { width: 1440, height: 3120, hz: 120 }));
-    assert_eq!((c.width, c.height, c.scale, c.hz), (1179, 2556, 3, 60));
+    assert_eq!((c.width, c.height, c.scale, c.hz), (1179, 2556, 3, 120));
     assert_eq!((c.artwork_subtype, c.corner_radius), (2556, 19));
     assert_eq!(c.pen, Pen::Auto);
     assert_eq!(c.encoder, Encoder::Auto);
@@ -1803,7 +1803,7 @@ fn host_device() {
     );
     assert!(
         c.host_line.contains(
-            "; defaults: panel-fallback=1440x3120@120, width=1179, height=2556, scale=3, artwork-subtype=2556, corner-radius=19, hz=60, boot-args-add=oneios-hid-buttons-builtin=1 oneios-button-haptics=1 oneios-malloc-reclaim=backboardd,SpringBoard"
+            "; defaults: panel-fallback=1440x3120@120, width=1179, height=2556, scale=3, artwork-subtype=2556, corner-radius=19, hz=120, boot-args-add=oneios-hid-buttons-builtin=1 oneios-button-haptics=1 oneios-malloc-reclaim=backboardd,SpringBoard"
         ) && c.host_line.contains("thermal-cap-uclamp-max=320, thermal-cap-dwell-ms=120000, clocks-top=oneui, ONEIOS_THERMAL_SOC_TRIPS=1, ONEIOS_THERMAL_SOC_SAMPLES=3, ONEIOS_THERMAL_SKIN=39,42,44,46,47"),
         "{}",
         c.host_line
@@ -1859,7 +1859,7 @@ fn host_device() {
     assert!(c.boot_args.contains("oneios-malloc-reclaim=backboardd,SpringBoard"));
     assert!(c.hw.choose(Bridge::Thermal, Backend::Unset).0 == Backend::Treble && c.hw.fallback_allowed());
     assert!(
-        c.host_line.contains("; defaults: panel-fallback=1080x2340@120, corner-radius=34, boot-args-add=")
+        c.host_line.contains("; defaults: panel-fallback=1080x2340@120, hz=120, corner-radius=34, boot-args-add=")
             && c.host_line
                 .contains("thermal-cap-uclamp-max=320, thermal-cap-dwell-ms=60000, ONEIOS_THERMAL_SOC_TRIPS=1")
             && c.host_line.contains("ONEIOS_THERMAL_SKIN=39,42,44,46,47"),
@@ -1896,6 +1896,7 @@ fn host_device() {
     c.boot_args_add.clear();
     c.boot_args = DEFAULT_BOOT_ARGS.to_owned();
     c.panel_fallback = None;
+    c.hz = off.hz;
     c.corner_radius = 0;
     c.encoder = Encoder::Off;
     c.session_mode = SessionMode::Hosted;

@@ -11,7 +11,8 @@ thermal policy, or replace the GPU backend. The optional blur experiment require
 - Keep small disjoint damage separate as pending frames are replaced or scanout buffers become
   stale. Copy each retained region before one flip. If damage exceeds the bounded region set, use its
   bounding rectangle. The asynchronous DRM copy path takes its damage from 64x64 tile hashes of the
-  guest's scanout against the frame on the panel, not from the guest's flush rectangle: an unchanged
+  guest's scanout against the frame on the panel for full-frame flushes (a partial guest flush, at most half
+  the frame, is copied from its rectangle directly and leaves the baseline invalid): an unchanged
   frame is neither copied nor flipped, and only changed tiles are copied. A sync (2D/Camera) frame and
   a fallback to `DIRTYFB` invalidate that baseline so the next frame is copied whole. The `DIRTYFB`
   path copies the disjoint rectangles (the Dirty branch splits even for synchronous writers); the bounding-region rule holds on the flip/SetCrtc path.

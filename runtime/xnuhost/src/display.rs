@@ -227,7 +227,7 @@ enum Present {
 }
 
 /// Rectangles and their unions for the copy path (damage.rs); `Rect` is a rectangle (x, y, w, h), w or h 0: none.
-use self::damage::{changed_tiles, DamageSet, Rect};
+use self::damage::{changed_tiles, partial_guest_damage, DamageSet, Rect};
 
 mod damage;
 
@@ -4651,7 +4651,12 @@ fn drm_copy_main() {
         let mut hashed = false;
         let trackable =
             job.size == (d.frame.width, d.frame.height) && u64::from(job.stride) >= u64::from(job.size.0) * 4;
-        if trackable {
+        // A partial guest flush needs no tile hash (about 1.5 ms at 1440x3120): copy its rectangle directly, as
+        // the sync writers do. `hashed` stays false, so the copy below leaves the baseline invalid and the next
+        // full-frame flush rehashes and repairs any drift whole. The unchanged-frame skip is lost for partial
+        // flushes only (a copied 64x64 tile is 16 KiB).
+        let partial = trackable && partial_guest_damage(job.damage, d.frame.width, d.frame.height);
+        if trackable && !partial {
             let same_geometry = track.prepare(job.size.0, job.size.1, job.stride);
             track.scratch.fill(0);
             hashed = crate::virtio_gpu::blob_tile_hashes(
@@ -4665,6 +4670,8 @@ fn drm_copy_main() {
             if same_geometry && track.valid && hashed {
                 candidate = track.diff();
             }
+        } else if partial {
+            candidate = job.damage;
         } else {
             // Not the frame the tile grid describes (another resolution, a stride that cannot hold it): copy it all
             // and start the baseline over with the next frame of this size.
@@ -4674,7 +4681,11 @@ fn drm_copy_main() {
         // without taking drm_write. A stale baseline must force a full repair, even for identical pixels.
         let (epoch, damage) = {
             let drm = lock_drm(m);
-            (drm.damage_epoch, track.damage_at_epoch(drm.damage_epoch, candidate, full))
+            let epoch = drm.damage_epoch;
+            // Partial path: the guest rectangle is the damage (the epoch only guards the tile baseline, which
+            // this frame invalidates anyway; a mode switch mid-copy is repaired whole by the next hashed frame).
+            let damage = if partial { candidate } else { track.damage_at_epoch(epoch, candidate, full) };
+            (epoch, damage)
         };
         if damage.is_empty() {
             // Nothing on the panel changes: no copy, no KMS commit, no dma-buf framebuffer made. The guest's flush is

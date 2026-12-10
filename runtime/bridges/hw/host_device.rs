@@ -167,13 +167,11 @@ static TABLE: [HostDevice; 13] = [
     //   them, so it needs a kernel with hosted 0130 (4096 bytes); on an older kernel xnuhost drops these two labels first
     //   (config::fit_old_kernel) and logs them. Not booted yet.
     // Heat & scaling (2026-12-08, issue #121's SM-S938B v0.1.64..v0.1.66 logs):
-    // - width=1179 height=2556 scale=3 artwork-subtype=2556 corner-radius=19 hz=60: v0.1.65/v0.1.66's 880x1912 @2x
+    // - width=1179 height=2556 scale=3 artwork-subtype=2556 corner-radius=19 hz=120 (owner-directed 120fps default, 2026-12-10; was hz=60 for pixel savings — rollback: hz=60): v0.1.65/v0.1.66's 880x1912 @2x
     //   paired artwork-scale-factor=2 with artwork-device-subtype=2868 (a @3x iPhone Pro Max subtype), shrinking the
     //   status-bar Wi-Fi/battery icons beside an oversized clock (issue #121). 1179x2556 @3x (393x852 pt, iPhone Pro
     //   native @3x subtype 2556, same 9:19.5 aspect ratio as 1440x3120) fixes status-bar metrics (as proven on iOS 27
-    //   Galaxy S26) while keeping 33% fewer pixels than QHD+ at 60 Hz (66% fewer pixels/s than 1440x3120@120).
-    //   Users can opt into full 1440x3120 or 120 Hz in OneOS -> Switches -> Display (display-resolution=native,
-    //   display-hz=120) without editing xnuhost.conf by hand.
+    //   Galaxy S26) while keeping 33% fewer pixels than QHD+ per frame. Full 1440x3120 stays opt-in (display-resolution=native in OneOS -> Switches -> Display); hz=60 there rolls back the 120 Hz default.
     // - gpu-level=deadline (the built-in default; was the S24 Ultra's hold + gpu-anim-hold-ms=1200): Adreno 830 drew
     //   a frame in 1.2-1.5 ms at its top 1200 MHz, yet hold kept every frame there ("frames 879, at the top 879").
     // - ONEIOS_THERMAL_SKIN=39,42,44,46,47 and thermal-cap-uclamp-max=320: the step (SLEEPING) from a 47 C case
@@ -193,7 +191,7 @@ static TABLE: [HostDevice; 13] = [
             "scale=3",
             "artwork-subtype=2556",
             "corner-radius=19",
-            "hz=60",
+            "hz=120",
             "boot-args-add=oneios-hid-buttons-builtin=1 oneios-button-haptics=1 oneios-malloc-reclaim=backboardd,SpringBoard oneios-icons-generation=8 oneios-disable-jobs-add=com.apple.mediaanalysisd,com.apple.mediaanalysisd.service,com.apple.intelligenceflowd,com.apple.intelligenceplatformd,com.apple.PerfPowerServices,com.apple.biomed,com.apple.modelcatalogd oneios-airfair-deadline=1 oneios-gpu-role=1 oneios-screenrec=1 oneios-prewarm=1 oneios-prewarm-archive=1 oneios-prox=1 oneios-baro=1 oneios-fault-around=8",
             "pen=auto",
             "encoder=auto",
@@ -235,6 +233,7 @@ static TABLE: [HostDevice; 13] = [
         platforms: &["sun"],
         config: &[
             "panel-fallback=1080x2340@120",
+            "hz=120",
             // The panel's rounded corners: 34 dp in the stock ROM's own framework overlay (102 px at @3x; NoNameBuilder/OneiOS 120df342).
             "corner-radius=34",
             // Side keys and power key as built-in Consumer Control buttons (NoNameBuilder/OneiOS 23b9b85f) + flagship thermal/efficiency defaults.
@@ -292,13 +291,13 @@ static TABLE: [HostDevice; 13] = [
         platforms: &["sun"],
         config: &[
             "panel-fallback=1440x3120@120",
-            // Guest frame [I]: the Ultra row's set for the same 1440x3120 panel (1179x2556 @3x, subtype 2556, 60 Hz);
+            // Guest frame [I]: the Ultra row's set for the same 1440x3120 panel (1179x2556 @3x, subtype 2556, hz=120 as on Ultra);
             // corner-radius stays unset [U] (unmeasured on this panel). Rollback: drop the five lines.
             "width=1179",
             "height=2556",
             "scale=3",
             "artwork-subtype=2556",
-            "hz=60",
+            "hz=120",
             // oneios-fault-around=8 at the string's end [I]: as on galaxy-s25 (the Ultra row's [F], hosted 0046+0050). Rollback: drop it.
             "boot-args-add=oneios-hid-buttons-builtin=1 oneios-button-haptics=1 oneios-malloc-reclaim=backboardd,SpringBoard oneios-icons-generation=8 oneios-disable-jobs-add=com.apple.PerfPowerServices,com.apple.mediaanalysisd,com.apple.mediaanalysisd.service,com.apple.intelligenceflowd,com.apple.intelligenceplatformd oneios-airfair-deadline=1 oneios-gpu-role=1 oneios-screenrec=1 oneios-prewarm=1 oneios-prewarm-archive=1 oneios-prox=1 oneios-baro=1 oneios-fault-around=8",
             "hw-backend-haptics=treble",

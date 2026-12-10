@@ -553,7 +553,7 @@ blob_full=F blob_partial=P blob_invalid_or_empty=I` reusing the copy's monotonic
 from `YMGPwcca/OneiOS` `45e51953`; host-tested in `virtio_gpu::tests::flush_note_reuses_timestamps_and_logs_display_damage`,
 not yet booted). Since 2026-12-10 the DRM copy thread hashes the scanout in 64x64 tiles against the frame on the panel
 (`virtio_gpu::blob_tile_hashes`, one pass over the blob, row padding not hashed): an unchanged frame is neither copied
-nor flipped, a local change copies only its tiles (`display/damage.rs`; the guest's flush rectangle is only a hint),
+nor flipped, a local change copies only its tiles (`display/damage.rs`; a partial guest flush, at most half the frame, is copied from its rectangle directly without hashing and leaves the baseline invalid for the next hashed frame, full-frame flushes hash),
 and each buffer still takes the union of the damage since it was last written. A sync (console/2D/Camera) frame, or
 the fallback to `DIRTYFB`, invalidates the tile baseline so the repair is a whole frame; `DIRTYFB` copies the disjoint
 tiles, only synchronous writers keep one rectangle. The same line ends with `damage: N% copied, M frames skipped`.
