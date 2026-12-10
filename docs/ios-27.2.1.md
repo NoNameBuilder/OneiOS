@@ -3,6 +3,7 @@
 The owner's goal (2026-11-25): iOS 27.2.1 (24B156, iPhone18,2, the only build Apple signs since 2026-11-09) as a
 build the user can select on the S24 Ultra and every phone the app offers iOS 27 on (not the A56), with 27.0.1
 (24A446) the default and first choice until a phone boot of 27.2.1 passes. One runtime release serves both.
+(Flipped 2026-12-04: 24B156 is the hosted default and the phone boots 27.2.1 — `kernel/build-hosted.sh`.)
 
 ## State at the hand-off of 2026-11-25
 
@@ -108,6 +109,8 @@ Left 3 and 4 done (2026-11-25, on `ios272/userland`, which has `ios272/base` mer
   kernel/build-hosted.sh` (457 s): `xnu-12377.121.6-ios-27.2.1-24B156-23df94f24c01`, 24,718,272 bytes, SHA-256
   `3439037c...a9f0`, releasable; every board archive says "bound at its 24B156 iPhone18,2 addresses", the display's
   parent size 0x1de0. The same kernel series as main's pinned 24A446 kernel `5966e71ce2aa`.
+  (That is the 2026-11-25 build; current pins in `kernel/release-kernel.txt`: 24A446 `…7343d382388a`,
+  24B156 `…53fdcda649a7`.)
 - **Its collection**: `BUILD=24B156 kernel/prelink/build.sh` -> `09df2833...` (96,698,368 bytes): audit 0 failures,
   `stubs-check` 666 good, 0 bad, after the 10 left-outs were settled (kernel/prelink/README.md "Another build").
 - **The app's pairing files**: `oneios-tool app kb 24B156` wrote the fork's `assets/kb-24B156/`; `prelink build`
@@ -120,8 +123,9 @@ Left 3 and 4 done (2026-11-25, on `ios272/userland`, which has `ios272/base` mer
   built (`out/userland-u272/24B156`, the checks PASS); the capture plug-in has no per-build address and is shared.
 - **The app** (fork `ios272/app`, merged with `oneios` `99a7b0e`, then `oneios` fast-forwarded to it: `1311a47`, the
   `app` pin here): Make iOS image offers "iOS 27.0.1 (24A446), tested" first and "iOS 27.2.1 (24B156), new: not booted
-  yet" second; its `assets/kb-24B156/` from `oneios-tool app kb 24B156`; `./gradlew test --rerun-tasks`: 754 tests, 0
+  yet" second (that app is old; 27.2.1 has since booted on the phone); its `assets/kb-24B156/` from `oneios-tool app kb 24B156`; `./gradlew test --rerun-tasks`: 754 tests, 0
   failures (80 skipped).
 
-Not done: no phone boot (the phone is not on this laptop); the 24B156 kernel is uploaded and pinned (2026-11-25: `kernel/publish.sh --hosted ios272 --upload`, SHA-256
-`4d429519…`, the second line of `kernel/release-kernel.txt`; [releases.md](releases.md)); since then rebuilt from main `0f4ad03` as `1ff040fc5c9b` and released in **v0.1.29** with the app 0.5.93, which offers 27.2.1 (v0.1.28 had the kernel but the old app). Next: a phone boot of 27.2.1 (the steps above).
+Not done then: no phone boot (the phone was not on that laptop); done since — the phone booted 27.2.1 (2026-12-04/06,
+[kernel/prelink/README.md](../kernel/prelink/README.md)); the 24B156 kernel is uploaded and pinned (2026-11-25: `kernel/publish.sh --hosted ios272 --upload`, SHA-256
+`4d429519…`, the second line of `kernel/release-kernel.txt` then; current pin `53fdcda649a7`; [releases.md](releases.md)); since then rebuilt from main `0f4ad03` as `1ff040fc5c9b` and released in **v0.1.29** with the app 0.5.93, which offers 27.2.1 (v0.1.28 had the kernel but the old app).

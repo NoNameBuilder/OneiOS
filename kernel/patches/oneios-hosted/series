@@ -300,7 +300,7 @@
 # radio2: no numbered patch for the Wi-Fi: net/ is an archive of this build (kernel/build-hosted.sh,
 # oneios-tool kernel gen net), started by oneios_drivers_start's oneios_net_start (weak in drivers/bridge/OneiOSBridge.c).
 # net/README.md: IO80211Controller/IO80211Interface under the collection's original IOEthernetController and
-# IOEthernetInterface (their layout checked against IONetworking-24A446-v54.json at each build).
+# IOEthernetInterface (their layout checked against the per-build IONetworking-<build>-v54.json at each build).
 # fix-wifi-late (2026-11-13), in that archive, not a numbered patch (no XNU source changed): the nub reserves en0's
 # unit (network-interface-unit-en = <0>, as the iPhone's Wi-Fi node), so configd's InterfaceNamer names en0 at once
 # instead of waiting for IOKit quiet, which comes only after driverkitd; "first ..." lines time the naming, the enable,
