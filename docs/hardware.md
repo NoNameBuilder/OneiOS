@@ -2893,7 +2893,7 @@ record, "Missing" below), and xnuhost strips any `audiomxd` entry from the compo
     AudioFlinger's `kMinNormalSinkBufferSizeMs`) instead of `primary-out`; if not, nothing changes (the earlier phone
     run of LOW_LATENCY, 2026-11-12, saw "the same normal-mixer track"). Whether One UI's `fast` mixPort has RAW: not
     known ([U]; `grep -B2 -A6 'name="fast"' /vendor/etc/audio_policy_configuration.xml` on the phone says).
-  - Output (rewritten 2026-11-13, fix-audio-latency): the guest's periods go into a ring; the writer moves 240-frame
+  - Output (rewritten 2026-11-13, fix-audio-latency; 2026-11-13 form \u2014 priming capped, starved pacing, jitter-gated decay, declick and proactive raise since changed it, see "Dec03 fixes" below): the guest's periods go into a ring; the writer moves 240-frame
     chunks into AAudio (woken by each period, not on a 2 ms poll). **The level follows the server's pulls**: a
     normal mixer track is read a whole mixer period at a time and only when it holds one (AudioFlinger's
     `prepareTracks_l`: `desiredFrames` = `mNormalFrameCount`), so `AAudioStream_getFramesRead` jumps once per
@@ -2905,8 +2905,7 @@ record, "Missing" below), and xnuhost strips any `audiomxd` entry from the compo
     filled AAudio to its 2-burst buffer. Until the pulls are seen (a new stream's first ~170 ms) the old rule holds.
     Priming (before the guest's first chunk, while it is stopped, after an underrun) keeps that level with silence.
     An underrun (the level below what the next pull takes) plays what the ring has, primes again and raises the
-    target by 5 ms (at most 80); **each `ONEIOS_AUDIO_TARGET_DECAY_S` (20 s) without one lowers it by 5 ms back to
-    its floor** (before, it only went up for the stream's life, and the stream lingers). Drift and excess: the level
+    target by 5 ms (at most 80); **each `ONEIOS_AUDIO_TARGET_DECAY_S` (20 s) without one lowers it by 5 ms back to its floor, only when the latest guest period was inside the lowered target (jitter-gated since Dec03)** (before, it only went up for the stream's life, and the stream lingers). Drift and excess: the level
     averaged over 1 s is held within 5 ms of its aim by playing a chunk of 240 ring frames as 239 or 241 (237 while
     10 ms above: 1.25 %; linear interpolation). **Silence is cut, sound is not**: while the level is 10 ms above its
     aim, a chunk at the ring's head that is digital silence (every sample within ±1) is dropped, so a backlog (a new
@@ -2919,8 +2918,7 @@ record, "Missing" below), and xnuhost strips any `audiomxd` entry from the compo
     stall over 200 ms) is finished, not dropped. The guest's STOP keeps the stream open for `ONEIOS_AUDIO_LINGER_S`
     (60 s): what the ring holds plays, then silence; iOS stops and starts its device around each sound, and a
     reopened track stalls again. The price is One UI's speaker path kept on with silence for that minute.
-  - Input: a reader thread, blocking `AAudioStream_read` of 240 frames, input preset VOICE_RECOGNITION, the first
-    channel to xnuhost, performance mode NONE. `audio/backend.rs` drops what an earlier recording left in the socket at
+  - Input: a reader thread, blocking `AAudioStream_read` of 240 frames, input preset tried VOICE_RECOGNITION, then GENERIC, UNPROCESSED, CAMCORDER (a stereo retry, downmixed to mono in the reader, when mono fails on Samsung's primary-in HAL), performance mode NONE. `audio/backend.rs` drops what an earlier recording left in the socket at
     each input START.
   - Log (xnuhost's log; the numbers are the host test's): `oneios-audio: ready: performance mode low latency, MMAP
     exclusive first (shared only with system_server) (a blocking writer at SCHED_OTHER, uclamp.min 512: no data
@@ -3124,7 +3122,7 @@ offset: unchanged (a smaller safety offset would glitch when the guest's audio t
   beep) in Safari, filmed with sound by another device: the beep before the flash means the reported latency is
   too large, after it too small.
 
-### Latency end to end (fix-audio-latency, 2026-11-15; host-tested and built, not run on the phone)
+### Latency end to end (fix-audio-latency, 2026-11-15; host-tested and built, not run on the phone; the table's ring 1920 / safety 240 / latency 6480 figures are that session's \u2014 defaults are now ring 12000, safety 480, latency 720, see the Safari crackle fix below)
 
 The fault (the owner, high priority): "audio doesn't play in time, the delay of audio playback is very high". The
 8644ae9 session's `xnuhost.log`: `oneios-audio: ready: performance mode none ..., MMAP off, ...`, `speaker open:
@@ -3228,9 +3226,9 @@ a PC boot with the null back end), the round trip through air.
   B ...; MMAP exclusive: the DSP reads the buffer` (or the reason it fell back), no `thread N was SCHED_FIFO` line;
   `speaker running: ... 0 underruns ..., N xruns; latency about N ms; end-to-end N ms (...)`: expected 10-20 ms, was
   116-121.
-- The kernel's log: `DroidVMAudio: speaker: ring 1920 frames (iOS's I/O buffer at most 720), safety offset 240, each
+- The kernel's log: `DroidVMAudio: speaker: ring 12000 frames (iOS's I/O buffer at most 4096), safety offset 480, each
   period handed on as it starts; output latency N frames` (N the probe's), and while sound plays `ONEIOS AUDIO:
-  speaker engine: ... the HAL wrote N..N frames ahead ...`: expected 960-1680 (720 x 1..2 + 240), 0 tight.
+  speaker engine: ... the HAL wrote N..N frames ahead ...`: expected per the Boot14 proof lines below, 0 tight.
 - iOS's own log (`oneios-tool ioslog show ... --proc audiomxd`): `vaemCalculateAndSetDeviceBufferDuration` asking
   what it asks, the HAL taking at most 720 frames; no `Cannot set audio buffer frame size`.
 - Beside One UI: `bridgectl audio /data/local/tmp/oneios-audio 12` (the probe, the path) and `bridgectl audio-loop
@@ -3267,7 +3265,7 @@ the "low volume". iOS's own volume could not lower or raise it (above).
   IOAudio2 form (read in 24A446's CoreAudio: `HALS_IOA2Control::SynchronizeWithDictionary` reads `control ID`,
   `base class`, `class`, `scope`, `element`, `read only`, `value`, `minimum value`, `maximum value` and a `range map`
   of `start int value` (SInt32), `start db value` (Fixed64), `integer steps` (UInt32), `db per step` (Fixed64)):
-  class `vlme`, base class `levl`, scope `outp`, element 0, steps 0..128 over -64..0 dB in 0.5 dB steps; step 0 is
+  class `vlme`, base class `levl`, scope `outp`, element 0, steps 0..128 over -64..0 dB in 0.5 dB steps (with the default volume curve on, the control reports -36..0 dB \u2014 see the Sheng curve fix below); step 0 is
   silence. The HAL sets it with selector 2 (`HALS_IOA2UCDevice::SetControlValue`: two scalars in, control ID and
   value, one out, the value taken), which was refused before. The speaker engine scales each 5 ms period by the
   step's gain (a Q16 table, 480 multiplies, nothing at 0 dB) before the transport. It starts at 0 dB; iOS sets its
@@ -3300,7 +3298,7 @@ compiled without a warning). Not on the phone.
 M; set to the maximum for the session` (or `... is at its maximum`, or the reason it could not), at the end `... put
 back to index N`; `DroidVMAudio: speaker volume N of 128 (...)` at iOS's start and at each key press or slider move;
 in iOS's log no `Volume Mode is HardwareOnly but physical device does not support HW volume`, `Reconfiguring volume
-curve with dB range {-64, 0}`; on the screen the volume HUD moving with the keys; by ear the level following them,
+curve with dB range {-64, 0}` (with the default curve on, `{-36, 0}`); on the screen the volume HUD moving with the keys; by ear the level following them,
 up to the phone's full loudness. Back in One UI: the media volume as it was.
 
 ### The volume curve: UniXNU-sheng's -36 dB squared (fix-audio-curve, 2026-11-25; built, not booted)

@@ -8,10 +8,10 @@ read on the phone or in a file with the command given; **[I]** inference; **[U]*
 **Status (2026-12-06).** iOS still has no Apple baseband node in the device tree, so CommCenter runs as
 `CommCenter-noncellular` ([userland.md](userland.md) section 4). (Qualified later: on a matched native-cellular
 host (Experimental native radio below) xnuhost's loader adds a `/baseband` node (`baseband,n41`) when
-`native_cellular` is enabled; the image ADT omission above still holds for images without it.) What is now built and host-tested for the S24 Ultra:
+`native_cellular` is enabled; the image ADT omission above still holds for images without it; `identity-imei` alone also creates a bare `/baseband` node carrying only `device-imei`.) What is now built and host-tested for the S24 Ultra:
 1. **Stage 1 (`phone sim` + `xnuhost` `cell:` line):** `onecell-parse` (`runtime/bridges/cell/parse/`) is wired into
    `oneios-tool phone sim [status|esim|profiles --slot 1|2|probe]` (privacy-safe SIM1/SIM2 + active/stored eSIM counts + `wifi=cell`
-   verdict; strips all ICCID/IMSI/EID/phone numbers/cell IDs) and into `xnuhost` (`runtime/xnuhost/src/session/bridges.rs`)
+   verdict; strips all ICCID/IMSI/EID/phone numbers/cell IDs; `profiles` is separate \u2014 it needs a running Takeover session and reads counts via `bridgectl euicc-profiles` over native QMI (`--slot` required)) and into `xnuhost` (`runtime/xnuhost/src/session/bridges.rs`)
    so `wifi=cell` logs a lasting `cell:` summary & uplink verdict at session start (safe with zygote stopped).
 2. **Stage 2 (Direct Android Stable AIDL `IRadio*` v2 host client):** `runtime/bridges/cell/` (`onecell` + `cellctl`)
    implements a static AIDL client over `onebridges::hal::{aidl, binder}` for Samsung `rild`'s
@@ -20,7 +20,7 @@ host (Experimental native radio below) xnuhost's loader adds a `/baseband` node 
    `getIccCardStatus` (SIM + eUICC `has_eid`/`slotMap`/`supportedMepMode`), `getOperator`, `getDataRegistrationState`,
    `getSignalStrength`, `getDataCallList`, `setupDataCall`, `deactivateDataCall`, unsolicited `IRadio*Indication` /
    `IRadio*Response`, `*_ACK_EXP` wakelock acknowledgements, and clean detach (`setResponseFunctions(null, null)`) on
-   shutdown. Opt-in in `xnuhost` via `ONEIOS_CELL_IRADIO=1` (no S24 Ultra default flipped unbooted).
+   shutdown. Opt-in in `xnuhost` via the `cell-iradio=1` conf key (env `ONEIOS_CELL_IRADIO=1` is the fallback; the galaxy-s26 row defaults it on; no S24 Ultra default flipped unbooted).
 3. **Stage 3 (iOS 27.2.1 `24B156` selector audit):** verified against the `24B156` dyld shared cache index
    (`out/dsc-index`): `STTelephonyStateProvider`'s key ObjC readers (`subscriptionInfoForSlot:`,
    `isSIMPresentForSlot:`, `isDualSIMEnabled`, `carrierBundleInfoForSlot:`, `signalStrengthChanged:info:`, etc.) remain
@@ -123,13 +123,13 @@ since netd keeps running and nothing tells it otherwise), or deactivates it. Thi
 | Option | What | Verdict |
 |---|---|---|
 | (a) `pdp_ip0` through CommCenter | an Apple-style cellular interface | **No** (pre-native-radio verdict; superseded for matched SM-S928B/S25 Ultra 24A446/24B156 hosts by the Experimental native radio below, which publishes `pdp_ip0..pdp_ip9`): needs the cellular CommCenter and so the Apple baseband stack of section 2 [I: months, no reference] |
-| (b) `wifi=cell` (exists) | iOS's en0 is a made-up joined open network "OneiOS uplink"; its frames go to a tap; `oneios-net.sh` NATs the tap to the phone's default network, rmnet included | **First.** Built, host-tested, never run on the phone. Cost: in that mode iOS has no real Wi-Fi (the Wi-Fi bridge does not run), and iOS believes it is on Wi-Fi (no cellular icon, no data-saving logic) |
+| (b) `wifi=cell` (exists) | iOS's en0 is a made-up joined open network "OneiOS uplink"; its frames go to a tap; `oneios-net.sh` NATs the tap to the phone's default network, rmnet included | **First.** Built, host-tested; run on the phone on SM-S938B (2026-11-30, over wlan0) \u2014 a mobile-data boot is still unproven. Cost: in that mode iOS has no real Wi-Fi (the Wi-Fi bridge does not run), and iOS believes it is on Wi-Fi (no cellular icon, no data-saving logic) |
 | (c) a second plain Ethernet `en1` | a second virtio-net device without the 802.11 subclass (UniXNU-droidvm's `DroidVMVirtioEthernet`), backed by the same tap + NAT, beside the real Wi-Fi on en0 | **Second.** configd takes an Ethernet service with DHCP from the bridge; [U] its service order against en0 (iOS ranks Ethernet above Wi-Fi [I]): the bridge would hold en1's link down while en0 is joined. Needs a guest kernel archive change and a device-tree node [E 3-5] |
 
 What (b) needs on the Android side, in order of risk:
 1. A data call up at the switch: mobile data on in One UI and the SIM's network the default (no Wi-Fi joined), so
    `ip -4 route get 1.1.1.1` names `rmnet_dataN`. `onecell` says so in one line before the switch (section 9).
-2. **The call surviving zygote's stop** [U]. If rild tears it down, the fix is our own IRadio client (stage 3): the
+2. **The call surviving zygote's stop** [U]. If rild tears it down, the fix is our own IRadio client (stage 2): the
    same static AIDL client the Wi-Fi bridge uses for the supplicant (`runtime/bridges/hal/aidl.rs`, `binder.rs`;
    callbacks from a vendor HAL into our `ksu` process are proven by the Wi-Fi join of 2026-11-12,
    [hardware.md](hardware.md) 3) calling `IRadioData.setupDataCall` with the APN One UI used, then giving the
