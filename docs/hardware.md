@@ -26,7 +26,7 @@ for Android, and the kernel-side drivers compile and link-check against the kern
 |---|---|---|---|
 | CPU | `droidvm-amp.patch` + `DroidVMCpufreq.c` (UniXNU-droidvm, unchanged) | `runtime/bridges/cpu`: topology, vCPU plan, thread placement, the cpufreq device | host built and tested; kernel side waits for release-kernel (series, archive) and booter (device tree, placement calls) |
 | GPU | UniXNU-droidvm's virtio-gpu 3D + NativeAdreno user client (unchanged) | booter's `runtime/xnuhost/src/virtio_gpu.rs` + drm2kgsl | booter's; not owned here (section 2) |
-| Wi-Fi / network | `kernel/patches/oneios-hosted/net`: `IO80211Controller`/`IO80211Interface` under the collection's `IOEthernetController`/`IOEthernetInterface`, a station that asks the host, UniXNU-droidvm's virtio-net transport (section 3) | `runtime/bridges/wifi`: wlan0 is iOS's for the session: frames by AF_PACKET, scans by nl80211, joins by the vendor's supplicant (AIDL V2 over `/dev/binder`); `wifictl`; the old tap/NAT route only with `wifi=tap` | both built; host tested (132 + 35 checks, the binder client on a real binder driver); on the phone beside One UI: the supplicant's service and an nl80211 scan (53 networks) answer our client; **not yet run in a session** (wifid, a join, DHCP) |
+| Wi-Fi / network | `kernel/patches/oneios-hosted/net`: `IO80211Controller`/`IO80211Interface` under the collection's `IOEthernetController`/`IOEthernetInterface`, a station that asks the host, UniXNU-droidvm's virtio-net transport (section 3) | `runtime/bridges/wifi`: wlan0 is iOS's for the session: frames by AF_PACKET, scans by nl80211, joins by the vendor's supplicant (AIDL V2 over `/dev/binder`); `wifictl`; the old tap/NAT route with `wifi=tap` (and as the `wifi=cell` uplink) | both built; host tested (132 + 35 checks, the binder client on a real binder driver); on the phone beside One UI: the supplicant's service and an nl80211 scan (53 networks) answer our client; **run in a session** (wifid joins, DHCP leases; section 3 records) |
 | Bluetooth | `drivers/bluetooth` (port of iOSPlus10's transport) on `drivers/bridge` | `runtime/bridges/bt`: the HAL over `/dev/hwbinder` (HIDL), or over `/dev/binder` when the phone has only the AIDL HAL (the Galaxy A56, 2026-11-24; host-tested, not run on an A56) | both built; on by default in a session since 2026-11-11; the HAL (HIDL 1.1) is found in every session, but until 2026-11-23 bluetoothd never powered on (in a VM it powers on only with transport 10). Fixed 2026-11-23 (section 4, "Bluetooth powers on"): the nub's transport-encoding 10 and `BT_HCI_TRANSPORT=H4:POSIX` in bluetoothd's environment (hosted 0087); host-tested and built, not yet booted |
 | AirDrop | `drivers/net/awdl/` (portable C11 AWDL protocol core, `BSD-2-Clause-Patent`, ported from `brunostjohn/ios-on-switch-lmao` through `e3f17fb2a9`) + `kernel/patches/oneios-hosted/0113-necp-signing-identifier-retry.patch` (NECP `SIGNING_IDENTIFIER` outside `APP_ID` with drop-flag `0x08` session retry, from `0150b66424`) + `kernel/patches/oneios-hosted/net/OneiOSAwdl.{cpp,h}`, `OneiOSAwdlNeighbor.{c,h}` (`awdl0` `ifnet`, `IFEF_AWDL`/`ND6ALT`, MTU `1560` (1600 B on-air encap budget) with `1420` fallback, `OW_AWDL_TX_DONE` completion, `IO80211InterfaceRole="AirLink"`, user-client event ring, `VIRTUAL_IF_CREATE`/`DELETE`/`STATE` on `en0`); `drivers/bluetooth/oneios_bt_h4.c` + `oneios_bt_coex.h` (BLE duplicate-filter bypass on `0xfce2` sub-op `0x1e` cleared on `0x0c03` reset + AWDL-active LE scan window/duty-cycle shaping on `0x200b`/`0x2041`, from `fcb9e9c885`) | `runtime/bridges/wifi/awdl.rs`, `wonder.rs`, `proto.rs`, `wlan.rs`, `devices/virtio_net.rs` (live Wonder 1.5 PASSTHRU vdev bridge `wonder0`/`wondertap0` over `OW_AWDL_*`, jumbo 1600 B AWDL MPDUs, `OW_AWDL_TX_DONE` completion, `guest_awdl_mac` echo drop, lazy open on `OW_AWDL_ENABLE`, guaranteed teardown on disable/exit), `wifictl p2p` and `wifictl wonder` (`oneios-tool phone wifi p2p\|wonder`) | **ported and host-tested (2026-11-29, not yet booted on phone)**: `0113` applies cleanly to XNU `necp.{h,c}`; C11 AWDL core tests, `onebridges` `awdl`/`proto`/`virtio_net` tests, `oneios-kernel` `net_transport` golden tests, `kernel/tests/host.sh`, and Bluetooth dup-bypass + coex scan-shaping tests all pass; requires kernel rebuild (`0113` + `liboneiosnet.a` + `liboneiosdrivers.a`), runtime rebuild (`xnuhost`), and phone boot to verify live AirDrop with an iPhone (section 4a) |
 | Haptics | `drivers/haptics` (port of iOSPlus10's LaurelVibrator and haptic node) and, since 2026-11-12, the Actuator IOAudio2Device of the audio archive (UI and keyboard taps) | `runtime/bridges/haptics`: evdev force feedback | **fully working on the phone (the owner, 2026-11-28, SM-S928B)**: UI, keyboard, Core Haptics and system haptics through the Actuator + hosted 0078/0086 and the evdev force-feedback bridge (section 5) |
@@ -236,7 +236,9 @@ cbf97ea or b704922 back. The defaults are those changes.
 
 Design of 2026-11-12 (owner): **no NAT**. Wi-Fi works the way a Treble GSI gets it: in a session iOS is the only OS
 that uses the radio, and it drives the vendor's own Wi-Fi stack. The tap, the private subnet and `oneios-net.sh` are
-the old route; xnuhost runs them only with `wifi=tap`.
+the old route; xnuhost runs them with `wifi=tap`, and as the made-up-station uplink under `wifi=cell` (below). The
+auto arm also hides VMM from `wifip2pd` and `airplayd` (`owner-hide-vmm`, `bridges.rs`) so One UI's P2P service
+does not fight the session for the radio.
 
 ### The phone [F, read on the owner's phone 2026-11-12 unless marked]
 
@@ -355,7 +357,8 @@ the old route; xnuhost runs them only with `wifi=tap`.
    the fork yet).
 4. **Wi-Fi off in One UI at the switch** [U]: then the chip is stopped and wlan0 does not exist. The bridge says
    `wifi: off: no wlan0 (One UI's Wi-Fi was off at the switch?)` and iOS gets no network device. Starting the chip
-   itself (IWifi `start`, `createStaIface`) is not written.
+   itself (IWifi `start`, `createStaIface`) is written (`chip.rs`) and called at bridge start; [U] whether it
+   revives a chip One UI left stopped is not phone-proven.
 
 ### The guest's side (`kernel/patches/oneios-hosted/net`, in the hosted kernel since 2026-11-12)
 
@@ -461,10 +464,16 @@ networks on 24A446, so its join details are the ones used) and iOSPlus10's 20H39
 | `sim.rs` | a made-up radio (`wifi=sim`) |
 | `p2p.rs`, `wonder.rs` | what the radio offers for a peer-to-peer link (interface types and combinations, action frames, NAN, vendor commands, every interface), for `wifictl p2p` (section 4a) |
 | `supplicant.rs` | the supplicant's client: the lookup, the interface, the callback object, the join's plan and its outcome |
+| `chip.rs` | the IWifi chip HAL client: `start`, `createStaIface`, chip/interface up-down (called by `wlan.rs` at bridge start) |
+| `nl.rs` | the netlink attribute loops shared by frames/p2p/wonder/wlan |
+| `cell.rs` | the phone's uplink as a made-up, already-joined station (`wifi=cell`) |
+| `awdl.rs` | the live AirDrop/AWDL bridge over Wonder (section 4a) |
+| `proto.rs` | mirror of `drivers/net/oneios_wifi_proto.h`, the guest/host wire |
 | `runtime/bridges/hal/aidl.rs`, `binder.rs` | stable AIDL over `/dev/binder` with no Android library (xnuhost is static): the interface token (strict mode word, work source, `SYST`), `String` as UTF-16, `byte[]`, binder objects with the stability word (VINTF 0x3f), the status header of a reply; the kernel's binder protocol, one looper thread for the calls into our callback, death notifications |
 | `runtime/bridges/tools/wifictl.rs` | the bridge without xnuhost: `status`, `scan`, `join`, `restore`, `p2p`, `wonder` (`runtime/bridges/README.md`) |
 
-xnuhost: `wifi=auto` (the default; `xnuhost.conf` or `--set wifi=...`) takes wlan0 when the bridges are on, `wifi=off`
+xnuhost: `wifi=auto` (the default; `xnuhost.conf` or `--set wifi=...`) takes the primary STA interface (wlan0, or
+the one treble discovery finds) when the bridges are on, `wifi=off`
 makes no network device, `wifi=tap` is the old route, `wifi=sim` is `sim.rs`: a made-up radio with two networks
 ("OneiOS open", and "OneiOS WPA2" with the passphrase `password`) for a boot on a PC, where the guest's side can be
 run and read in the log; no frame goes anywhere (unit-tested; not yet run in a boot). Log lines: `wifi: wlan0 is iOS's for the session: ...`, `wifi:
@@ -1192,11 +1201,13 @@ join enabled requested by "..." enabled 1`). The Settings switch off and on, or 
 - [U] One UI joining its network again after the return without help.
 - wlan0's address is a random one when One UI is not joined, so iOS's en0 can have another address in the next
   session (a new DHCP lease). The factory address is not set by the bridge (the framework sets wlan0's address
-  through the Wi-Fi HAL; the bridge does not use that HAL).
+  through the Wi-Fi HAL; the bridge uses that HAL for the chip start, `chip.rs`, but not for the factory address).
 - A WPA3-only network when iOS gives the 32-byte key instead of the password: not joinable (logged).
-- Enterprise (802.1X) networks, WEP, hotspot (iOS's Personal Hotspot), AWDL/AirDrop: not in the first version.
+- Enterprise (802.1X) networks, WEP, hotspot (iOS's Personal Hotspot): not in this version. AWDL/AirDrop: bridged
+  live over Wonder (section 4a); end-to-end phone proof pending.
 - The fork's return does not run `wifictl restore` after a kill yet (`oneos/interface.md` section 6).
-- Mobile data (rmnet) as the uplink: not with this design (no NAT); not planned.
+- Mobile data: `wifi=cell` uses the phone's uplink as a made-up station (above); rmnet as a direct guest uplink
+  is not planned.
 
 ## 4. Bluetooth
 
