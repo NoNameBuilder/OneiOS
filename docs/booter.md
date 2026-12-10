@@ -2728,7 +2728,7 @@ that names them, and `oneios-tool ioslog` reads the job states from the Data sto
 | XNU needs | From the host | By |
 | --- | --- | --- |
 | Entry, `boot_args`, device tree, trust caches, root policies | the loader | `x0` = `boot_args`, `x1` = vector, `x2` = `xh_cpu` |
-| Physical memory | the window; `ram_discard` to give pages back | `boot_args`, `xh_info` |
+| Physical memory | the window; `ram_discard` to give pages back (off by default: `ram-giveback=0` refuses it with `-EPERM`; `ram-giveback=1` enables) | `boot_args`, `xh_info` |
 | Kernel address space | already mapped; kernel VA = PA + 0 inside the window | no page tables |
 | pmap for tasks | `task_map/unmap/protect` | host calls |
 | Exception vectors: system calls, aborts from user | `thread_run` returns an `xh_trap` + `xh_user_state` | host call |
@@ -2748,12 +2748,12 @@ that names them, and `oneios-tool ioslog` reads the job states from the Data sto
 
 | Source (commit) | Licence | What | Where |
 | --- | --- | --- | --- |
-| [DarwinBoot](https://github.com/UniXNU/DarwinBoot) `8544957`: `DarwinBoot.c`, `BootArgs.h`, `PackedRamdisk.h`, `Test/make-fixtures.py` | BSD-2-Clause-Patent | Mach-O and fileset parser, `boot_args`, trust-cache and packed-RAM-disk checks, placement order, the fixture shape | `runtime/loader/src/macho.rs`, `boot.rs`, `fixture.rs` (their heads keep the notice) |
+| [DarwinBoot](https://github.com/UniXNU/DarwinBoot) `8544957`: `DarwinBoot.c`, `BootArgs.h`, `PackedRamdisk.h`, `Test/make-fixtures.py` | BSD-2-Clause-Patent | Mach-O and fileset parser, `boot_args`, trust-cache and packed-RAM-disk checks, placement order, the fixture shape | `runtime/loader/src/macho.rs`, `boot.rs`, `fixture.rs` (`macho.rs`/`boot.rs` heads keep the BSD-2-Clause-Patent notice; `fixture.rs` is MIT and only follows DarwinBoot's layout) |
 | [UniXNU-droidvm](https://github.com/Droid-VM/UniXNU-droidvm) `f9121cd`: `ipados27/scripts/make-droidvm-adt.py` | BSD-2-Clause-Patent | the device tree that boots iPadOS 27.0.1: nodes, properties and the reasons recorded for them | `runtime/loader/src/machine.rs` |
 | [ArmDTPlatform](https://github.com/UniXNU/ArmDTPlatform) `e8bd8d5`, [ArmCpu](https://github.com/UniXNU/ArmCpu) `1604083` | BSD-2-Clause-Patent | not copied: their requirements define the machine. The tree has what `configure()` demands; the GIC registers ArmCpu reads and writes, timer INTID 27, SGIs and PSCI `CPU_ON` are what `gic.rs`, `sysreg.rs` and `cpu.rs` implement | `runtime/xnuhost/src/gic.rs`, `sysreg.rs`, `cpu.rs` |
 | [VirtioMmioBlock](https://github.com/UniXNU/VirtioMmioBlock) `4e1013e` | BSD-2-Clause-Patent | not copied: the register sequence of `NativeVirtioBlock::configureQueue` is the device model's test (in the test kernel and the unit tests) | `runtime/core/src/virtio.rs`, `src/virtio_blk.rs` |
 | [RamBlock](https://github.com/UniXNU/RamBlock) `60a54ce` | BSD-2-Clause-Patent | the role (seed + persistent store), done with a sparse file; `DBRDISK1` packed RAM disks are accepted by the loader | `src/blk.rs`, `runtime/loader/src/boot.rs` |
-| iOSPlus10 `b2ffcac`: `external/slop/shim/loader.c`, `external/slop/tools/adt.py`, `docs/ios26-port-status.md` section 7 | no licence file in slop: nothing copied | the 608-byte `boot_args` layout; the ADT dump tool's behaviour (`xnuloader-inspect adt`); the one-global-key-set PAC model | `runtime/loader/src/boot.rs`, `runtime/loader/src/bin/xnuloader-inspect.rs`, section 2.6 |
+| iOSPlus10 `b2ffcac`: `external/slop/shim/loader.c`, `external/slop/tools/adt.py`, `docs/ios26-port-status.md` section 7 | no licence file in slop: nothing copied | the `boot_args` layouts (608-byte legacy command line; a 736-byte struct); the ADT dump tool's behaviour (`xnuloader-inspect adt`); the one-global-key-set PAC model | `runtime/loader/src/boot.rs`, `runtime/loader/src/bin/xnuloader-inspect.rs`, section 2.6 |
 | gVisor systrap, User-Mode Linux skas | design only | the stub, trap pages, service thread | `runtime/xnuhost/stub/`, `src/task.rs` |
 
 Not used, and why: iOSPlus10's `BOARD=` shim and boot-image flow, its `mkadt.py`/`adt-extra.py` and its
@@ -2767,7 +2767,7 @@ XnuPrelink and VerifiedRoot are the kernel's and the image set's. vphone-android
 1. **xnuhost presents the DroidVM board, not a new set of host drivers.** The plan listed HostBlock,
    HostDisplay, HostHid as new kexts. Instead xnuhost emulates the virtio-mmio devices, GICv3, PL011 and PSCI
    that UniXNU's and UniXNU-droidvm's drivers already drive, in-process. Fewer new guest drivers; the fast
-   path (`mmio_read/write` host calls) can come later.
+   path (`mmio_read/write` host calls) is in.
 2. **Physical = host virtual.** The plan had a memfd offset behind a pmap. With the window's address as its
    physical address, MMU-off start code and DMA addresses work unchanged.
 3. **Unchanged privileged instructions are emulated** (SIGILL), so the port of XNU can be gradual and
@@ -2793,12 +2793,12 @@ The Rust runtime (2026-11-23, branch `rust-runtime`; every C test was ported wit
 | `cd runtime && cargo test -p xnuloader` (`runtime/loader/tests/loader.rs`) | PC | every case of the C `test_loader.c` (193 checks) in 11 tests, plus the Makefile's `xnuloader-inspect` checks and a `mkkernel` run, pass; against the C loader on two refused kernelcaches the output and exit codes were byte-identical |
 | `cd runtime && cargo test -p xnuhost` (unit tests beside each module: `src/*/tests.rs`, `#[cfg(test)]`) | PC (x86_64; `cpu.rs` and `task.rs` with their stand-ins) | 73 pass (commit `8c56fa5`); the 3D renderer's stand-in-KGSL scenarios need `external/virglrenderer` and the memory ones `/dev/udmabuf` |
 | `cd runtime && cargo test -p xnuhost-abi` (`runtime/abi/tests/headers.rs`) | PC | the Rust mirrors of `hostcall.h`, `free_report.h`, `free_report_runs.h` agree with the C headers (every constant, size and offset), and the kernel's copies are the same files |
-| `runtime/xnuhost/check-arm64.sh smoke check` | the static Android xnuhost under `qemu-aarch64` (natively on arm64 Linux) | `smoke`: the vCPU machinery alone passes; `check`: the Rust test kernel's five boots pass (`TESTKERNEL: all passed` with 3 vCPUs and 256 MiB, `ram=auto` 1024 MiB held, the restart loop's exit 3 after 9 starts, a SIGUSR1 from outside in `testkernel-hold`: the `xnuhost !! fatal signal 10 (SIGUSR1)` line and status 138, not SIGABRT, which qemu-aarch64 11 takes itself; and the task trim with `task-trim-idle=1` and `testkernel-trim`: after 4 s idle the task faults at its pc and then at its data page, filled it reads the page as the kernel left it, and xnuhost says `tasks: trim: the first`) |
+| `runtime/xnuhost/check-arm64.sh smoke check` | the static Android xnuhost under `qemu-aarch64` (natively on arm64 Linux) | `smoke`: the vCPU machinery alone passes; `check`: the Rust test kernel's five boots pass (`TESTKERNEL: all passed` with 3 vCPUs and 256 MiB, `ram=auto` 1024 MiB held (1280 where the lock can work), the restart loop's exit 3 after 9 starts, a SIGUSR1 from outside in `testkernel-hold`: the `xnuhost !! fatal signal 10 (SIGUSR1)` line and status 138, not SIGABRT, which qemu-aarch64 11 takes itself; and the task trim with `task-trim-idle=1` and `testkernel-trim`: after 4 s idle the task faults at its pc and then at its data page, filled it reads the page as the kernel left it, and xnuhost says `tasks: trim: the first`) |
 | `runtime/xnuhost/check-arm64.sh ab` | the same, two binaries pinned and alternated | the Rust xnuhost level with the C on every BENCH line before the stub's word copy, faster after (section 2.6a) |
 | `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check` | PC; clippy also for `aarch64-linux-android` | clean |
-| the phone | - | **not run yet** with the Rust runtime |
+| the phone | - | **not run yet** with the Rust runtime (2026-11-23 record; the same day it booted to the Home Screen on the S24 Ultra — `runtime/RUST.md`) |
 
-`runtime/host-tests.sh` runs all of these with the rest of the runtime ([building.md](building.md) section 4). The C
+`runtime/host-tests.sh` runs all of these with the rest of the runtime (the qemu `boot` part only with `QEMU=1`) ([building.md](building.md) section 4). The C
 runtime's record, kept for its numbers:
 
 | Test | Where it runs | Result (2026-11-10, the C runtime) |
@@ -2841,7 +2841,8 @@ itself (an ESR with CM is a read, whatever WnR says) is checked on the host by `
 
 **Not covered anywhere**: qemu-user has no seccomp and no `process_vm_writev`, so the `svc #0x80` trap and
 `task_read/write` have run nowhere (the test prints SKIP). The filter's logic is tested in the interpreter
-only. The KMS back end, evdev reader and uid drop have never run. Nothing has run on the S24 Ultra.
+only. The KMS back end and evdev reader run on the phone (`runtime/RUST.md`, 2026-11-23); the uid drop is
+wired but off by default (`task-uid` unset).
 
 One experiment with the kernel agent's build (`out/kernel/current/xnu.macho`, the unchanged EL1 kernel):
 xnuhost loads it and enters `_start`; under qemu it runs `_start_first_cpu`, builds its bootstrap page
@@ -2857,23 +2858,26 @@ link-time high address (`0xfffffff00719c028`). That is where the hosted layer ha
   `task_map` with `XH_PROT_READ | XH_PROT_WRITE | XH_PROT_EXEC` (the stub `mmap`s `PROT_READ|WRITE|EXEC` of the RAM
   memfd). xnuhost's own RAM mapping is W+X and works, and `test_jit` passes under qemu-user, but qemu-user has no
   SELinux; One UI's kernel under KernelSU may refuse a write+execute mapping of a shared file for a task process. If
-  it does, the fill fails and `task.rs` logs `tasks: pid N: a deferred map (va 0x..., prot 7) failed`; that is the
+  it does, the fill fails and `task.rs` logs `tasks: pid N: a deferred map (va 0x…, size 0x…, prot 7) failed …`; that is the
   first line to read when WebKit's content process cannot run its JIT on the phone.
 - Trap cost is a signal plus two hand-offs per system call or fault: measured in section 2.6a on the Mac's container,
   not yet on the phone.
-- `task_map` rides on the next release (section 2.6a); `task_unmap` and `task_protect` are one round trip to the
-  service thread each.
+- `task_map`/`task_unmap` queue deferred by default (map-defer on; unmaps too while no thread is running);
+  `task_protect` is still one round trip to the service thread each.
 - The GIC model ignores priorities; the shadow registers ignore meaning.
-- A stop does not ask the guest to shut down.
+- A stop asks the guest to shut down only when `return-graceful-ms > 0` (default 0; some device rows set 4000);
+  otherwise the vCPUs stop directly.
 
 ## 8. What is missing before launchd, backboardd and SpringBoard
 
-In order. 1-3 are the kernel agent's with this ABI; the rest are split as noted.
+In order. 1-3 are the kernel agent's with this ABI; the rest are split as noted. (Written before the hosted
+kernel existed; items 1–6 and 8 are since done — the hosted README records phone boots to `session/ready` —
+and item 7's records below stand as dated host-tested/phone records.)
 
 1. **The hosted machine layer in XNU** (`kernel/`): a low link address or working slide below 2^39; start
    code that takes `x1`/`x2` and skips the MMU; a pmap on `task_map/unmap/protect`; the return to user as a
    `thread_run` loop feeding `sleh_synchronous`; interrupt masking on `cpu->irq_masked`; `current_thread()`
-   from `TPIDR_EL0`; copyio; context switch; CPU start. Nothing of it exists. **This is the bulk of the work.**
+   from `TPIDR_EL0`; copyio; context switch; CPU start. (Since done: patch `0001-hosted-machine-layer`.)
 2. **A kernel collection**: the prelink with the iPhone18,2 kexts, with `TPIDR_EL1` reads rewritten.
 3. **Guest drivers for this board** linked in: virtio block (for the three images and the Data store),
    input, the 2D display under IOMobileFramebufferLegacy; UniXNU-droidvm's are for the iPad kernelcache.
@@ -2911,7 +2915,7 @@ In order. 1-3 are the kernel agent's with this ABI; the rest are split as noted.
    `dsb oshst` write-combining store barriers on all KMS dumb-buffer copy workers (`xh-drm-copy` + `xh-drm-cp1..3` +
    single-threaded paths) before `DRM_IOCTL_MODE_ATOMIC`, wakes fast-lane `backboardd` as soon as its specific missing
    `res_id` is registered (instead of draining every unrelated slow-lane `create_blob` in flight), and `policy.rs`
-   bounds `mid_x16` around hardware `mid_hw_x16` (`<= 2.5x` on S24 Ultra, with fast `MID_DECAY_DELAY = 16` recovery) so
+   bounds `mid_x16` around hardware `mid_hw_x16` (`<= 2.5x` on S24 Ultra, with fast `MID_DECAY_DELAY = 32` recovery) so
    Mid-tier outliers cannot pin steady `2.5 ms` frames at `Top (1000 MHz)`;
    guest side UniXNU-droidvm's `DroidVMVirtioGpu3D.cpp` and the Metal plugin. (In since: `src/virtio_gpu.rs` serves 2D and 3D, the renderer is `src/gpu3d_kgsl.rs` on drm2kgsl, [gpu.md](gpu.md).)
 8. Then: the bridges' first run on the phone (network, sound, haptics, Bluetooth are wired and untested),
