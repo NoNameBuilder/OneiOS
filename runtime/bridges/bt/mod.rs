@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 //! bt/: Bluetooth (docs/hardware.md "Bluetooth"). One HCI controller for the guest's transport ([`hci::Hci`]) on a
-//! back end: the phone's HAL over /dev/hwbinder ([`hci_hidl`]), or a stand-in ([`hci_sim`]).
+//! back end: the phone's HAL over /dev/hwbinder (HIDL) or /dev/binder (stable AIDL, when no HIDL HAL is
+//! registered; both in [`hci_hidl`]), or a stand-in ([`hci_sim`]).
 //!
 //! ```ignore
 //! use onebridges::bt::{self, hci::{Hci, HciState, HciFactory}};
