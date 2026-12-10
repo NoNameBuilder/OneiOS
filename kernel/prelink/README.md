@@ -87,6 +87,10 @@ on the phone.** Options and numbers: `tools/oneios-tool/README.md`, "prelink bui
 
 Before step 2, `prelink merge-reviewed` merges the other agents' reviewed records into ours for the build (below).
 
+The numbered list above is `build.sh`'s shape; `prelink build` runs 16 steps, adding `check` first,
+`kclasses` beside `align` and `structors`, and after `emit`: `audit`, `stubs-check`, `record`, `hashes`
+and `place`.
+
 `prelink port-fixture` (then `port-fixture.py`) carried 50 of XnuPrelink's reviewed iPad identities over (functions with the same bytes here);
 rerun it only when that fixture changes. `prelink unmapped` names the original function behind a stub panic.
 
