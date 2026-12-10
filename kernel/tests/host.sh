@@ -842,6 +842,20 @@ if command -v "${CC:-cc}" > /dev/null; then
 else
   echo "skipped: 0129 test (no ${CC:-cc})"
 fi
+# Hosted 0130 (the fork's 4096-byte boot line): BOOT_LINE_LENGTH 4096 under XNU_HOSTED in boot.h before the
+# stock 1024 fallback, and the exported oneios_boot_line_length the loader looks up before choosing the layout.
+p0130=kernel/patches/oneios-hosted/0130-boot-line-4096.patch
+grep -qFx '0130-boot-line-4096.patch' kernel/patches/oneios-hosted/series || fail "0130: missing from series"
+gate130=$(grep -n '^+#if defined(XNU_HOSTED) && XNU_HOSTED$' "$p0130" | head -1 | cut -d: -f1)
+def130=$(grep -n '^+#define BOOT_LINE_LENGTH 4096$' "$p0130" | head -1 | cut -d: -f1)
+fb130=$(grep -nF '#define BOOT_LINE_LENGTH 1024' "$p0130" | head -1 | cut -d: -f1)
+grep -qF '__attribute__((used)) const uint32_t oneios_boot_line_length = BOOT_LINE_LENGTH;' "$p0130" &&
+  grep -qF '#if XNU_HOSTED && defined(__arm64__)' "$p0130" ||
+  fail "0130: pe_bootargs.c must export oneios_boot_line_length under XNU_HOSTED/arm64"
+[ -n "$gate130" ] && [ -n "$def130" ] && [ -n "$fb130" ] && [ "$gate130" -lt "$def130" ] && [ "$def130" -lt "$fb130" ] ||
+  fail "0130: BOOT_LINE_LENGTH 4096 must sit inside the XNU_HOSTED branch, before the 1024 fallback"
+ok "0130: hosted boot line is 4096 bytes and the collection exports oneios_boot_line_length"
+
 # Hosted 0131-0134 (the S25/iOS16 fork's patches, 2026-12-09): the 20F66 addon's sealed-entry probe, and the
 # three hosted early-accepts that kept log 9's boot failing at the coredump key, the NVRAM sync and the panic
 # log buffer. Each must stand in the series, stay inside #if XNU_HOSTED where it has one, and sit before the

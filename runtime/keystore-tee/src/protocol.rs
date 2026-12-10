@@ -206,4 +206,106 @@ mod tests {
         let round_trip = handle(&backend, &packet(2, 6, &reply[HEADER..])).unwrap();
         assert_eq!(&round_trip[HEADER..], &[7; 32]);
     }
+
+    #[test]
+    fn envelope_header_bytes_and_overhead_are_pinned() {
+        assert_eq!((ENVELOPE_HEADER, NONCE_SIZE, TAG_SIZE, OVERHEAD), (8, 12, 16, 36));
+        let backend = Fake::default();
+        let first = seal(&backend, 6, &[0x55; 32]).unwrap();
+        assert_eq!(&first[..4], b"OKS\x01");
+        assert_eq!(&first[4..8], &[6, 0, 32, 0]);
+        assert_eq!(&first[8..20], &[0; NONCE_SIZE]);
+        let second = seal(&backend, 6, &[0x55; 32]).unwrap();
+        assert_eq!(&second[8..12], &1u32.to_le_bytes());
+        assert_eq!(&second[12..20], &[0; 8]);
+    }
+
+    #[test]
+    fn seal_and_open_reject_out_of_range_lengths() {
+        struct PadBackend;
+        impl Backend for PadBackend {
+            fn seal(&self, _aad: &[u8], _plain: &[u8]) -> Result<([u8; NONCE_SIZE], Vec<u8>), Error> {
+                Err(Error::Backend)
+            }
+            fn open(
+                &self,
+                _aad: &[u8],
+                _nonce: &[u8; NONCE_SIZE],
+                _cipher: &[u8],
+            ) -> Result<Zeroizing<Vec<u8>>, Error> {
+                Ok(Zeroizing::new(vec![1; 40]))
+            }
+        }
+        let backend = Fake::default();
+        assert!(matches!(seal(&backend, 6, &[]), Err(Error::Invalid)));
+        assert!(matches!(seal(&backend, 6, &vec![0; MAX_KEY + 1]), Err(Error::Invalid)));
+        assert!(matches!(seal(&backend, MASTER, &[0; 33]), Err(Error::Invalid)));
+        assert!(matches!(seal(&backend, MASTER, &vec![0; MAX_KEY]), Err(Error::Invalid)));
+        assert!(matches!(open(&backend, 6, &vec![0; MAX_ENVELOPE + 1]), Err(Error::Invalid)));
+        let mut blob = seal(&backend, 6, &[0x55; 33]).unwrap();
+        assert!(matches!(open(&backend, 6, &blob[..OVERHEAD + 7]), Err(Error::Invalid)));
+        blob[5] = 1;
+        assert!(matches!(open(&backend, 6, &blob), Err(Error::Invalid)));
+        let blob = seal(&backend, 6, &[0x55; 33]).unwrap();
+        assert!(matches!(open(&PadBackend, 6, &blob), Err(Error::Backend)));
+    }
+
+    #[test]
+    fn handle_zero_id_failure_bodies_and_master_codes() {
+        struct FailBackend;
+        impl Backend for FailBackend {
+            fn seal(&self, _aad: &[u8], _plain: &[u8]) -> Result<([u8; NONCE_SIZE], Vec<u8>), Error> {
+                Err(Error::Backend)
+            }
+            fn open(
+                &self,
+                _aad: &[u8],
+                _nonce: &[u8; NONCE_SIZE],
+                _cipher: &[u8],
+            ) -> Result<Zeroizing<Vec<u8>>, Error> {
+                Err(Error::Backend)
+            }
+        }
+        struct ShortBackend;
+        impl Backend for ShortBackend {
+            fn seal(&self, _aad: &[u8], plain: &[u8]) -> Result<([u8; NONCE_SIZE], Vec<u8>), Error> {
+                Ok(([0; NONCE_SIZE], vec![0; plain.len()]))
+            }
+            fn open(
+                &self,
+                _aad: &[u8],
+                _nonce: &[u8; NONCE_SIZE],
+                _cipher: &[u8],
+            ) -> Result<Zeroizing<Vec<u8>>, Error> {
+                Err(Error::Backend)
+            }
+        }
+        let backend = Fake::default();
+        let mut zero_id = packet(1, 6, &[7; 32]);
+        zero_id[..8].copy_from_slice(&0u64.to_le_bytes());
+        assert!(handle(&backend, &zero_id).is_none());
+        // Framing and length rejections: header-only INVALID replies, backend untouched.
+        for oversized in [packet(1, 6, &vec![7; MAX_ENVELOPE + 1]), packet(1, 6, &vec![7; MAX_KEY + 1])] {
+            let reply = handle(&backend, &oversized).unwrap();
+            let header = KeystoreHeader::parse(&reply).unwrap();
+            assert_eq!((reply.len(), header.id, header.code, header.length), (HEADER, 42, KEYSTORE_INVALID, 0));
+        }
+        assert_eq!(backend.0.get(), 0);
+        // Backend failures: header-only FAILED replies, from the backend and from a short cipher.
+        for reply in [
+            handle(&FailBackend, &packet(1, 6, &[7; 32])).unwrap(),
+            handle(&ShortBackend, &packet(1, 6, &[7; 32])).unwrap(),
+        ] {
+            let header = KeystoreHeader::parse(&reply).unwrap();
+            assert_eq!((reply.len(), header.code, header.length), (HEADER, KEYSTORE_FAILED, 0));
+        }
+        // Master seal/open through handle; a class blob does not open as master.
+        let sealed = handle(&backend, &packet(3, MASTER, &[3; 32])).unwrap();
+        assert_eq!(sealed.len(), HEADER + 32 + OVERHEAD);
+        let opened = handle(&backend, &packet(4, MASTER, &sealed[HEADER..])).unwrap();
+        assert_eq!(&opened[HEADER..], &[3; 32]);
+        let class_blob = handle(&backend, &packet(1, 6, &[3; 32])).unwrap();
+        let wrong_scope = handle(&backend, &packet(4, MASTER, &class_blob[HEADER..])).unwrap();
+        assert_eq!(KeystoreHeader::parse(&wrong_scope).unwrap().code, KEYSTORE_INVALID);
+    }
 }

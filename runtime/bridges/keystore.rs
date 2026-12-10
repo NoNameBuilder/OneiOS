@@ -274,6 +274,30 @@ mod tests {
         request
     }
 
+    fn packet(header: KeystoreHeader, body: &[u8]) -> Vec<u8> {
+        let mut out = header.to_bytes();
+        out.extend_from_slice(body);
+        out
+    }
+
+    fn wrap_reply(id: u64) -> Vec<u8> {
+        let mut body = vec![7; 32usize.next_multiple_of(8) + KEYSTORE_OVERHEAD];
+        body[..4].copy_from_slice(KEYSTORE_READY);
+        body[4] = 6;
+        body[5] = 0;
+        body[6..8].copy_from_slice(&32u16.to_le_bytes());
+        packet(KeystoreHeader { id, code: KEYSTORE_OK, scope: 6, reserved: 0, length: body.len() as u32 }, &body)
+    }
+
+    fn unwrap_request(id: u64) -> Vec<u8> {
+        let mut envelope = vec![9; 32 + KEYSTORE_OVERHEAD];
+        envelope[..4].copy_from_slice(KEYSTORE_READY);
+        envelope[4] = 6;
+        envelope[5] = 0;
+        envelope[6..8].copy_from_slice(&32u16.to_le_bytes());
+        packet(KeystoreHeader { id, code: 2, scope: 6, reserved: 0, length: envelope.len() as u32 }, &envelope)
+    }
+
     #[test]
     fn requires_exact_ready_packet() {
         let (host, helper) = sockets();
@@ -281,6 +305,13 @@ mod tests {
         assert_eq!(Link::connect(host, Duration::from_secs(1)).err().unwrap().kind(), io::ErrorKind::InvalidData);
         let (host, _helper) = sockets();
         assert_eq!(Link::connect(host, Duration::ZERO).err().unwrap().kind(), io::ErrorKind::TimedOut);
+        // Right length, wrong contents; and EOF before any packet.
+        let (host, helper) = sockets();
+        send(&helper, b"OKS\x02");
+        assert_eq!(Link::connect(host, Duration::from_secs(1)).err().unwrap().kind(), io::ErrorKind::InvalidData);
+        let (host, helper) = sockets();
+        drop(helper);
+        assert_eq!(Link::connect(host, Duration::from_secs(1)).err().unwrap().kind(), io::ErrorKind::UnexpectedEof);
     }
 
     #[test]
@@ -353,5 +384,158 @@ mod tests {
             receive(helper.as_fd(), &mut buf, Instant::now() + Duration::from_secs(1)).unwrap_err().kind(),
             io::ErrorKind::UnexpectedEof
         );
+    }
+
+    #[test]
+    fn submit_rejects_unusable_packets_before_the_queue() {
+        let (host, helper) = sockets();
+        send(&helper, KEYSTORE_READY);
+        let link = Link::connect(host, Duration::from_secs(1)).unwrap();
+        let endpoint = link.endpoint();
+        let invalid = |packet: &[u8]| {
+            let reply = endpoint.submit(packet, |_, _| {}).expect("usable id gets an immediate reply");
+            (KeystoreHeader::read_from(&reply).id, KeystoreHeader::read_from(&reply).code)
+        };
+        // No parseable header or a zero id: no reply can be addressed.
+        assert!(endpoint.submit(&[1, 2, 3], |_, _| {}).is_none());
+        assert!(endpoint
+            .submit(&packet(KeystoreHeader { id: 0, code: 1, scope: 6, reserved: 0, length: 32 }, &[4; 32]), |_, _| {})
+            .is_none());
+        // Header fields that disagree with the body or the scope rules.
+        assert_eq!(
+            invalid(&packet(KeystoreHeader { id: 1, code: 1, scope: 6, reserved: 1, length: 32 }, &[4; 32])),
+            (1, KEYSTORE_INVALID)
+        );
+        assert_eq!(
+            invalid(&packet(KeystoreHeader { id: 1, code: 1, scope: 6, reserved: 0, length: 31 }, &[4; 32])),
+            (1, KEYSTORE_INVALID)
+        );
+        assert_eq!(
+            invalid(&packet(KeystoreHeader { id: 1, code: 1, scope: 32, reserved: 0, length: 32 }, &[4; 32])),
+            (1, KEYSTORE_INVALID)
+        );
+        assert_eq!(
+            invalid(&packet(KeystoreHeader { id: 1, code: 1, scope: 255, reserved: 0, length: 32 }, &[4; 32])),
+            (1, KEYSTORE_INVALID)
+        );
+        assert_eq!(
+            invalid(&packet(KeystoreHeader { id: 1, code: 3, scope: 255, reserved: 0, length: 16 }, &[4; 16])),
+            (1, KEYSTORE_INVALID)
+        );
+        // Unwrap envelopes: truncated AAD, wrong magic, wrong AAD scope byte.
+        assert_eq!(
+            invalid(&packet(KeystoreHeader { id: 1, code: 2, scope: 6, reserved: 0, length: 4 }, &[4; 4])),
+            (1, KEYSTORE_INVALID)
+        );
+        let mut bad_magic = unwrap_request(1);
+        bad_magic[KeystoreHeader::SIZE] = 0;
+        assert_eq!(invalid(&bad_magic), (1, KEYSTORE_INVALID));
+        let mut bad_aad_scope = unwrap_request(1);
+        bad_aad_scope[KeystoreHeader::SIZE + 4] = 7;
+        assert_eq!(invalid(&bad_aad_scope), (1, KEYSTORE_INVALID));
+        assert!(endpoint.ready());
+    }
+
+    #[test]
+    fn accepts_validates_every_reply_field() {
+        let pending = Pending::parse(&wrap(1)).unwrap();
+        let ok = wrap_reply(1);
+        let body = &ok[KeystoreHeader::SIZE..];
+        assert!(pending.accepts(&ok));
+        let reply = |id, code, scope, reserved, length: u32, body: &[u8]| {
+            packet(KeystoreHeader { id, code, scope, reserved, length }, body)
+        };
+        assert!(!pending.accepts(&reply(2, KEYSTORE_OK, 6, 0, 68, body)));
+        assert!(!pending.accepts(&reply(1, KEYSTORE_OK, 5, 0, 68, body)));
+        assert!(!pending.accepts(&reply(1, KEYSTORE_OK, 6, 1, 68, body)));
+        assert!(!pending.accepts(&reply(1, KEYSTORE_OK, 6, 0, 67, body)));
+        assert!(!pending.accepts(&reply(1, KEYSTORE_OK, 6, 0, 67, &body[..67])));
+        let mut bad_magic = body.to_vec();
+        bad_magic[0] = 0;
+        assert!(!pending.accepts(&reply(1, KEYSTORE_OK, 6, 0, 68, &bad_magic)));
+        let mut bad_envelope_scope = body.to_vec();
+        bad_envelope_scope[4] = 7;
+        assert!(!pending.accepts(&reply(1, KEYSTORE_OK, 6, 0, 68, &bad_envelope_scope)));
+        let mut bad_envelope_len = body.to_vec();
+        bad_envelope_len[6..8].copy_from_slice(&16u16.to_le_bytes());
+        assert!(!pending.accepts(&reply(1, KEYSTORE_OK, 6, 0, 68, &bad_envelope_len)));
+        // Matching error replies carry no body; anything else is refused.
+        assert!(pending.accepts(&reply(1, KEYSTORE_INVALID, 6, 0, 0, &[])));
+        assert!(pending.accepts(&reply(1, KEYSTORE_FAILED, 6, 0, 0, &[])));
+        assert!(!pending.accepts(&reply(1, KEYSTORE_INVALID, 6, 0, 1, &[0])));
+        assert!(!pending.accepts(&reply(1, 9, 6, 0, 0, &[])));
+        // Unwrap replies are plaintext of the AAD-declared length.
+        let unwrap = Pending::parse(&unwrap_request(5)).unwrap();
+        assert!(unwrap.accepts(&reply(5, KEYSTORE_OK, 6, 0, 32, &[7; 32])));
+        assert!(!unwrap.accepts(&reply(5, KEYSTORE_OK, 6, 0, 31, &[7; 31])));
+    }
+
+    #[test]
+    fn expired_job_is_skipped_and_the_transport_lives_on() {
+        let (host, helper) = sockets();
+        send(&helper, KEYSTORE_READY);
+        let link = Link::connect(host, Duration::from_secs(1)).unwrap();
+        let endpoint = link.endpoint();
+        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        let expired_tx = tx.clone();
+        let expired = Job {
+            request: Zeroizing::new(wrap(2)),
+            pending: Pending::parse(&wrap(2)).unwrap(),
+            deadline: Instant::now() - Duration::from_secs(1),
+            deliver: Box::new(move |_, _| {
+                expired_tx.send(vec![0xff]).unwrap();
+            }),
+        };
+        xh_core::thread::lock(&endpoint.0).as_ref().unwrap().try_send(expired).unwrap();
+        let live_tx = tx.clone();
+        assert!(endpoint.submit(&wrap(3), move |_, reply| live_tx.send(reply.to_vec()).unwrap()).is_none());
+        let mut buf = [0; KEYSTORE_MAX_PACKET];
+        let len = receive(helper.as_fd(), &mut buf, Instant::now() + Duration::from_secs(1)).unwrap();
+        assert_eq!(&buf[..len], wrap(3));
+        send(&helper, &wrap_reply(3));
+        assert_eq!(rx.recv_timeout(Duration::from_secs(1)).unwrap(), wrap_reply(3));
+        assert!(rx.recv_timeout(Duration::from_millis(100)).is_err());
+        assert!(endpoint.ready());
+    }
+
+    #[test]
+    fn helper_eof_fails_the_in_flight_job_and_closes_the_endpoint() {
+        let (host, helper) = sockets();
+        send(&helper, KEYSTORE_READY);
+        let link = Link::connect(host, Duration::from_secs(1)).unwrap();
+        let endpoint = link.endpoint();
+        let (tx, rx) = mpsc::channel();
+        assert!(endpoint
+            .submit(&wrap(1), move |_, reply| tx.send(KeystoreHeader::read_from(reply)).unwrap())
+            .is_none());
+        let mut buf = [0; KEYSTORE_MAX_PACKET];
+        let len = receive(helper.as_fd(), &mut buf, Instant::now() + Duration::from_secs(1)).unwrap();
+        assert_eq!(&buf[..len], wrap(1));
+        drop(helper);
+        let failed = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        assert_eq!((failed.id, failed.code), (1, KEYSTORE_FAILED));
+        assert!(!endpoint.ready());
+    }
+
+    #[test]
+    fn exchange_zeroizes_the_request_after_sending() {
+        let (host, helper) = sockets();
+        let mut job = Job {
+            request: Zeroizing::new(wrap(1)),
+            pending: Pending::parse(&wrap(1)).unwrap(),
+            deadline: Instant::now() + Duration::from_secs(5),
+            deliver: Box::new(|_, _| {}),
+        };
+        let responder = std::thread::spawn(move || {
+            let mut buf = [0; KEYSTORE_MAX_PACKET];
+            let len = receive(helper.as_fd(), &mut buf, Instant::now() + Duration::from_secs(5)).unwrap();
+            assert_eq!(&buf[..len], wrap(1));
+            send(&helper, &wrap_reply(1));
+        });
+        let mut reply = [0; KEYSTORE_MAX_PACKET];
+        let n = exchange(host.as_fd(), &mut job, &mut reply).unwrap();
+        assert_eq!(&reply[..n], &wrap_reply(1)[..]);
+        assert!(job.request.iter().all(|&byte| byte == 0));
+        responder.join().unwrap();
     }
 }
