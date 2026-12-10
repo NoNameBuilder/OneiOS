@@ -5,7 +5,7 @@ No source here: the kernel side is UniXNU-droidvm's, unchanged (pin f9121cd, `ex
 - `ipados27/patches/xnu-12377/droidvm-amp.patch`: `__ARM_AMP__` for the machine configuration, so XNU builds
   processor sets per cluster type, runs the Edge scheduler and answers `hw.nperflevels` = 2,
   `hw.perflevel0.*` (P), `hw.perflevel1.*` (E). It applies on the current series tree (`git apply --check` in
-  `out/kernel/series/xnu`). The series leaves it out today; with it **every cpu node must carry `cluster-type`**
+  `out/kernel/series/xnu`). The series includes it today (`kernel/device/patches/xnu-12377/series`); with it **every cpu node must carry `cluster-type`**
   (the SMP type panics in `cluster_type_to_pset_type()`), which booter's tree already does.
 - `package/DroidVMCpufreq.c`: thread groups' preferred clusters (what CLPC would do) and each vCPU's frequency
   request to the host. It compiles with our kernel records. `droidvm_cpufreq_attach()` is its start.

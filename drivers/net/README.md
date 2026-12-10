@@ -2,7 +2,7 @@
 
 `oneios_wifi_proto.h`: the station and AWDL messages between the guest's Wi-Fi/AWDL driver and xnuhost's Wi-Fi bridge
 (station: scan, join, leave, state, networks, results; AWDL: `OW_AWDL_CAPS`, `OW_AWDL_ENABLE`, `OW_AWDL_CHANNEL`,
-`OW_AWDL_TX`, `OW_AWDL_STATE`, `OW_AWDL_RX`). They travel on the virtio-net queues as Ethernet frames of type `0x88b5`
+`OW_AWDL_TX`, `OW_AWDL_STATE`, `OW_AWDL_RX`, `OW_AWDL_TX_DONE`). They travel on the virtio-net queues as Ethernet frames of type `0x88b5`
 to and from the address `02:4f:57:49:46:49`; neither end lets such a frame out (to the radio, or to iOS's network
 stack). Shared by both ends, so it is here and not beside either.
 

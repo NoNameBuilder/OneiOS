@@ -11,7 +11,7 @@ Marks: [V] read in a file here, [I] inference, [U] unknown. The service has run 
 |---|---|---|
 | `OneiOSBacklight.cpp` | the backlight service CoreBrightness drives; the host's light readings (`oneios_als_read`, `oneios_als_listen`) | built into `liboneiosdrivers.a` |
 | `oneios_als_hid.h` | the light sensor's HID report descriptors and reports (both shapes) | host test (`test_als_hid.c`, run by `drivers/tests/host.sh`) |
-| `oneios_bl_request.h` | what a `DisplayBrightness` request holds, decoded with integers (the kernel has no floating point) | host test (`test_bl_request.c`, 2028 checks, run by `drivers/tests/host.sh`) |
+| `oneios_bl_request.h` | what a `DisplayBrightness` request holds, decoded with integers (the kernel has no floating point) | host test (`test_bl_request.c`, 2048 checks executed, run by `drivers/tests/host.sh`) |
 | `BacklightMode.inc` | backboardd only: CoreBrightness's BLControl in place of VMBLControl (below, "Why the slider did nothing") | user space, appended to the Metal plug-in by `userland/metal/build.sh stage`; not in `liboneiosdrivers.a` |
 | `OneiOSALSDevice.cpp` | the HID device that carries the readings: to the original `AppleUSBALSService` (default), or with `oneios-als-spu=1` as an iPhone's SPU light sensor (below, "The SPU light sensor") | built into the hosted kernel's HID archive (`kernel/patches/oneios-hosted/hid`, against its `OriginalHidDeviceABI.h`), not into `liboneiosdrivers.a` |
 
@@ -34,8 +34,8 @@ What CoreBrightness does [V iOSPlus10 `patches/xnu/README-brightness.md` for 20H
 | sets `{brightness, FadePeriod}` (the slider in Control Center and Settings, the dim before sleep, auto-brightness) | `OB_BRIGHT_SET {level = value x 65535 / 255, fade_ms}`; the host squares it |
 | sets `brightness-nits` alone | `OB_BRIGHT_SET` with `OB_BRIGHT_LINEAR` |
 
-The first 12 requests are logged whole (`ONEIOS BACKLIGHT: request N from backboardd {keys} -> level ...`),
-then every 200th. That log is how a session shows what iOS 27 really sends.
+The first 64 requests are logged whole (`ONEIOS BACKLIGHT: request N from backboardd {keys} -> level ...`),
+then every 64th (`logged()` in `OneiOSBacklight.cpp`). That log is how a session shows what iOS 27 really sends.
 
 ### The class name
 
@@ -73,7 +73,7 @@ illuminance in millilux), fed by `oneios_als_listen`.
 
 It subclasses the collection's own `IOHIDDevice`, so it is built by `oneios-tool kernel gen hid`
 against that folder's `OriginalHidDeviceABI.h` (the class's layout for 24A446 iPhone18,2), its class registers after
-IOHIDFamily has loaded, and `oneios_hid_input_start` (the last call of `oneios_drivers_start`) calls
+IOHIDFamily has loaded, and `oneios_hid_input_start` (after camera, before net/audio/codec/baseband in `oneios_drivers_start`) calls
 `oneios_als_device_start()` after the touch screen and the buttons are published.
 
 Seen in a PC boot (qemu-aarch64, 2026-11-11, no host sensor): `ONEIOS ALS: on`, then
@@ -111,7 +111,7 @@ the wake rule.
 
 ## Start, stop
 
-`oneios_backlight_start()` is the last call of `oneios_drivers_start()`. It needs the bridge's hello with the
+`oneios_backlight_start()` runs early in `oneios_drivers_start()` (after BT, before battery/thermal/camera/hid/net/audio). It needs the bridge's hello with the
 brightness bit, asks the host (`OB_BRIGHT_QUERY`) and waits up to 1 s for the answer. Each way out prints one
 `ONEIOS BACKLIGHT: on|off: <why>` line. The guest holds nothing of the host's: when the session ends xnuhost
 writes One UI's level back.

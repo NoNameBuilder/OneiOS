@@ -40,8 +40,7 @@ something else (thermalmonitord) changed it. thermalmonitord is not disabled.
 
 - Nothing of this has run on the phone or in a PC boot: compiled (`oneios-tool kernel drivers --check`), the host end and the
   helper host-tested.
-- The helpers are not yet in any image (`docs/userland.md` section 7): until they are, the level is in the registry
-  and the log, and iOS's frameworks still see nominal.
+- The helpers are built and staged by `oneios-tool build helpers` / tweaks (`build_helpers.rs`, `tweaks.rs`); what a phone run adds is the boot proof, not yet recorded here.
 - That ProcessInfo.thermalState, backboardd's frame rate or SpringBoard's "needs to cool down" screen follow the notify
   state alone [inference]. `com.apple.system.thermalstatus` (the older `OSThermalNotificationCurrentLevel`) and the
   per-behaviour `com.apple.system.thermalmitigation.*` levels are not set.

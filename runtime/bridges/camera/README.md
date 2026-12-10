@@ -13,7 +13,7 @@ run on a phone yet**.
 
 ```sh
 cd runtime
-cargo test -p onecamera     # 32 unit tests, the helper process and the device (tests/camera.rs, 2), the headers
+cargo test -p onecamera     # 43 #[test] sites, the helper process and the device (tests/camera.rs, 2), the headers
                             # against a C probe (2) and the NDK's (1); no phone, no Apple files
 ./build.sh STAGE            # STAGE/bin/oneios-camera and STAGE/bin/camctl (dynamic), with the rest of the runtime
 cargo build --release --target aarch64-linux-android -p onecamera --bins   # the two alone: target/aarch64-linux-android/release/
@@ -42,6 +42,7 @@ tests/host.sh               # the whole workspace; CI runs it
 | `link.rs`, `virtio_camera.rs` | xnuhost's end (the library, linked statically into xnuhost): starts the helper, maps the ring read-only (`Camera::helper`, `list`, `start`, `stop`, `frame`, `close`), and the `oneios,camera` device on xh-core's virtio transport (commands answered at once; each frame copied once, ring to guest buffer) |
 | `camctl.rs` -> `bin/camctl.rs` -> `camctl` | the phone test |
 | `proto.rs`, `msg.rs` | the mirrors of `drivers/camera/oneios_camera_proto.h` and `oneios_camera_abi.h` (checked against the headers by `tests/headers.rs`), the socket's messages |
+| `pod.rs`, `util.rs`, `spawn.rs` | pod/external types, small utilities, helper-process spawning |
 
 A frame: NV12, at most 1920x1080, with the sensor's timestamp, a sequence number that rises by one per frame the
 camera made (a gap = frames nobody read), the camera's role and how it is turned. Selection: camera by role (`wide`,
@@ -280,7 +281,7 @@ system_server (also surfaceflinger, audioserver and netd: the screen goes dark; 
 
 - Stills at the sensor's full size (the 200 MP sensor's binned 12 MP and up): the transport carries at most
   1920x1080; a photograph is the preview frame. A second, larger stream needs a larger guest buffer or tiles.
-- Exposure, focus, zoom and flash controls from iOS (the HAL's own auto modes run); the torch.
+- Exposure, focus, zoom and flash controls from iOS (the HAL's own auto modes run). The torch is implemented (`OC_CMD_TORCH`, sysfs torch nodes; see the 2026-12-03→08 notes below).
 - Two cameras at once (one stream; iOS's dual-camera modes).
 - The microphone for video is the audio bridge's.
 
