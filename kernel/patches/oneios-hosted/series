@@ -753,7 +753,8 @@
 # oneios_boot_line_length xnuhost checks before it writes boot_args; an older kernel keeps the 1024-byte layout. Room for
 # the S25 Ultra's longer job list. README.md, "0130".
 0130-boot-line-4096.patch
-# 0137 (upstream 0131, renumbered in the ios16-s25 merge 2026-12-10): native cellular experiment only;
+# 0137 (upstream 0131, renumbered in the ios16-s25 merge 2026-12-10; upstream's patch adapts ASoftware
+# asoft-hosted f3af695, kernel/asoft-patches/0084 — patch header): native cellular experiment only;
 # repair the Messages migration record so incoming SMS can alert. Applied right after 0130, where
 # upstream placed it, before fork 0131 (both patch kern_exec.c; hunks disjoint). README.md, "0137".
 0137-cellular-messages-migration.patch
