@@ -1,13 +1,14 @@
 # Xiaomi Mi A3 (`laurel_sprout`, Qualcomm SM6125) — Project Treble Bring-Up
 
 > **Status (2026-11-30): phone-booted (standalone Treble, full CPU + 3,840 MiB locked RAM + `A64T` v1 runtime table).**
+> (Superseded in part by §7's Dec-01 boots: KGSL SVM 3D live without udmabuf, `ram-gpu-reserve=1024M`.)
 > The stock iOS 27.0.1 (`24A446`, arm64e) image set boots on the Mi A3 in standalone Project Treble mode (Android
 > framework + HWC stopped via `scripts/phone/treble-standalone.sh`) through `non-pac-emu`, the `A64T` v1 runtime patch
 > table (`oneios-tool a64 lower --runtime-table`), in-stub scalar FP16/LSE emulation, and direct DRM/KMS scanout
 > (`720x1560@60`) to backboardd's first frames (`guest ready: first frame (it has content)` at **+234 s**, down from
 > +484 s), with **3,840 MiB fixed locked RAM (`mlock`, 0 MiB swapped)**, all **8 Kryo 260 cores (`4 E + 4 P`)** at top
 > clocks, and AMFI enforcing. Not yet: the lock screen (still on the boot screen while first-boot daemons settle under
-> CPU composition), and 3D Metal (the stock 4.14.357 kernel has no `/dev/udmabuf` or `KGSL_MEMFLAGS_VBO`). Section 7
+> CPU composition), and — as of this 2026-11-30 record — 3D Metal (the stock 4.14.357 kernel has no `/dev/udmabuf` or `KGSL_MEMFLAGS_VBO`; the Dec-01 boots below reached 3D through the KGSL SVM renderer). Section 7
 > records every boot, fault, and verified fix.
 
 The **Xiaomi Mi A3** (`laurel_sprout`, Snapdragon 665 / `SM6125` / `trinket`) is OneiOS's **first non-Samsung Project
@@ -41,7 +42,7 @@ measured on the phone under OneiOS.
 | **CPUs & ISA** | 4× Kryo 260 Gold (`0x51AF8002`, Cortex-A73 class) + 4× Kryo 260 Silver (`0x51AF8014`, Cortex-A53 class) [F]. `/proc/cpuinfo` `Features: fp asimd evtstrm aes pmull sha1 sha2 crc32 cpuid` — **ARMv8.0 only: NO PAC (`paca`/`pacg`), NO LSE (`atomics`), NO RCpc (`lrcpc`), NO PAN** [F] | `bridgectl treble` (`probe_cpu_isa`) reports `cpu isa: armv8.0 (pac=no, lse=no, rcpc=no) -> no hardware PAC; needs arm64 iOS (e.g. iOS 16.5 20F66) or PAC-lowered userland`. See section 3 below. |
 | **RAM** | 6 GB (`MemTotal 5738336 kB`) [F] | Fixed, locked RAM (`ram-giveback=0`, prefault, `mlock`) via `ram=auto`; never swapped. |
 | **Display & Backlight** | 720×1560 @ 60 Hz, 320 dpi (`@2x` scale = 360×780 pt), Samsung `s6e8fco` or GVO `r692a9` AMOLED, DCS backlight max `2047`, waterdrop notch 179.2×53 px (corners 75 px) [F] | Row defaults: `panel-fallback=720x1560@60`, `width=720`, `height=1560`, `scale=2`, `hz=60`, `ONEIOS_BRIGHT_MAX=2047`. |
-| **GPU** | Adreno 610 v1 (`/dev/kgsl-3d0`, `chipid 0x06010000`, `a610`, 320–950 MHz, no GMU) [F]. Downstream 4.14 kernels typically omit `/dev/udmabuf` [I] | `gpu=auto`, `astc=0`. `probe_gpu` reports `no /dev/udmabuf (4.14 kernel?): falls back to 2D until udmabuf is available` when udmabuf is absent; the row also carries `ram-gpu-reserve=1024M` (since 2026-12-01) for the KGSL SVM renderer's host-memory buffers, outside the guest RAM (`host_device.rs`). |
+| **GPU** | Adreno 610 v1 (`/dev/kgsl-3d0`, `chipid 0x06010000`, `a610`, 320–950 MHz, no GMU) [F]. Downstream 4.14 kernels typically omit `/dev/udmabuf` [I] | `gpu=auto`, `astc=0`. `probe_gpu` still prints its `no /dev/udmabuf … falls back to 2D` line when no 3D renderer opened, but the session now tries the KGSL SVM renderer (`USE_CPU_MAP`) before 2D, so missing udmabuf alone no longer forces 2D; the row also carries `ram-gpu-reserve=1024M` (since 2026-12-01) for the KGSL SVM renderer's host-memory buffers, outside the guest RAM (`host_device.rs`). |
 | **Touch & Side Keys** | Goodix GT9883 or FocalTech FT3518 evdev touchscreen (non-Samsung); PM6125 PON / GPIO 5 side keys [F] | Generic evdev capability lookup (`INPUT_PROP_DIRECT` + `BTN_TOUCH` + `ABS_MT_*`). Side keys (`KEY_POWER`, `KEY_VOLUMEUP`, `KEY_VOLUMEDOWN`) are unconditionally `never_grab = true` (`takeover: false`). |
 | **Wi-Fi / Bluetooth** | Qualcomm WCN3990 [F] | Treble STA interface discovery (`wlan0`) + HIDL Bluetooth probe (`hci_hidl.rs`). Status in an active session: [U]. |
 | **Audio** | MAX98927 speaker amp + WCD937x codec [F] | Android NDK AAudio (`oneios-audio`) + MediaCodec (`oneios-encoder`). Status on Mi A3: [U]. |
@@ -148,7 +149,7 @@ When first run on the physical Mi A3, verify these proof lines:
   - `host: xiaomi-mi-a3 (Xiaomi Mi A3 (laurel_sprout, SM6125)), matched by ...`
   - `hw: <bridge>: backend treble (hw-backend=treble)` across bridges (with `falling back to samsung` where a legacy
     4.14 HIDL vendor lacks an AIDL service, thanks to `hw-backend-fallback=1`)
-  - `gpu: treble probe: kgsl-adreno (udmabuf=no, ...) -> no /dev/udmabuf (4.14 kernel?): falls back to 2D until udmabuf is available`
+  - `gpu: treble probe: kgsl-adreno (udmabuf=no, ...) -> no /dev/udmabuf (4.14 kernel?): falls back to 2D until udmabuf is available` (only when no 3D renderer opened; the SVM path prints its own line instead)
   - `brightness: panel on: /sys/class/backlight/panel0-backlight/brightness` (capped at `2047`)
 - **`xnuhost.log` with the stock `arm64e` iOS 27 and `non-pac-emu`** (seen on the phone 2026-11-30, section 7):
   - `non-pac-emu: on (host lacks hardware PAC; ...)`, `non-pac-emu: kernel LSE stub pool 4 MiB at ...`
@@ -156,9 +157,9 @@ When first run on the physical Mi A3, verify these proof lines:
   - every 60 s: `non-pac-emu: 60 s: +N emulated (...), +H Mach-O header pages kept as signed, +S pages of signed
     headers given Apple's words back` (and `+F fp16`); no `not emulated` line, no
     `Launch Constraint Violation (enforcing)` line
-  - with the 2026-12-01 runtime (not booted yet): also `+N stub-fast (+P pac, +L lse, +R rcpc, +F fp16; sample pc ..
+  - with the 2026-12-01 runtime (not booted yet at writing; the Dec-01 boots in §7 ran these): also `+N stub-fast (+P pac, +L lse, +R rcpc, +F fp16; sample pc ..
     insn ..)` (traps the task stub answered itself) and `+D dsc-header pages lowered` (section 7, last part)
-  - with the second 2026-12-01 runtime (not booted yet): `stub-fast` ends with `; by last pc +A fips, +B dsc, +C exec
+  - with the second 2026-12-01 runtime (not booted yet at writing): `stub-fast` ends with `; by last pc +A fips, +B dsc, +C exec
     header, +D other)`, and `pages of signed headers given Apple's words back` is a few a minute (section 7, last part)
   - `oneios-hid: touch screen: 1 user client(s) on the event service: IOHIDEventServiceUserClient (pid N, backboardd)`
     and `oneios-display: framebuffer opened by backboardd[N]`
@@ -274,7 +275,7 @@ and scoped strictly to `non-pac-emu` / `xiaomi-mi-a3`, leaving Galaxy S24 Ultra 
    active, and `treble-standalone.sh start` also unlocks `min_cpus = max_cpus` (`4/4`) and `performance` governors
    (`1,804.8` / `2,016 MHz`), restoring them cleanly on `stop`.
 5. **Mi A3 locked-RAM host defaults (`host_device.rs`, `profiles/host-xiaomi-mi-a3-sm6125.toml`)**:
-   `ram-gpu-reserve=0`, `ram-tasks=200`, `ram-tasks-awake=100`, `ram-task-cost=2M`, `ram-session-reserve=512M`
+   `ram-gpu-reserve=1024M` (since 2026-12-01, for the KGSL SVM renderer's buffers; was 0), `ram-tasks=200`, `ram-tasks-awake=100`, `ram-task-cost=2M`, `ram-session-reserve=512M`
    (`384M` in standalone mode), enabling fixed, locked `mlock` RAM with 0 MiB swapped out.
 
 Verified live on the Mi A3 (`514dc63dc64d`, Android + `vendor.hwcomposer-2-4` stopped, `--display drm --cpus 8`,
