@@ -24,11 +24,11 @@ script before it may replace it; the commands and the results are below. What is
 | `log` | nothing (new) | done | not applicable; 33 commands end with status 0, two runs equal |
 | `image`, `remotezip`, `rangeserve` | `scripts/image/imagetool.py`, `scripts/fetch/remotezip.py` (**retired 2026-11-21**: deleted), `scripts/serve/rangeserve.py` (retired) | all 14 subcommands in Rust since 2026-11-13 (`verify` serves both a set folder and an archive), and the image scripts run them | yes: 138 stand-in cases; on the real set 35 of 36 items and the two full builds, byte for byte (the 36th: the Linux set has no `kernel.kc`); the six last subcommands and `remotezip`: 25 of 25 side by side, the archive byte for byte, the real IPSW over HTTP (the section at the end) |
 | `ioslog` | the manual steps of `docs/newtodo.md` "How to resume" step 2 (mount, copy, `unifiedlog_iterator`) | done; its first run on the phone's Data store (2026-11-13) failed in the APFS reader, fixed ("The APFS reader": checkpoints); not run on that store again yet | yes on 7 archives: CSV byte for byte from a `.logarchive`, from a Data-store image and from a mounted volume; stores with a cut-off newest checkpoint give the checkpoint before's log |
-| `prelink` | the steps of `kernel/prelink/build.sh` | all 12 steps | yes: every step's files and stdout byte for byte on two Linux-built kernels, `kernel.kc` `ffbe95f7...` and `cdd98e7e...` |
+| `prelink` | the steps of `kernel/prelink/build.sh` | all 12 steps then (16 build steps / 21 variants now) | yes: every step's files and stdout byte for byte on two Linux-built kernels, `kernel.kc` `ffbe95f7...` and `cdd98e7e...` |
 | `kernel` | the board archive generators of the kernel build (`build-oneios-*.py`, nine), `kernel/build-record.py`, the two `layout.py` and `port-legacy-display.py` | all ported, and the scripts **retired 2026-11-13** (deleted, their outputs frozen in `tests/kernelgen/golden/`): the kernel builds run the commands | yes: every file of the nine archives byte for byte (261 files, one line of two `objects.json` aside), the build record, the three kernelcache records, and `kernel/build-hosted.sh` gives the same kernel either way but for the build time it carries (2,074 bytes of time stamps and the UUID; Linux, 2026-11-13) |
 | `kernel hosted-fixup`, `kdk-headers`, `iig-fix`, `series-check`, `drivers`; `prelink classes`, `stubs-check`, `unmapped`, `port-fixture`, `lead-between`, `lead-imports` | `kernel/hosted-fixup.py`, `kernel/kdk-headers.py`, `kernel/linux/iig-fix.py`, `kernel/tests/series-check.py`, `drivers/build.py`; `kernel/prelink/{classes,stubs-check,unmapped,port-fixture}.py`, `kernel/prelink/lead/{between,imports}.py` | all ported, and the scripts **retired 2026-11-13** (deleted, their output frozen in `tests/kernelpy/golden` and `tests/prelinkpy/golden`); **`kdk-headers` not run on a real Kernel Debug Kit or a Mac** | yes: 20 of 20 and 18 of 18 frozen cases, 10 of 10 on real inputs, and `kernel/build-hosted.sh` gives the same kernel but for the build time, the UUID and the `N_OSO` times (2,037 bytes; the section at the end) |
 | `kernel hosted-series`, `hosted-archives`, `host-cc`, `display-capture` | the inline Python of `kernel/build-hosted.sh` and `kernel/linux/unixnu-layout.sh`, and `kernel/patches/oneios-hosted/display/display-capture.py` (**retired 2026-11-21**) | done; the kernel scripts run them | yes: the device copy's `board.toml` and defconfig and `host-cc`'s three files byte for byte; a kernel built with the new `build-hosted.sh` is main's but for the build time, the UUID and `N_OSO` (2,060 bytes; "kernel", below). `display-capture` not run beside a real boot |
-| `package` | `runtime/package/pack.py` (the runtime package's Apple-file check, its manifest and archive) | ported, and the script **retired 2026-11-13**; `runtime/package.sh` and CI run the command | yes: 91 of 91 frozen cases (every refusal rule), `runtime/package/test.sh` 19 of 19 with the same output |
+| `package` | `runtime/package/pack.py` (the runtime package's Apple-file check, its manifest and archive) | ported, and the script **retired 2026-11-13**; CI runs the command (`runtime/package.sh` deleted; `build package` now) | yes: 91 of 91 frozen cases (every refusal rule), `runtime/package/test.sh` 19 of 19 with the same output |
 | `debug` | the Python helpers of the tests (`tests/ksym/{compare,kcmap,make-log}.py`, `tests/kernelgen/{kernel-diff,drivers-command}.py`, `tests/phone/mkstream.py`; on 2026-11-21 `tests/ioslog/{mkapfs,filters}.py`, `tests/app/mkapk.py`, `tests/sym/make-log.py` and the old helpers' test's tars: `mkapfs`, `ioslog-filters`, `mkapk`, `sym-make-log`, `sym-cases`, `mktar`, and the new `holes`) | done; the helpers deleted | yes: 24 of 24 comparisons, and each test before and after: the same output; the 2026-11-21 ones each against its script before it went ("debug", below) |
 | `phone` | `scripts/phone/stage.sh`, the adb lines of `docs/building.md` section 6, the Mac's `sparsewrite.py` | `phone log`, `sums`, `image-check`, `manifest --stage` and `switch` ran on the S24 Ultra on 2026-11-16; the other subcommands are still unproven there | `stage` and `sums`: the same output and the same stage as `stage.sh` on a stand-in phone; 257 checks pass (2026-11-21: `tests/phone/run.sh`, the host phone's `status` line and `hw-backend.sh`'s host-device checks among them, 30 of them the fork scripts' USB steps, `usb.sh`, with a fork checkout that has them); `sparse-write`: the bytes and length of `sparsewrite.py` on 7 streams and a 32 GiB one, not more blocks, a quarter of the CPU (`tests/phone/sparse-compare.sh`) |
 | `app` | the app lines of `docs/building.md` section 7 (new) | `app stage-scripts` ran on the S24 Ultra on 2026-11-16; the app was not built or installed with it | not applicable; 103 checks pass with a stand-in checkout (also as the submodule `app/` of a stand-in OneiOS checkout), gradlew, gh and phone (`tests/app/run.sh`); `app version` runs on the real clone |
@@ -38,12 +38,12 @@ script before it may replace it; the commands and the results are below. What is
 | `ios` | `scripts/ios/{ios-sign,macho-check,make-tbds}.py` (over the `ipsw` program), `userland/metal/shim/codesign` and `userland/metal/build.sh`'s inline Python (**retired 2026-11-21**: deleted) | done; the callers (`scripts/setup/ios-toolchain.sh`, `userland/helpers`, `userland/camera`, `userland/metal`) run it | yes: `sign` 96 of 96 byte for byte, `macho-check` 11 of 11 reports, `tbds` every exported name of 24A446's 4723 stubs (4.5 s; no `ipsw`), the Metal steps' tree, record and sidecar ("ios", below) |
 | `json` | the inline `python3 -c 'import json ...'` lines of the shell scripts (new, 2026-11-21) | done | not applicable; 4 unit tests (the edited file as Python's `json.dump(indent=2)` wrote it) |
 | `a64` | ported from `akshaynexus/iOSPlus10` `op10tool` (`laurel-sprout`, MIT) for non-PAC ARMv8.0–8.2 Project Treble targets | host-tested only (`census`, `lower`, `verify`, `preflight`, `selftest`) | unit tests + `a64 selftest` (`qemu-aarch64` native `-cpu max` vs lowered `-cpu cortex-a53`); S24 Ultra defaults untouched |
-| `corefp` (2026-12-03) | nothing (new): Apple Music Android's libCoreFP.so set — unpack, deps (the ELF surface: an ARM64 Android ELF, bionic-only, BIND_NOW), run (load + init under the bootstrap stub, qemu-aarch64), boot (the Store/FairPlay chain of a log, incl. the bridge's selector map), and `image fairplay-patch` (the App Store/FairPlay patch of an already-built set, local materials only) | host-tested only; the patch is a canary for evaluation, not booted on a phone | 8 unit tests + `tests/corefp/run.sh` (28 checks: synthetic object, the real Apple cores, a fake set, a synthetic fairplay boot — incl. the device-type and scoped-identity-sign selectors; no S24 Ultra default changes) |
+| `corefp` (2026-12-03) | nothing (new): Apple Music Android's libCoreFP.so set — unpack, deps (the ELF surface: an ARM64 Android ELF, bionic-only, BIND_NOW), run (load + init under the bootstrap stub, qemu-aarch64), boot (the Store/FairPlay chain of a log, incl. the bridge's selector map), and `image fairplay-patch` (the App Store/FairPlay patch of an already-built set, local materials only) | host-tested only; the patch is a canary for evaluation, not booted on a phone | 16 unit tests (8+8) + `tests/corefp/run.sh` (35 checks: synthetic object, the real Apple cores, a fake set, a synthetic fairplay boot — incl. the device-type and scoped-identity-sign selectors; no S24 Ultra default changes) |
 | `image sapd-patch` (2026-12-03, crate oneios-sapd) | the storefront-signing kit (default on in this branch's image builder) (`docs/sapd.md`): stage `tools/sapd` (the Rust SAP/signing service, built by `scripts/sapd/build.sh` into `out/sapd`) and hakios's Mescal inject library into an already-built set — a `oneios-init` service under `/private/var/oneios`, the binary + four Apple files + dylibs, an optional `store.conf`, and (with `--os-root`) the launchd-cache `DYLD_INSERT_LIBRARIES` env for the store daemons; on the `--no-launchd --addon` path the daemons instead get that env at exec from hosted patch 0124 (gated on the sapd enabled marker) | host-tested here (a fake seed tree + the real out/sapd materials); the iOS cross-link and a boot are not | `oneios-sapd`: stage-file layout + material verification; the port's host tests live in `tools/sapd` (`scripts/sapd/host-test.sh`) |
 
 **No Python of this repository is left** (2026-11-21: the owner retired it; the last were `scripts/ios/`, the root tweaks' frozen original and the comparisons' Python halves, which went with it). The Python that still runs is other projects' pinned code inside the kernel and Metal builds (todo_rust.md section 7, "external"). The image scripts call `oneios-tool image`
 (`IMAGETOOL_IMPL` is gone, and `scripts/image/imagetool.py` with it), as do the retired tools' callers (`kernel/prelink/build.sh`
-and, since 2026-11-13, the kernel builds, `runtime/package.sh` and the kernel's and the prelink's hand tools: "kernel",
+and, since 2026-11-13, the kernel builds, `build package` (`runtime/package.sh` deleted) and the kernel's and the prelink's hand tools: "kernel",
 "package" and the group 2 section, below). (Before, one script used the Rust tool without being asked:
 `scripts/image/kernel-inputs.sh` decodes the kernelcache with `oneios-tool image im4p` when the `lzfse` program is
 not installed, and checks the result against the SHA-256 the kernel profile pins. It always does now.)
@@ -63,10 +63,10 @@ tools/oneios-tool/tests/compare-all.sh [PART...]                       # every c
 The standalone build subcommands (each also reachable through `build all`):
 
 ```sh
-oneios-tool build fetch PROFILE [--indir DIR] [--list FILE] [--only NAME] [--source URL|FILE] [--keep-aea] [-j N]
+oneios-tool build fetch PROFILE [--indir DIR] [--list] [--only NAME,...] [--source URL|FILE] [--keep-aea] [-j N]
 oneios-tool build kernel [--profile PROFILE] [--out NAME] [--crypto original|source] [--reference] [--no-prelink] [--kernel FILE]
 oneios-tool build runtime [--with-gunyah] STAGE | display OUT | gunyah [OUT] | --test
-oneios-tool build guest <all|metal|radeon|camera|compat|addon|metal-rt|sapd|fairplay> [--build DIR] [--out DIR] [--no-metal-rt] [per-action flags: --help]
+oneios-tool build guest <all|metal|radeon|camera|compat|addon|metal-rt|sapd|fairplay> [--build 24A446|24B156|20F66] [--out DIR] [--no-metal-rt] [per-action flags: --help]
 oneios-tool build image ... (same flags as `image build` below)
 oneios-tool build package [--with-gunyah] [all] VERSION | runtime [--with-gunyah] STAGE | phone-tool VERSION STAGE | catalogs STAGE
 oneios-tool build helpers [core|all|zsh|dropbear|host] [OUT_DIR] | --host [OUT_DIR]
@@ -105,7 +105,7 @@ It built in 26 s on the Mac (13.9 MB stripped, a PIE for `/system/bin/linker64`)
 for Android. Run as root on the S24 Ultra, on the staged files of `/data/local/tmp/oneios` (One UI up, no session):
 `ioslog boots data/data.img` 3.1 s, `ioslog show data/data.img --boot last -o FILE` 4.0 s (540,553 entries),
 `image apfs-ls image/os.img /` 0.07 s. Not run on the phone yet: `prelink`, `remotezip`, `image apfs-copy`, the
-`package` check. **In the runtime package** (branch `app-oneios-tool`): `runtime/package.sh` builds it this way
+`package` check. **In the runtime package** (branch `app-oneios-tool`): `build package` builds it this way
 (API 30 linker, `llvm-strip --strip-all`) into `bin/oneios-tool` and beside the package as
 `oneios-tool-VERSION-android-arm64` with its `.sha256`, in CI and in the release (`docs/releases.md`, "oneios-tool for
 the phone"); the OneOS app runs that file as root, one `serve` per flow (`oneos/interface.md` section 9). On the
@@ -347,7 +347,7 @@ the request ends with `ok`.
 
 | Line | When |
 |---|---|
-| `{"ev":"hello","proto":1,"tool":"0.1.0","pid":4711,"jobs":8,"nice":10,"realtime":false,"idle":300,"stage":"/data/local/tmp/oneios","thermal":[44.0,46.0,45.0,50.0],"battery_min":10,"cmds":[...],"kb":2,"note":"nice 10"}` | the first line, before any request is read. `tool`: the release's version (runtime/package.sh builds with `ONEIOS_VERSION=VERSION`), else the crate's `0.1.0` (a build by hand; every release up to v0.1.16 said `0.1.0` too: issue 75). `cmds`: every command this build knows. `kb`: the format of the OneOS app's pairing files (`kb.json` `kb`) the prelink reads: 2, the matcher folder with its fixtures alone (2026-11-22; a hello without it is a tool of format 1, which also needs XnuPrelink's Python sources there). `thermal` is `null` with `--thermal off`. `note`: what was done about the nice value and the class |
+| `{"ev":"hello","proto":1,"tool":"0.1.0","pid":4711,"jobs":8,"nice":10,"realtime":false,"idle":300,"stage":"/data/local/tmp/oneios","thermal":[44.0,46.0,45.0,50.0],"battery_min":10,"cmds":[...],"kb":2,"note":"nice 10"}` | the first line, before any request is read. `tool`: the release's version (the package build sets `ONEIOS_VERSION=VERSION`), else the crate's `0.1.0` (a build by hand; every release up to v0.1.16 said `0.1.0` too: issue 75). `cmds`: every command this build knows. `kb`: the format of the OneOS app's pairing files (`kb.json` `kb`) the prelink reads: 2, the matcher folder with its fixtures alone (2026-11-22; a hello without it is a tool of format 1, which also needs XnuPrelink's Python sources there). `thermal` is `null` with `--thermal off`. `note`: what was done about the nice value and the class |
 | `{"ev":"error","text":"..."}` | a line that is not a request: not JSON, not an object, no usable `id`. With `"id"` and `"code"`: a `cancel`, `pause` or `resume` of an id that is neither running nor waiting (`no-such-request`), a `pause` or `resume` that the request cannot take (`not-running`, `not-pausable`, `not-paused`: "Downloads on a mobile network", below), or a request whose id is one that is still running or waiting (`duplicate`: the line was not taken, the first request goes on). An id is free again as soon as its request's last event is sent: a request, `cancel`, `pause` or `resume` that names it then is the new one's (since 2026-11-21; before, an id reused right after its last event was refused `duplicate` while the runner cleared up, and a `cancel` of the new waiting request was never answered; `ONEIOS_SERVE_TEST_LINGER_MS` widens that gap for `tests/serve.rs` `an_id_is_free_as_soon_as_its_last_event_is_sent`) |
 | `{"ev":"bye","why":"eof","requests":3,"cancelled":0,"threads":1,"children":0}` | the last line. `why`: `eof` (the app closed the pipe), `idle`, `sigterm`, `requests` (the one-shot form is done), `stdout` (never read: the reader is gone). `requests`: how many had their last event; `cancelled`: how many of them were cancelled. `threads` and `children` are what the process still has at that moment: 1 and 0 (`/proc/self/status` on Linux and Android, where there is one; `waitpid` says whether a child exists) |
 
@@ -622,7 +622,7 @@ stage.
 | `health` | | | | `ok` at once: `case`, `battery`, `level`, `charging` (each only when its file is there), `state` (`ok`, `pause`, `stop`; `unknown`: no file), `session` (true: one is open) |
 | `cancel` | | `id` of the request to stop | | that request's `cancelled` |
 | `wait` | | `seconds` (default 1), `heavy` (default false: true makes it a heavy request), `file` (a temporary file it writes and removes) | `wait` | counts to `seconds` in `jobs` threads with `progress` (unit `ms`): for the app's own tests of progress, cancel, the queue and the limits. `ok`: `threads` (how many ran), `nice`, `realtime` |
-| `download` | H | `url` (https, or a file's path; `http://127.0.0.1` and `http://localhost` too, for tests), `out`, `sha256`, `bytes` (optional: the size expected), `resume` | `download`, `check`, `place` | a file in parallel range requests of 8 MiB into `out.part`; the SHA-256 is checked before it gets its name. An `out` that is there with this SHA-256 is not fetched again. `ok`: `out`, `bytes`, `sha256` |
+| `download` | H | `url` (https, or a file's path; `http://127.0.0.1` and `http://localhost` too, for tests), `out`, `sha256`, `bytes` (optional: the size expected), `resume` | `download`, `check`, `place` | a file in parallel range requests (piece = 1/4 of a connection's share, clamped 8 MiB–256 MiB) into `out.part`; the SHA-256 is checked before it gets its name. An `out` that is there with this SHA-256 is not fetched again. `ok`: `out`, `bytes`, `sha256` |
 | `zip-ls` | | `source` (an https URL or a file), `match` (a regular expression, optional) | | `row` `member`: `name`, `bytes`, `packed`, `method`, `crc32`. `ok`: `members` |
 | `zip-get` | H | `source`, `outdir`, `members`: a list of `{"member":"...","name":"..."}` (`name`: the file's name in `outdir`, optional), `resume` | `directory`, `download` | members of a ZIP (an IPSW) without downloading it, in parallel range requests; each member's CRC-32 is checked before it gets its name. `row` `member`: `name`, `out`, `bytes`, `crc32`. `ok`: `members`, `bytes` |
 | `fetch` | H | `profile`, `indir`, `only` (a list of roles, optional), `source` (optional), `resume` | `directory`, `download` | `image fetch`: the members a profile names, checked against its pins (size, CRC-32, SHA-256, SHA-384), and `inputs.json`. `ok`: `indir`, `bytes` |
@@ -740,7 +740,7 @@ Hand-written, and why:
 | Part | Why |
 |---|---|
 | The APFS reader (`crates/oneios-image/src/apfs.rs`, `apfs/files.rs`) | no maintained Rust crate reads iOS's sealed volumes, or any volume of a container but the first (`apfs` 0.4.1: neither; `apfs-core`: stubs; checked 2026-11-12, [todo_rust.md](todo_rust.md)). apfs-fuse is GPL, Linux only in practice, and needs FUSE: it is an optional second backend (`--apfs fuse`), run as a program. The decoders of compressed files are all libraries |
-| `ioslog`'s choice of files, filters, text output, checks (`crates/oneios-ioslog`, 950 lines) | this project's own; everything that decodes a log file is the library's |
+| `ioslog`'s choice of files, filters, text output, checks (`crates/oneios-ioslog`) | this project's own; everything that decodes a log file is the library's |
 | `oneios-common/src/json.rs`: the value type | an object keeps the order its keys were set or read in (records and reports read in a fixed order) without serde_json's `preserve_order` feature, which must stay off (below). It is serde_json's `Serialize` and `Deserialize` of that tree; nothing of the text is written by hand |
 | The prelink information's XML (`oneios-prelink/src/prelink_xml.rs`, 70 lines) | the kernel reads `__PRELINK_INFO` with `OSUnserializeXML`, which knows `&lt;`, `&gt;` and `&amp;` only; the `plist` crate writes `"` and `'` as `&quot;` and `&apos;` (quick-xml's `escape`), and 24A446's own prelink information has such strings (`<string>"Copyright ...`): the kernel would refuse the whole list. Reading is the `plist` crate |
 | `oneios-image`: Python's `repr` and messages (`py.rs`, `oneios-common/src/pyrepr.rs`) | the words of the messages, which tests and the app's logs match; no file is written with them |
@@ -780,7 +780,7 @@ tests (paths, selectors, the written bytes against `json.dumps`' for the same ed
 `oneios-tool devices` (crate `crates/oneios-phone`, `devices.rs`) prints the OneiOS host table — the phones xnuhost
 knows, from `runtime/bridges/hw/host_device.rs` (the source of truth; `crates/oneios-phone/src/host.rs` mirrors it and
 `table_matches_the_bridges` keeps them in sync) — so the OneOS app's device-support check can read the host-device list
-instead of a hardcoded app list. `runtime/package.sh` writes it as a runtime package's `lib/devices.json` (step 1e),
+instead of a hardcoded app list. `build package` writes it as a runtime package's `lib/devices.json` (step 1e),
 beside `lib/switches.json`; a phone added to the host table is in the manifest with no other change.
 
 ```
@@ -823,7 +823,7 @@ host table moved and the commit was not refreshed —
 cargo run --release --manifest-path tools/oneios-tool/Cargo.toml -- devices --json > devices.json
 ```
 
-— and the refreshed file is committed in the same commit as the host-table change. `runtime/package.sh` still writes
+— and the refreshed file is committed in the same commit as the host-table change. `build package` still writes
 `lib/devices.json` from the tree's own tool (step 1e), so a runtime package always carries its own tree's table; the
 committed copy is for the app's fetch alone.
 
@@ -868,7 +868,7 @@ switch's fields (always all of them, `null` where one does not apply):
 | `min`, `max` | an int's range, else null |
 | `default` | the value when the file does not name it (main's behaviour; for a boot-arg the kernel's or the plug-in's) |
 | `off` | the value that turns the change back (the behaviour before it); null for an option whose default is already off, or a setting with no "before" |
-| `group` | Session, Memory, CPU, GPU, Wi-Fi, Video, Display, Sensors, Audio, Camera, iOS |
+| `group` | Session, Memory, CPU, GPU, Wi-Fi, Video, Display, Sensors, Audio, Camera, iOS, Apps, Diagnostics, Input, Thermal, VM |
 | `title`, `help` | a list row's name (40 bytes at most); one or two plain sentences: what it does, what off does |
 | `phone` | `tested`, `not booted` or `broken` (docs/switches.md's column "Phone", for the default) |
 | `warning` | text or null (`oneios-motion`: a kernel collection that still has AppleSPU panics with it; `ram-ondemand`: against the fixed-RAM rule) |
@@ -885,7 +885,7 @@ A bool takes `1`/`yes`/`true`/`0`/`no`/`false` as a conf line, `0` or `1` as a b
 `0`). `keys`: `{"name", "kind" (also "size"), "values", "min", "max", "items", "unique", "trim", "max_len", "also",
 "many"}` for every other key xnuhost reads (`pen`, `encoder`, `ram`, `boot-args`, ...; `many`: each line adds one, as
 `text-fixup`). A key that starts with one of `key_prefixes` (`hw-backend-*`) is taken with any value. `--runtime DIR`
-prints that runtime's `lib/switches.json` (in the runtime package since 2026-11-25, `runtime/package.sh` step 1d;
+prints that runtime's `lib/switches.json` (in the runtime package since 2026-11-25, `build package` step 1d;
 exit 1 when it has none: leave `--runtime` out), so the screen describes the xnuhost the phone has staged; `conf
 --runtime DIR` checks with it. One entry:
 
@@ -900,8 +900,8 @@ last; `""` for a word without `=`, as `-v`), "unknown" ([keys xnuhost does not r
 there)}`. A missing FILE is an empty file (exit 0). An **error** is what xnuhost refuses, and it then refuses the
 whole file and the session does not start (`xnuhost: FILE:N: bad setting KEY`): a line without `=`, a key it does not
 read (both are in `unknown` too), a kernel switch written as a key, a value the key's rule does not take; also a
-boot-args-add= word of a kernel switch with a value its rule does not take, and a boot-args-add= of 512 bytes or
-more. A **warning**: a key given again (the last wins), a boot-args-add= word given again (the first wins), a word
+boot-args-add= word of a kernel switch with a value its rule does not take, and a boot-args-add= over 4095 bytes
+(`BOOT_ARGS_ADD_MAX`). A **warning**: a key given again (the last wins), a boot-args-add= word given again (the first wins), a word
 `boot-args=` names already (boot-args-add's is not used), a conf key written into boot-args-add=, a switch with a
 `warning` set off its default. `host-device`, `panel-fallback`, `text-fixup`, `camera-model`, `clusters` and the
 disks are checked for their length only. For example:
@@ -922,7 +922,7 @@ last line of that key is changed in its place (a Windows line keeps its `\r`), i
 is added at the end. A `boot-arg` switch is a word of the last `boot-args-add=` line, kept one line: the other words
 first in their order, then the switches' words in the catalog's order (the same line whatever order they were set
 in); the line is added at the end when there is none, and removed when no word is left. Comments, blank lines and
-unknown lines stay as they are. A value its rule does not take, an unknown NAME or a boot-args-add= over 511 bytes is
+unknown lines stay as they are. A value its rule does not take, an unknown NAME or a boot-args-add= over 4095 bytes is
 refused (exit 1) and nothing is written; the pairs of one command are changed together or not at all. `unset` returns
 a switch to its default (its line or word removed). A file that is not UTF-8 is refused (edit it whole). Nothing is
 written when the text does not change. `conf set xnuhost.conf gpu-down=bottom oneios-m2v-shader-fix=0` on the file
@@ -962,7 +962,7 @@ oneios-tool ios tbd-diff [--a-listed] [--show N] A B                            
 oneios-tool ios codesign ARGS...                         # `codesign` for the Metal build's scripts (shim/codesign runs it)
 oneios-tool ios metal-stage-edit ROOT HOOKS JOBS KNOWS [--rt]   # userland/metal/build.sh stage: the staged copy's changes (since 2026-11-23 also: m2v-spare-command-pools.patch and m2v-idle-memory.patch in the bridge's list; since 2026-11-25 the shader fixes 90101, 90102 and their switch 90110 after them, on unless oneios-m2v-shader-fix=0 (since 2026-11-25), then m2v-compile-deadline.patch; turnip-idle-bo-cache.patch and turnip-submit-split.patch in the Mesa list; the camera edits of the frontend (since 2026-11-25 also NativeMetal 3c46b5e: the rebuilt compute function kept until the reflection is read); the command pool and GPU memory rows' calls in the plug-in; with --rt, METAL_RUNTIME=rt: the plug-in script links userland/metal/rt's bridge and does not build the old one)
 oneios-tool ios metal-record ROOT BUNDLE RECORD HOOKS TARGET   # build.sh finish: NativeAdrenoMetal.build.json
-oneios-tool ios bundle-record ROOT BUNDLE RECORD TARGET [NAME[=COMMIT]...]   # package.sh 3c: an A56 bundle's build record (CDHashes, pins)
+oneios-tool ios bundle-record ROOT BUNDLE RECORD TARGET [NAME[=COMMIT]...]   # build package: an A56 bundle's build record (CDHashes, pins)
 oneios-tool image a56-gpu-place --stage STAGE --out DIR   # the app at Update the kernel: an iOS 16.5 set's kernel.kc.gpuaddon, owner-trust.json, manifest.json
 oneios-tool image patches [--stage DIR]   # the app's status screen: whether the FairPlay / Apple ID / SAPD pieces are
                                             #  applied to the staged set (default stage /data/local/tmp/oneios): one
@@ -2277,7 +2277,7 @@ re-places every vCPU). Built from the 2026-12-03 S24 Ultra sessions, where the c
 
 ## log
 
-`oneios-tool log stacks|timeline|summary|diff|gpu|cpu|display|perf|thermal|pen LOG...` reads an xnuhost session log
+`oneios-tool log stacks|timeline|summary|diff|gpu|cpu|display|perf|thermal|pen|panic|redact|bundle LOG...` reads an xnuhost session log
 ([todo_rust.md](todo_rust.md) has each subcommand). No Python original.
 
 `log perf`'s table of the host vCPUs (`perf: cpuN` lines) has a column `host_wait%` since 2026-11-23: the vCPU thread's
@@ -3680,6 +3680,7 @@ stale (`stage_tool` in `kernel/lib/stage.sh`; `ONEIOS_TOOL=PATH` for another bin
 | `kernel gen codec` | none: written in Rust (hevc-guest, 2026-11-15) | `build_oneios_codec.rs`, `staged/codec.rs`, `staged/codec_decode.rs` (2026-11-24) | the video encoder's archive `liboneioscodec.a` (below); its staged file's hash and its line are in `tests/kernelgen/golden/` |
 | `kernel gen gpu` | `.../gpu/build-oneios-gpu.py` | `build_oneios_gpu.rs`, `class_record.rs` | **retired 2026-11-13**: deleted, its output frozen in `tests/kernelgen/golden/` |
 | `kernel gen display` | `.../display/build-oneios-display.py` | `build_oneios_display.rs` | **retired 2026-11-13**: deleted, its output frozen in `tests/kernelgen/golden/` |
+| `kernel gen fairplay`, `kernel gen baseband` | newer archives (see "corefp" section below for fairplay) | `oneios-kernel` Archive variants | added after the 2026-11-13 table; the table above is that day's set |
 | `kernel build-record finish --host linux\|macos --work DIR --config NAME --out OUT [--repo CHECKOUT]`, `kernel build-record --self-test` | `kernel/build-record.py` | `build_record.rs` | **retired 2026-11-13**: deleted, its output frozen in `tests/kernelgen/golden/` (the frozen record gained `"linked"` on 2026-11-21, below) |
 | `kernel build-record finish --host linux\|macos --work DIR --config NAME --kernel FILE [--post-link hosted-fixup\|seal]... [--repo CHECKOUT]` | new (2026-11-21) | `build_record.rs` | the hosted kernel's record (`kernel/build-hosted.sh`'s last step): of FILE, the build's final `xnu.macho`, written next to it as `FILE.build.json` and `series.txt`; `hosted: true`, `post_link` (also in the build id). Every record now counts its restricted sources in the kernel: `linked.XNU_SOURCE_CORECRYPTO14` = the corecrypto-2023 archive's global symbols (`object`'s archive reader) found among the kernel's external symbols; restricted when any is, or when the archive is missing. Checked: 878 of 1191 for a source kernel and 0 for `ONEIOS_CRYPTO=original`, as `llvm-nm -g` gives; a kernel's own local with an archive name (XNU's static `_d`, ed25519's global `_d`) is not counted. Tests: `--self-test` and `tests/golden.rs` `the_hosted_record_is_of_the_final_file` |
 | `kernel layout hid\|net [--kernelcache KC] [--prelink-report JSON] [--out FILE] [--repo CHECKOUT]` | `.../hid/layout.py`, `.../net/layout.py` | `hid_layout.rs`, `net_layout.rs`, `layout.rs` | **retired 2026-11-13**: deleted, its output frozen in `tests/kernelgen/golden/` |
@@ -4002,7 +4003,7 @@ check, `kernel/linux/setup-toolchain.sh`).
 
 `oneios-tool package check|manifest|archive` (crate `crates/oneios-package`, module `pack.rs`): what
 `runtime/package/pack.py` did for `runtime/package.sh`, with the script's three commands and arguments. **The
-script is retired** (deleted; its output frozen in `tests/packagepy/golden/cases.txt`), `runtime/package.sh` runs
+script is retired** (deleted; its output frozen in `tests/packagepy/golden/cases.txt`), `build package` runs
 the command (it finds or builds the binary: `scripts/lib/oneios-tool.sh`), and CI builds the tool before the host
 tests and the package (`.github/scripts/setup-build.sh`: a current stable Rust, then `cargo build --release`; both
 workflows run that script).
@@ -4043,8 +4044,8 @@ workflows run that script).
 
 ```sh
 tools/oneios-tool/tests/packagepy/compare-golden.sh     # 91 cases against pack.py's frozen output (made-up stages)
-runtime/package/test.sh                                 # 29 tests of the whole runtime/package.sh (needs the NDK; part 5, METAL_DIR and CAMERA_DIR, needs external/metal2vulkan and mesa-droidvm for the licence texts)
-cargo test -p oneios-package                            # 9 tests: every rule and its message (3 of them lib/guest/'s, on debug fixture's signed Mach-Os)
+runtime/package/test.sh                                 # tests of `build package` (needs the NDK; part 5, METAL_DIR and CAMERA_DIR, needs external/metal2vulkan and mesa-droidvm for the licence texts)
+cargo test -p oneios-package                            # 17 tests: every rule and its message (3 of them lib/guest/'s, on debug fixture's signed Mach-Os)
 ```
 
 Result on Linux x86_64, 2026-11-13: the golden was written with `IMPL=python UPDATE=1` from `pack.py`, then the
@@ -4063,7 +4064,7 @@ command line: clap's message and status 2 (the script: its docstring, status 1).
 the messages) and the `tar` crate's `Builder` (ustar; a name too long for ustar as a GNU long name; since 2026-11-21:
 the archive is no longer Python tarfile's bytes, so the 4 archive cases of the comparison above are history). Checked on Linux
 only; nothing Linux-only is used (`std::os::unix` for modes and links, as macOS has them). On macOS
-`runtime/package.sh` takes `package archive` instead of GNU tar: that path was compared with `pack.py archive` here
+`build package` takes `package archive` instead of GNU tar: that path was compared with `pack.py archive` here
 (the 4 archive cases), not run on a Mac.
 
 ## image and remotezip: the IPSW, the AEA header and the archive (group 3, 2026-11-13)
