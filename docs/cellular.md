@@ -5,7 +5,7 @@ phone and iOS 27 have, what of it is feasible on the hosted design, in what orde
 read on the phone or in a file with the command given; **[I]** inference; **[U]** unknown until a phone session;
 **[E]** an effort estimate (a guess, in working days of one agent with phone access).
 
-**Status (2026-12-06).** iOS still has no Apple baseband node in the device tree, so CommCenter runs as
+**Status (2026-12-06).** On a non-native image iOS still has no Apple baseband node in the device tree, so CommCenter runs as
 `CommCenter-noncellular` ([userland.md](userland.md) section 4). (Qualified later: on a matched native-cellular
 host (Experimental native radio below) xnuhost's loader adds a `/baseband` node (`baseband,n41`) when
 `native_cellular` is enabled; the image ADT omission above still holds for images without it; `identity-imei` alone also creates a bare `/baseband` node carrying only `device-imei`.) What is now built and host-tested for the S24 Ultra:
@@ -150,15 +150,15 @@ What (b) needs on the Android side, in order of risk:
   (`getSignalStrength`), with unsolicited indications for changes. [I] Samsung's `ISehRadio*` are not needed for this.
 - **iOS side for the status:** the SpringBoard hook route of section 2 (bars, operator, No SIM / Locked / No
   Service), fed by a small guest device or sysctl as iOSPlus10's `kern.laurel_cell_state`. Settings' Cellular pane
-  reads CommCenter's XPC and stays empty [I]. [E 5-8 for status bar + host tests, after the 24A446 selector check]
+  reads CommCenter's XPC and stays empty on non-native images [I] (on matched native hosts whether it populates is phone-unverified). [E 5-8 for status bar + host tests, after the 24A446 selector check]
 - **SIM PIN unlock / SIM on-off:** `IRadioSim.supplyIccPinForApp`, `setUiccSubscription` exist; an iOS UI for them
   does not (CommCenter's). Feasible only as an `oneios-tool`/app action, not in iOS's Settings. [E 2 after status]
 - **SMS:** `IRadioMessaging` gives received PDUs (`newSms`, which must be acknowledged with
   `acknowledgeLastIncomingGsmSms` or the network re-sends) and `sendSms`. Showing them in iOS's Messages needs IMCore
   /CommCenter: not feasible on the IRadio/`wifi=cell` path (the native path binds WMS and carries SMS — Experimental section below). Realistic: the bridge acknowledges and stores SMS during a session so none is lost, and
-  One UI's Messages gets them at the return [I: needs writing to telephony's provider; E 4-6]. **Risk today:** an
+  One UI's Messages gets them at the return [I: needs writing to telephony's provider; E 4-6]. **Risk on the IRadio path:** an
   SMS that arrives during a session is not acknowledged by anyone [I]; whether the network re-delivers it after the
-  return is [U].
+  return is [U]. (The native path binds WMS and forwards SMS; kernel 0137 writes the Messages migration record.)
 - **Calls:** voice needs IMS (VoLTE/VoNR, `imsd` + `com.sec.imsservice`, gone in a session) or CS fallback,
   plus the modem's audio path (AudioReach voice graph) and CallKit-less iOS UI. **Not feasible** in this design (the IRadio/`wifi=cell` path; the native path binds QMI Voice and routes call audio host-side — Experimental section below).
   Incoming calls during a session are missed [I]; One UI shows them after the return only if the network leaves a
@@ -169,7 +169,8 @@ What (b) needs on the Android side, in order of risk:
 - Android: `EuiccManager` (system_server) + the LPA (`com.samsung.euicc`) talk to the eUICC through the framework's
   `UiccController` over `IRadioSim` APDU channels. All of it is in zygote's world: in a session there is no LPA.
 - iOS: eSIM plans live in the cellular CommCenter (`CellularPlanDaemon.xpc`) and Apple's carrier/entitlement
-  servers (activation, carrier bundles). **Not feasible**: no baseband path to the eUICC, and Apple's activation and
+  servers (activation, carrier bundles). **Not feasible in-guest**: no baseband path from the guest to the eUICC
+  (the host reads profiles over a private UIM ES10c channel for `simctl`; LPA install in-guest stays absent), and Apple's activation and
   entitlements are Apple's and the carrier's.
 - **Realistic:** manage eSIM profiles in One UI before the switch (enable the profile; it becomes `READY` in a
   slot), and let iOS see the active line through the status of section 5. `onecell` counts stored and active eSIM
