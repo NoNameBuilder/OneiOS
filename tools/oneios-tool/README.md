@@ -3463,7 +3463,7 @@ builds the binary when it is missing or stale (`scripts/lib/oneios-tool.sh`).
 | `record --work DIR ... [--repo CHECKOUT] [--no-git] [--oneios-commit C] [--xnuprelink-commit C]` | `record.py` | `record.rs` (the three last options, 2026-11-15: the record's two commits given, or null, without starting `git`: the phone has none) |
 | `pin PROFILE` | the `tomllib` one-liner of `build.sh` | prints `[kernel.prelink] kernelcache_sha256` |
 | `port --from KC --to KC [--map OUT] [--report OUT] [--record IN=OUT]... [--fields KEY]... [--fields-loose] [--strict]` | new (2026-11-25, ios272) | `port.rs`: carries the address-keyed records (pairs, stubs, the reviewed files, the class layouts, the display record) from one kernelcache build to another (24A446 to 24B156), every check read again from TO's bytes; header of the file and kernel/prelink/README.md "Another build". Since 2026-11-25 also a data object named by its content (the one TO object that points to the same C string at the same offset: the `vnop_*_desc` objects). Not a step of `build.sh`: run by hand once per new build |
-| `build --kernel K --kernelcache C --profile P --reviewed F [--more-reviewed F]... --pairs F --stubs F --xnuprelink DIR [--reference K] --out DIR [--repo DIR] [--no-git] [--remove-work]` | the whole of `kernel/prelink/build.sh` (new, 2026-11-15) | `build.rs`: every step in this process, for the phone and `serve` ("prelink build", below) |
+| `build --kernel K --kernelcache C --profile P --reviewed F [--more-reviewed F]... --pairs F --stubs F --xnuprelink DIR [--reference K] --out DIR [--repo DIR] [--no-git] [--oneios-commit C] [--xnuprelink-commit C] [--remove-work]` | the whole of `kernel/prelink/build.sh` (new, 2026-11-15) | `build.rs`: every step in this process, for the phone and `serve` ("prelink build", below) |
 
 `prelink classes` refuses a class argument with a space in it (2026-11-25): a list passed as one word (zsh does not
 split an unquoted `$LIST`) was looked up as one name and recorded as "no static initializer" under the first class.
@@ -3596,9 +3596,11 @@ kernelcache `349c4692...`, the Linux-built kernel `13ed0b70...` with its referen
 | the fifteen steps and `stubs-check` one after the other, the binary before this change | 13.17 s | | `ffbe95f7...` |
 | the same, this binary (the kexts' scans of `hosted` and `emit` in threads) | 12.77 s | | the same; `hosted` 0.98 s before, 0.83 s after |
 | `kernel/prelink/build.sh`, this binary (with the hash list; best of 3) | 13.71 s | 102% | the same |
-| `prelink build --jobs 1` (best of 3) | 14.84 s | 96% | the same |
+| `oneios-tool --jobs 1 prelink build` (best of 3; `--jobs` is the tool's global option, before `prelink`) | 14.84 s | 96% | the same |
 | **`prelink build`** (4 threads; best of 3) | **11.65 s** | 122% | the same |
 | `serve`'s `prelink` request (4 threads; best of 3) | 11.23 s | 124% | the same |
+
+The thread counts above are that box's: without `--jobs` the standalone build uses every CPU.
 
 `prelink build` with one thread is a second slower than build.sh: it hashes its inputs for the pairing's key with
 the tool's own SHA-256 (this binary alone is 93 MB; build.sh uses `sha256sum`, which is nearly twice as fast on
