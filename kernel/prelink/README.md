@@ -50,12 +50,11 @@ for the OneOS app's `oneios-tool serve` (its `prelink` request): the steps below
 `stubs-check` added before `kernel.kc` is put in place, `X18=1` left out. Steps that wait for nothing of each other
 run at the same time there (`native-input` and `merge-reviewed` beside `roots` and `hosted`; the two `align` beside
 `kclasses` and `structors`; `audit`, `stubs-check`, `record` and the hash list), and in both ways `hosted` and
-`emit` read the kexts' code in threads. `build.sh` is unchanged and runs one step after the other. Compared on the
+`emit` read the kexts' code in threads. `build.sh` runs one step after the other (sequential still; it has changed since — e.g. the stale-aligned fix). Compared on the
 Linux-built kernel `13ed0b70` (`tools/oneios-tool/tests/prelink/compare-build.sh`): `kernel.kc` `ffbe95f7` from
 `build.sh`, from `prelink build` with one thread and with four, and from `serve`; 24 of 24 files the same; 13.7 s
 (`build.sh`) and 11.7 s (`prelink build`) on 4 CPUs. `prelink record` takes `--no-git`, `--oneios-commit` and
-`--xnuprelink-commit` for a host without git (`--no-git` needs `--repo` naming the checkout; the record's two commits are then the ones given, or null). **Not run
-on the phone.** Options and numbers: `tools/oneios-tool/README.md`, "prelink build, and the threads".
+`--xnuprelink-commit` for a host without git (`--no-git` needs `--repo` naming the checkout; the record's two commits are then the ones given, or null). **The phone way runs it too** (`serve` calls `build::build` on-device). Options and numbers: `tools/oneios-tool/README.md`, "prelink build, and the threads".
 
 1. `prelink native-input`: the kernel's weak-lookup binds resolved to its own definitions (Linux's ld64 left one,
    `native_source_storage_start`; Xcode 27.2's ld leaves seven: the `boot_progress_*` and `boot_log_export_put`
@@ -443,7 +442,7 @@ the app 588b155, the phone's seed and Data store of 2026-11-11. Logs: `out/phone
 - So the Mac collection boots at least as far as the Linux one (which had the Home Screen empty, without 0035-0037),
   and it is the phone's baseline now.
 
-### Hot spots and timings (for the later Rust port)
+### Hot spots and timings (Rust port since done; figures of that day)
 
 On the M4: one `match_images` (the original against the reference) takes 20 s, the matcher with a reference runs two
 (the native kernel's and the reference's; about 40 s by that, not timed on its own; reused while its inputs are the
@@ -594,7 +593,7 @@ How the 24B156 files were made, and how to make them for a next build:
     `0xfffffe000b809168`, in 24A446 paired with `gIOKitDebugKey` by import order alone): on the stub, with 24A446's
     reason (IOSerialFamily's personalities are dropped, it never starts).
 - **The collection** (`09df28336b6f8342`, 96,698,368 bytes): audit **0 failures** (2,710 paired, 93 functions on
-  the stub, 10 data unpaired), `prelink stubs-check` **666 good, 0 bad**. The class layouts read again with this
+  the stub, 10 data unpaired then — since 8 data for 24B156 / 7 for 24A446, see below), `prelink stubs-check` **666 good, 0 bad**. The class layouts read again with this
   collection's own prelink report are the same bytes (the slide 0x1f000000000 holds). The phone's way, `oneios-tool
   prelink build` from the fork's `assets/kb-24B156/` alone (`oneios-tool app kb 24B156`), gives the same `kernel.kc`
   byte for byte. Not booted.

@@ -15,16 +15,15 @@ oneios-tool build guest metal-rt test                 # explicit RT unit tests
 oneios-tool build guest metal-rt ios --out OUT.a      # arm64e static bridge
 ```
 
-`--build 24A446|24B156`, `--out DIR`, `--work DIR`, and `--external DIR` select the target and paths.
+`--build 24A446|24B156|20F66` (default 24B156; `rt` + 20F66 is rejected — legacy `624bab3` only there), `--out DIR`, `--work DIR`, and `--external DIR` select the target and paths.
 `JOBS=N` or top-level `--jobs N` bounds the work. Turnip and the RT iOS bridge compile independently and
 split the same budget; camera-style object/fixture parallelism uses the same control. A normal component
 build does **not** run test suites.
 
 The staged source keeps the existing patch-list checksums and resets a work tree when a patch or its list
-changes. Turnip's cross-file inputs are recorded so SDK/toolchain changes cause a fresh Meson setup. The
+changes. Turnip records the xcrun SDK/tool paths and the build-turnip script's SHA-256, so a path or script change causes a fresh Meson setup. The
 finish step verifies both Mach-O files against the guest stubs (SDK stubs only when guest stubs are
-unavailable), writes `NativeAdrenoMetal.build.json` and `NativeAdrenoMetal.runtime`, and creates the
-NGPUADD2 addon with CDHashes. Target/runtime marker mismatches are errors.
+unavailable) and writes `NativeAdrenoMetal.build.json` and `NativeAdrenoMetal.runtime`; the NGPUADD2 addon with CDHashes is the separate `addon` component, not finish. Target/runtime marker mismatches are errors.
 
 `build guest all` uses this RT path and also requires camera, the complete sapd kit, and the local
 FairPlay/CoreFP materials unless `--no-camera`, `--no-sapd`, or `--no-fairplay` is explicit. Kernel and
