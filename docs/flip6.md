@@ -30,11 +30,12 @@ foldable parts: the main panel's DRM takeover, the two touchscreens, and the lid
 |---|---|
 | SM-F741 / b6q / SM8650 / pineapple [F] | New host row `galaxy-flip6` (models SM-F741, devices b6q) in host_device.rs; without it the phone only matched the S24 Ultra row by SoC |
 | Main panel DSI-1: 1080x2640 command mode, 120/96/60/48/30/24/10 Hz [F] | `panel-fallback=1080x2640@120` |
-| Cover panel DSI-2: 720x748@60 [F] | Not a target; nothing points at it |
+| Cover panel DSI-2: 720x748@60 [F] | Not a target; the row sets no cover key — no cover exclusion in code yet (the runtime takes the first connected panel generically) |
 | sec_touchscreen (event8, main), sec_touchscreen2 (event11, cover), `flip` lid switch (event6) [F] | Touch bridge must take the main device only — [U] which it picks until a phone run |
 | No S Pen [F] | No `pen=` default (pen stays off) |
-| Adreno 750 v2, udmabuf present [F] | No `gpu=` key in the row — the built-in default `auto` applies (drm2kgsl, the S24 Ultra's path), no new GPU model |
+| Adreno 750 v2, udmabuf present [F] | No `gpu=` key in the row — the built-in default `auto` applies (drm2kgsl, the S24 Ultra's path), no new GPU model (not boot-proved on this phone) |
 | 12 GB RAM [F] | `ram-session-reserve=2048M` (the S24 Ultra's value) |
+| Other row keys | `hw-backend-fallback=1`, `sensors-hz=20`; env `ONEIOS_CPU_FAST_FIRST=1`, `ONEIOS_CPU_PIN_CORE_CTL=1` |
 | Takeover untested on a foldable | `takeover: false`, hosted sessions only for the first port |
 | Thermal trips, encoder path, backlight cap | Not set — [U] until measured (panel0-backlight max 12750 [F]) |
 
