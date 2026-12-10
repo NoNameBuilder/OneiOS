@@ -33,7 +33,7 @@ foldable parts: the main panel's DRM takeover, the two touchscreens, and the lid
 | Cover panel DSI-2: 720x748@60 [F] | Not a target; nothing points at it |
 | sec_touchscreen (event8, main), sec_touchscreen2 (event11, cover), `flip` lid switch (event6) [F] | Touch bridge must take the main device only — [U] which it picks until a phone run |
 | No S Pen [F] | No `pen=` default (pen stays off) |
-| Adreno 750 v2, udmabuf present [F] | gpu=auto (drm2kgsl), no new GPU model |
+| Adreno 750 v2, udmabuf present [F] | No `gpu=` key in the row — the built-in default `auto` applies (drm2kgsl, the S24 Ultra's path), no new GPU model |
 | 12 GB RAM [F] | `ram-session-reserve=2048M` (the S24 Ultra's value) |
 | Takeover untested on a foldable | `takeover: false`, hosted sessions only for the first port |
 | Thermal trips, encoder path, backlight cap | Not set — [U] until measured (panel0-backlight max 12750 [F]) |

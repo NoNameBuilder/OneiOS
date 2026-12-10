@@ -29,6 +29,7 @@ pac = true
 [memory]
 mem_total_gb = 12                     # [F] MemTotal 11381276 kB
 usable_gb = 11.1                      # [F]
+ram_session_reserve = "2048M"         # row config ram-session-reserve=2048M (host_device.rs galaxy-flip6)
 
 [gpu]
 chip_name = "Adreno 750 v2"           # [F] gpu_model, max 1000 MHz
@@ -65,6 +66,16 @@ audio = "[U]"
 charger = "[U]"
 vibrator = "[F] sec_vibrator_inputff (event5) present; bridge behaviour [U]"
 camera = "[U]"
+
+[treble]
+hw_backend_fallback = 1               # row config hw-backend-fallback=1 (host_device.rs galaxy-flip6)
+
+[sensors]
+sensors_hz = 20                       # row config sensors-hz=20
+
+[env]
+ONEIOS_CPU_FAST_FIRST = "1"           # row env (host_device.rs galaxy-flip6)
+ONEIOS_CPU_PIN_CORE_CTL = "1"
 
 [switch]
 stage = "/data/local/tmp/oneios"

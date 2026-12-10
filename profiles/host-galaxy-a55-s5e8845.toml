@@ -38,11 +38,13 @@ lse = true
 rcpc = true
 
 [memory]
-# [F] 8 GB: MemTotal 7606432 kB, SwapTotal 6291452 kB. iOS's RAM is never swapped (docs/booter.md); the A55 has no
-#      per-device ram-* defaults yet, so the built-in fit is used until a session measures it ([U]).
+# [F] 8 GB: MemTotal 7606432 kB, SwapTotal 6291452 kB. iOS's RAM is never swapped (docs/booter.md); the A55's only
+#      per-device ram-* default is ram-heap=1 (row), so otherwise the built-in fit is used until a session
+#      measures it ([U]).
 mem_total_gb = 8
 usable_gb = 7.2
 swap_gb = 6
+ram_heap = 1
 
 [gpu]
 # [F] no KGSL. The Xclipse 530 is on `sgpu`, which speaks the amdgpu UAPI: /dev/dri/renderD128 version 3.42.0,
@@ -54,6 +56,7 @@ kgsl_device = "none"
 dri_device = "/dev/dri/renderD128"
 udmabuf = "[F] /dev/udmabuf, size_limit 64 MiB, list_limit 1024"
 backend = "2d"
+astc = 0                            # row config astc=0 (host_device.rs galaxy-a55)
 
 [panel]
 # [F] the DRM connector's modes: 1080x2340@120hs, 1080x2340@60hs, 1080x2340@60phs. backlight `panel`, max 761.
@@ -83,3 +86,5 @@ camera = "[U] (unverified)"
 [switch]
 stage = "/data/local/tmp/oneios"
 session_abi = 1
+return_graceful_ms = 4000           # row config return-graceful-ms=4000 (host_device.rs galaxy-a55)
+ios16_serial = "ONEIOS16A55"        # row config ios16-serial=ONEIOS16A55
