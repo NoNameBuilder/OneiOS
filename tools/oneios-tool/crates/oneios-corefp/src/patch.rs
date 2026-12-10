@@ -7,8 +7,8 @@
 //! the missing piece was never a Foundation library — fairplayd (which already runs) hung because no
 //! `FairPlayIOKit` IOKit service exists in this kernel (the real kext is FORCE_OUT, obfuscated;
 //! droidvm saw fairplayd hang lockdownd and the apps behind it).  The kit is the kernel-side bridge
-//! (`kernel/patches/oneios-hosted/fairplay`, archive `kernel gen fairplay`, series 0118, default off,
-//! `oneios-fairplay=1`) plus the extracted Apple Music lib set as the staged audit artifact of the
+//! (`kernel/patches/oneios-hosted/fairplay`, archive `kernel gen fairplay`, series 0118, default on in
+//! this branch, `oneios-fairplay=0` disables) plus the extracted Apple Music lib set as the staged audit artifact of the
 //! selector mapping.  This command stages the overlay/seed canary (what the runtime hands to the
 //! guest), verifies and hands the fairplay kernel.kc to the phone workflow, and prints the boot
 //! check; the DRM key operations (no Apple device key/SE) are not claimed — the staged boot's
@@ -260,7 +260,7 @@ fn patch_impl(o: &Opts, src: &Path, overlay: &Path, seed_tree: Option<&Path>) ->
         "OneiOS FairPlay kit staged by oneios-tool image fairplay-patch at epoch {}.\n\
 Source: {} (local materials; the .so is Apple's, git-ignored, never in git or a release).\n\
 What this kit is: the FairPlayIOKit bridge of kernel/patches/oneios-hosted/fairplay (archive\n\
-`oneios-tool kernel gen fairplay`, series 0118, default off, oneios-fairplay=1) stands the IOKit\n\
+`oneios-tool kernel gen fairplay`, series 0118, default on in this branch, oneios-fairplay=0 disables) stands the IOKit\n\
 service back up so fairplayd's channel completes instead of hanging (the real kext is FORCE_OUT), and\n\
 this staged lib set — Apple Music Android's libCoreFP.so, an ARM64 Android ELF importing only bionic\n\
 libc — is the audit artifact of the selector mapping the boot log produces.  It contains no FairPlay\n\

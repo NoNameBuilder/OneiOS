@@ -293,10 +293,10 @@ changes it (section 6).
   same names, modes, owners, times, sizes and link targets; three property lists the root tweaks write differ in
   their bytes (now the `plist` crate's binary writer), not in their values.
 
-  The guest turns it into a volume on its first start (booter and userland): make an APFS container in the
+  The guest turns it into a volume on its first start (hosted 0004 unpacks the seed; xnuhost carries the seed's SHA-256 in the data disk's device-tree node, and no helper disk is involved): an APFS container in the
   Data store (`data/` on the stage, `store_gib` GiB, sparse) with one case-sensitive volume named
-  `volume_name` with UUID `volume_uuid` (`newfs_apfs -e -x -U`, from the OS volume), unpack the seed into it
-  as root with numeric owners, and record the seed's SHA-256 beside the store. A store whose recorded seed
+  `volume_name` with UUID `volume_uuid`, with the seed unpacked into it
+  as root with numeric owners. A store whose recorded seed
   hash differs from the manifest's belongs to another seed and is started over, as UniXNU's Data store does.
   So a set built with a new seed starts the phone's Data store over on its first boot; a set already staged keeps
   its own seed and manifest, and nothing re-derives them.
@@ -350,8 +350,10 @@ gives none and the bundle's `oneios-target` is the image's `<device> <build>` (`
 A runtime with another iOS build's plug-ins (`lib/guest/<build>/`, runtime.json `metals` and `cameras`, 2026-11-25:
 iOS 27.2.1's 24B156) offers them all: `make-image` takes the one whose `oneios-target` is the image's, the default's
 first, with the capture plug-in of that target. With no `xnu` or `kb` in the request it also takes the kernel of the
-image's build (`runtime.json` `kernels`, by the profile's `[os] build`) and `<stage>/kb-<build>/`; a build with no
-`kernels` entry (24A446, the A56's 20F66) gets `kernel` and `kb/` as before.
+image's build (`runtime.json` `kernels`, by the profile's `[os] build`) and that build's pairing files (the
+staged runtime's `lib/kb/<build>/`, recorded in `runtime.json` `kbs`, falling back to the legacy
+`<stage>/kb-<build>/`); a build with no `kernels` entry (24A446, the A56's 20F66) gets `kernel` and `kb/` as
+before.
 
 **The FairPlay kit (`--patch-fairplay`, 2026-12-03; default on in this branch).** Use `--no-fairplay` to leave
 it out: `oneios-tool build image ... --patch-fairplay` (or, on an **already-built** set,
@@ -362,8 +364,8 @@ never carries Apple binaries), and hands them to the guest as
 `overlay/userland/corefp/{lib/arm64-v8a, corefp.json, STAGED.txt}` — the overlay files the runtime
 hands to the guest — while `--seed-tree` (the image build passes its work's `data/`) also puts the same files into
 the Data seed's `/private/var/oneios/corefp`. The actual FairPlay piece is the kernel-side
-**FairPlayIOKit bridge** (kernel series 0118, `oneios-tool kernel gen fairplay`, default off,
-`oneios-fairplay=1`): with `--kernel P` the patch verifies a kernel.kc built with the archive and its
+**FairPlayIOKit bridge** (kernel series 0118, `oneios-tool kernel gen fairplay`, default on in this branch,
+`oneios-fairplay=0` disables): with `--kernel P` the patch verifies a kernel.kc built with the archive and its
 `.hashes` and stages them beside the set for the phone's kernel swap (the repo's documented
 test-boot step). Offline verification afterwards: `corefp deps --check` on the staged
 `libCoreFP.so`, the record's SHA-256, and the kernel's hashes. Honest limits, stated in the staged
