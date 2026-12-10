@@ -29,11 +29,21 @@ kernel = "6.6.127-android15-8, 4 KiB pages, VA 39 bits, PA 48 bits"
 kernel_us = "6.6.127-android15-8-p87b1ce1-abogkiS938USQUDDZJB-4k (4 KiB pages)"
 root = "KernelSU LKM on a locked bootloader: gone after any reboot (the return's failsafe reboot too)"
 
+[thermal]
+# Row env: the SoC rule (ONEIOS_THERMAL_SOC_TRIPS=1, ONEIOS_THERMAL_SOC_SAMPLES=3) and the skin list below (the
+# Dec-08 step list, [F] sessions 1-19). Case temperature comes from the stock android.hardware.thermal HAL (SKIN),
+# files fallback.
+soc_trips = true
+soc_samples = 3
+skin = "39,42,44,46,47"
+
 [memory]
 # [F] SM-S938U (/proc/meminfo, /proc/swaps): MemTotal 11379712 kB (~10.85 GiB), MemAvailable 3453364 kB (with Android
-# running before takeover), /dev/block/zram0 12582908 KiB (~12 GiB).
+# running before takeover), /dev/block/zram0 12582908 KiB (~12 GiB). The share comes from xnuhost's ram=auto as on
+# every phone; the row's only override is the reserve below.
 mem_total_kb = 11379712
 zram_kb = 12582908
+ram_session_reserve = "2048M"
 
 [cpu]
 # Snapdragon 8 Elite: 8x Oryon. [F] bridgectl cpu (SM-S938B and SM-S938U): cpu0-5 capacity 765 (384000..3532800 kHz,
