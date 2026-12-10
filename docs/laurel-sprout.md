@@ -41,7 +41,7 @@ measured on the phone under OneiOS.
 | **CPUs & ISA** | 4× Kryo 260 Gold (`0x51AF8002`, Cortex-A73 class) + 4× Kryo 260 Silver (`0x51AF8014`, Cortex-A53 class) [F]. `/proc/cpuinfo` `Features: fp asimd evtstrm aes pmull sha1 sha2 crc32 cpuid` — **ARMv8.0 only: NO PAC (`paca`/`pacg`), NO LSE (`atomics`), NO RCpc (`lrcpc`), NO PAN** [F] | `bridgectl treble` (`probe_cpu_isa`) reports `cpu isa: armv8.0 (pac=no, lse=no, rcpc=no) -> no hardware PAC; needs arm64 iOS (e.g. iOS 16.5 20F66) or PAC-lowered userland`. See section 3 below. |
 | **RAM** | 6 GB (`MemTotal 5738336 kB`) [F] | Fixed, locked RAM (`ram-giveback=0`, prefault, `mlock`) via `ram=auto`; never swapped. |
 | **Display & Backlight** | 720×1560 @ 60 Hz, 320 dpi (`@2x` scale = 360×780 pt), Samsung `s6e8fco` or GVO `r692a9` AMOLED, DCS backlight max `2047`, waterdrop notch 179.2×53 px (corners 75 px) [F] | Row defaults: `panel-fallback=720x1560@60`, `width=720`, `height=1560`, `scale=2`, `hz=60`, `ONEIOS_BRIGHT_MAX=2047`. |
-| **GPU** | Adreno 610 v1 (`/dev/kgsl-3d0`, `chipid 0x06010000`, `a610`, 320–950 MHz, no GMU) [F]. Downstream 4.14 kernels typically omit `/dev/udmabuf` [I] | `gpu=auto`, `astc=0`. When `/dev/udmabuf` is absent, `probe_gpu` explicitly reports `no /dev/udmabuf (4.14 kernel?): falls back to 2D until udmabuf is available` and xnuhost runs cleanly in 2D. |
+| **GPU** | Adreno 610 v1 (`/dev/kgsl-3d0`, `chipid 0x06010000`, `a610`, 320–950 MHz, no GMU) [F]. Downstream 4.14 kernels typically omit `/dev/udmabuf` [I] | `gpu=auto`, `astc=0`. `probe_gpu` reports `no /dev/udmabuf (4.14 kernel?): falls back to 2D until udmabuf is available` when udmabuf is absent; the row also carries `ram-gpu-reserve=1024M` (since 2026-12-01) for the KGSL SVM renderer's host-memory buffers, outside the guest RAM (`host_device.rs`). |
 | **Touch & Side Keys** | Goodix GT9883 or FocalTech FT3518 evdev touchscreen (non-Samsung); PM6125 PON / GPIO 5 side keys [F] | Generic evdev capability lookup (`INPUT_PROP_DIRECT` + `BTN_TOUCH` + `ABS_MT_*`). Side keys (`KEY_POWER`, `KEY_VOLUMEUP`, `KEY_VOLUMEDOWN`) are unconditionally `never_grab = true` (`takeover: false`). |
 | **Wi-Fi / Bluetooth** | Qualcomm WCN3990 [F] | Treble STA interface discovery (`wlan0`) + HIDL Bluetooth probe (`hci_hidl.rs`). Status in an active session: [U]. |
 | **Audio** | MAX98927 speaker amp + WCD937x codec [F] | Android NDK AAudio (`oneios-audio`) + MediaCodec (`oneios-encoder`). Status on Mi A3: [U]. |
@@ -112,6 +112,12 @@ return-graceful-ms=4000
 astc=0
 hw-backend=treble
 hw-backend-fallback=1
+ram-gpu-reserve=1024M
+ram-tasks=200
+ram-tasks-awake=100
+ram-task-cost=2M
+ram-session-reserve=512M
+sensors-hz=25
 # plus environment default: ONEIOS_BRIGHT_MAX=2047
 ```
 
@@ -128,7 +134,7 @@ When first run on the physical Mi A3, verify these proof lines:
   - `kgsl chipid: 0x06010000` (or hex equivalent)
   - `cpus: 8`
 - **`oneios-tool phone status`**:
-  - `host: xiaomi-mi-a3 (Xiaomi Mi A3 (laurel_sprout, SM6125)), matched by ro.product.model=Mi A3; defaults: gpu=auto, panel-fallback=720x1560@60, width=720, height=1560, scale=2, hz=60, return-graceful-ms=4000, astc=0, hw-backend=treble, hw-backend-fallback=1, ONEIOS_BRIGHT_MAX=2047`
+  - `host: xiaomi-mi-a3 (Xiaomi Mi A3 (laurel_sprout, SM6125)), matched by ro.product.model=Mi A3; defaults: gpu=auto, panel-fallback=720x1560@60, width=720, height=1560, scale=2, hz=60, return-graceful-ms=4000, astc=0, hw-backend=treble, hw-backend-fallback=1, ram-gpu-reserve=1024M, ram-tasks=200, ram-tasks-awake=100, ram-task-cost=2M, ram-session-reserve=512M, sensors-hz=25, ONEIOS_BRIGHT_MAX=2047`
 - **`bridgectl treble`**:
   - `host: xiaomi-mi-a3 (matched by ...)`
   - `treble: recommended hw-backend=treble (gpu=auto)`

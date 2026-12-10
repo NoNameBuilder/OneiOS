@@ -31,7 +31,7 @@ for Android, and the kernel-side drivers compile and link-check against the kern
 | Bluetooth | `drivers/bluetooth` (port of iOSPlus10's transport) on `drivers/bridge` | `runtime/bridges/bt`: the HAL over `/dev/hwbinder` (HIDL), or over `/dev/binder` when the phone has only the AIDL HAL (the Galaxy A56, 2026-11-24; host-tested, not run on an A56) | both built; on by default in a session since 2026-11-11; the HAL (HIDL 1.1) is found in every session, but until 2026-11-23 bluetoothd never powered on (in a VM it powers on only with transport 10). Fixed 2026-11-23 (section 4, "Bluetooth powers on"): the nub's transport-encoding 10 and `BT_HCI_TRANSPORT=H4:POSIX` in bluetoothd's environment (hosted 0087); host-tested and built; booted in sessions since (2026-12-06 bluetoothd log volume on the S24 Ultra; the LE-adv fix itself host-tested only) |
 | Cellular / telephony | `runtime/bridges/baseband`: the guest `/baseband` device under native-cellular (section 7j) | `runtime/bridges/cell` QMI client, `simctl`/`cellctl` probes, `runtime/bridges/telephony.rs` | host built and tested; QMI half built 2026-12-09, [U] not yet run on the S25; `wifi=cell` not phone-booted (section 7j) |
 | AirDrop | `drivers/net/awdl/` (portable C11 AWDL protocol core, `BSD-2-Clause-Patent`, ported from `brunostjohn/ios-on-switch-lmao` through `e3f17fb2a9`) + `kernel/patches/oneios-hosted/0113-necp-signing-identifier-retry.patch` (NECP `SIGNING_IDENTIFIER` outside `APP_ID` with drop-flag `0x08` session retry, from `0150b66424`) + `kernel/patches/oneios-hosted/net/OneiOSAwdl.{cpp,h}`, `OneiOSAwdlNeighbor.{c,h}` (`awdl0` `ifnet`, `IFEF_AWDL`/`ND6ALT`, MTU `1560` (1600 B on-air encap budget) with `1420` fallback, `OW_AWDL_TX_DONE` completion, `IO80211InterfaceRole="AirLink"`, user-client event ring, `VIRTUAL_IF_CREATE`/`DELETE`/`STATE` on `en0`); `drivers/bluetooth/oneios_bt_h4.c` + `oneios_bt_coex.h` (BLE duplicate-filter bypass on `0xfce2` sub-op `0x1e` cleared on `0x0c03` reset + AWDL-active LE scan window/duty-cycle shaping on `0x200b`/`0x2041`, from `fcb9e9c885`) | `runtime/bridges/wifi/awdl.rs`, `wonder.rs`, `proto.rs`, `wlan.rs`, `devices/virtio_net.rs` (live Wonder 1.5 PASSTHRU vdev bridge `wonder0`/`wondertap0` over `OW_AWDL_*`, jumbo 1600 B AWDL MPDUs, `OW_AWDL_TX_DONE` completion, `guest_awdl_mac` echo drop, lazy open on `OW_AWDL_ENABLE`, guaranteed teardown on disable/exit), `wifictl p2p` and `wifictl wonder` (`oneios-tool phone wifi p2p\|wonder`) | **ported and host-tested (2026-11-29); verified live on the S24 Ultra 2026-12-03 (Batch 10b: wonder0 up, AWDL Action Frames and incoming AirDrop TCP SYNs received — end-to-end AirDrop transfer proof still pending, section 4a)**: `0113` applies cleanly to XNU `necp.{h,c}`; C11 AWDL core tests, `onebridges` `awdl`/`proto`/`virtio_net` tests, `oneios-kernel` `net_transport` golden tests, `kernel/tests/host.sh`, and Bluetooth dup-bypass + coex scan-shaping tests all pass; requires kernel rebuild (`0113` + `liboneiosnet.a` + `liboneiosdrivers.a`), runtime rebuild (`xnuhost`), and phone boot to verify live AirDrop with an iPhone (section 4a) |
-| Haptics | `drivers/haptics` (port of iOSPlus10's LaurelVibrator and haptic node) and, since 2026-11-12, the Actuator IOAudio2Device of the audio archive (UI and keyboard taps) | `runtime/bridges/haptics`: evdev force feedback | **worked on the phone (the owner, 2026-11-28, SM-S928B)**: UI, keyboard, Core Haptics and system haptics through the Actuator + hosted 0078/0086 and the evdev force-feedback bridge (section 5); **regressed in the 2026-12-03/04 sessions** (no vibration, audiomxd's haptic server never up) — the strip fix is host-built, not yet phone-booted |
+| Haptics | `drivers/haptics` (port of iOSPlus10's LaurelVibrator and haptic node) and, since 2026-11-12, the Actuator IOAudio2Device of the audio archive (UI and keyboard taps) | `runtime/bridges/haptics`: evdev force feedback (samsung), treble vibrator HAL, sim stand-in | **worked on the phone (the owner, 2026-11-28, SM-S928B)**: UI, keyboard, Core Haptics and system haptics through the Actuator + hosted 0078/0086 and the evdev force-feedback bridge (section 5); **regressed in the 2026-12-03/04 sessions** (no vibration, audiomxd's haptic server never up) — the strip fix is host-built, not yet phone-booted |
 | Audio | `DroidVMVirtioSnd.c` + `DroidVMAudio.cpp`: the hosted kernel's audio archive since 2026-11-12 (before: not built, no device in iOS) | `devices/virtio_snd.rs`, `audio/aaudio_helper.rs` (`oneios-audio`) | helper run on the phone beside One UI (plays and records, 0 underruns, about 130 ms); host-tested against a fake AAudio; in sessions iOS's I/O thread failed for large buffers (system sounds 3 s late or lost): hosted 0052, run in later sessions (2026-11-24 host-at-full-scale log; 2026-12-03 session logs); no volume (audiomxd threw at every volume set: no hardware volume control on the Speaker) and the host at One UI's media volume: the control and the host at full scale, 2026-11-22, since run on the phone (section 6, "Volume") |
 | Camera | `drivers/camera`: the `oneios,camera` transport, `/dev/oneios-camera`; `userland/camera`: the capture plug-in (`H9ISPCaptureDeviceCreate`) — Samsung-side sensor/CCIs and provider inventory for this device: `docs/s24u-firmware-mining.md` §3 (HP2 on CCI-0, IMX854 shared slot-6 on CCI-2, UniHAL gate `vendor.camera.unihal.enable=true`) | `runtime/bridges/camera`: helper `oneios-camera` (provider HAL in a session, Camera2 NDK with One UI), ring, device, `camctl` | host and kernel sides built and host-tested; in iOS (2026-11-22) the plug-in makes its device, CMCapture made no source (no `/product unique-model`: fixed with the camera nodes, section 7); one phone run (2026-11-11): cameraserver lists 4 cameras and opens one for a root client, no frame arrived (no binder threads in the process: fixed, the fix not yet run on the phone); the HAL back end connected on the phone 2026-12-03 (section 7) |
 | Backlight and light sensor | `drivers/brightness`: the backlight service (port of iOSPlus10's `AppleARMBacklight`), the light readings; the HID light sensor device, built into the hosted kernel's HID archive | `runtime/bridges/brightness`: the backlight sysfs node, `als_rear` by evdev, `brightctl` | both built; host tested; in a PC boot the HID device starts and Apple's `AppleUSBALSService` attaches to it; on the phone backboardd finds the service; the slider reached no request because CoreBrightness ran VMBLControl (fixed 2026-11-12 in backboardd through the Metal plug-in, not yet run; section 7a) |
@@ -2280,7 +2280,7 @@ guest's `awdl0` and the control messages; (5) the data path; (6) AirDrop with Bl
   advertised `OB_FEAT_HAPTIC_IMPACT` in a length-extended v1 `OB_CTL_HELLO`, else the guest sends none and an
   old host's 8-byte hello reads as features=0).
 
-### UI haptics: the Actuator audio device (media, 2026-11-12; built, not run on the phone)
+### UI haptics: the Actuator audio device (media, 2026-11-12; built — run on the phone with 0086 below)
 
 Why taps did nothing [F, iOS's log of the 14:12 session]: `ONEIOS HAPTIC UI: off: no Actuator HAL plug-in in the
 root`, so no closed-loop node; UIKit then says `_UIKBFeedbackGenerator: ... Haptics: unsupported ... Mode: audio
@@ -2338,8 +2338,8 @@ What is built:
   `haptics: requests weaker than N of 1000 are not played` once when set, and `haptics: K request(s) under the floor
   not played (the last: ...)` on each power of two of K. The fork used 150 against UIKit's selection ticks (about 12 %
   of full scale, lifted to the LRA's floor into clear 20 ms buzzes); the S24 Ultra default stays 0 (no unbooted
-  default flip). The OneOS fork starts xnuhost with no environment, so for now it reaches a manual run (`bridgectl`,
-  xnuhost started by hand); no `xnuhost.conf` key yet (out of this change's scope). Host-tested (`haptic.rs`
+  default flip). The `haptic-min-intensity=` xnuhost.conf key (0..1000, default 0) reaches the bridge directly:
+xnuhost applies it before opening (`session/bridges.rs`); `ONEIOS_HAPTIC_MIN_INTENSITY` is the env form. Host-tested (`haptic.rs`
   `floor_tests`); not booted.
 - **The closed-loop node**: `oneios_haptic.c` waits (5 s at most) for the audio archive's decision
   (`oneios_haptic_actuator_published`), then publishes `/product/haptics {closed-loop 1, supports-3rd-party-haptics 1}`
@@ -2506,7 +2506,7 @@ What ButtonResolver needs to get ready [V: ButtonResolver, Haptics.framework and
   (section above). Also read: backboardd's `_BKHIDXXApplyButtonDefinitions` does not wait on this home-button type
   (`not configuring SSHB because we don't have a real home button`); its `_BKHIDXXPlayHaptic` does.
 
-**The stand-in** (`drivers/haptics/OneiOSButtonHaptics.cpp`, a driver-archive source, no XNU patch; **off by default**):
+**The stand-in** (`drivers/haptics/OneiOSButtonHaptics.cpp`, a driver-archive source, no XNU patch; **off by default** in the kernel — the Galaxy S25 host rows set `oneios-button-haptics=1`):
 boot argument `oneios-button-haptics=1` publishes `IOService:/IOResources/oneios-button-haptics/AppleSPUHapticsAudioDriver`
 with `"Button Haptics Asset Interface" = 1`; its user client takes every call (selector 1 answers the slot count,
 `oneios-button-haptics-slots=N`, default 8; selector 2 and the others succeed, outputs zeroed), maps 128 KiB of type
@@ -2756,7 +2756,8 @@ Actuator, `server: up 1`, `chain: made 1`, no feedback asked yet).
 
 ### The bridge (`runtime/bridges/haptics/haptic.rs`)
 
-- Two backends since 2026-11-15 (section 7e): samsung, the evdev device below (the default, unchanged); treble, the
+- Two backends since 2026-11-15 (section 7e): samsung, the evdev device below (the built-in default; the
+  Galaxy S25+ host row selects treble, and an unknown phone defaults to treble with fallback); treble, the
   vibrator HAL `android.hardware.vibrator.IVibrator/default` (`on(ms)`, then `setAmplitude(level / 255)` when its
   capabilities have amplitude control, `off()`; `Haptic::open_as`, `haptics/vibrator.rs`).
 - Finds the device by its EV_FF bits (`sec_vibrator_inputff` first), sets `FF_GAIN` 10000 once.
@@ -2787,15 +2788,15 @@ Actuator, `server: up 1`, `chain: made 1`, no feedback asked yet).
 - [U] the LRA's resonance (attribute `f0_measured` of class `sec_vib_inputff`): 6 ms (166 Hz) is a guess.
 - [U] whether the buzz generator stops fast enough for taps; if not, map bursts under about 25 ms to ROM clicks.
   The table of ROM/RAM indices is Samsung's firmware (`cs40l26.wmfw`/`.bin` on the phone), not in the kernel source.
-- Not run on the phone yet: the Actuator device (above). [U] whether iOS 27's VirtualAudio wants the `ActuatorIV`
+- Run on the phone with 0086 (above): the Actuator device. [U] whether iOS 27's VirtualAudio wants the `ActuatorIV`
   input (current and voltage sense) as well; HackiOS ran iOS 16 without it. [U] whether the HAL asks the Actuator for
   more than one channel (`LegacyHapticSynth: ... output bus format to 2-chan` in iOS's log is the synth's bus, not
   the device's): `oneios-actuator-channels=2` if the log shows a refused format (selector 5).
 - [U] iOS 27: `hertz_millisecs` is still in the iOS 26.5 MediaExperience [F iOSPlus10]; that MobileGestalt's
   closed-loop answer still comes from `/product/haptics` is [V] for iOS 16 only.
 - The key stop (`oneios_vibrator_key`) is not wired: the HID input driver must call it on power and volume presses.
-- The AIDL vibrator HAL is the second route (`IVibrator.compose`, `perform`): it needs a binder client for the AIDL
-  binder (`/dev/binder`, another parcel format than `bt/hidl_parcel.c`). Not written; evdev as root is the first.
+- The AIDL vibrator HAL binder client is written (`on`/`setAmplitude`/`off` and `perform` in
+  `runtime/bridges/haptics/vibrator.rs`); the `compose` effect path is still absent (caps/getters only).
 
 ## 6. Audio
 
