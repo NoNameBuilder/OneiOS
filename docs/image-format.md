@@ -33,7 +33,7 @@ scripts/bg.sh image oneios-tool build image 'profiles/ios-27.0.1-iPhone18,2.toml
 With `--vm-backend` omitted (or `xnuhost`), behavior is unchanged. For `auto`, `kvm`, or `gunyah`, the builder checks the
 sibling kernel build record (`xnu.macho.build.json` / `${kernel%.kc}.build.json`) and refuses a hosted
 `oneios_hosted_defconfig` kernel unless `--allow-hosted-kernel` is passed, and writes `vm-backend=<val>` and
-`hw-backend=auto` into `overlay/userland/xnuhost.conf` (which is excluded from `manifest.json` hashing and still
+`hw-backend=auto` into `overlay/userland/xnuhost.conf` (which `manifest.json` lists but verification exempts, and still
 overridden at runtime by `/data/local/tmp/oneios/config/xnuhost.conf`).
 
 ## 1. What is in a set
@@ -202,7 +202,7 @@ phone boot of 24B156 passes.
 }
 ```
 
-(The sizes in the example are placeholders.)
+(The sizes in the example are placeholders. The `tweaks` fields shown are the full form: `commit`/`dirty` appear only with `--repo` and a successful git read, `info` only when the hook/record supplies it.)
 
 Rules:
 
@@ -364,7 +364,7 @@ staged runtime's `lib/kb/<build>/`, recorded in `runtime.json` `kbs`, falling ba
 `<stage>/kb-<build>/`); a build with no `kernels` entry (24A446, the A56's 20F66) gets `kernel` and `kb/` as
 before.
 
-**The FairPlay kit (`--patch-fairplay`, 2026-12-03; default on in this branch).** Use `--no-fairplay` to leave
+**The FairPlay kit (`--patch-fairplay`, 2026-12-03; default on only with `--repo`, else opt-in via the flag).** Use `--no-fairplay` to leave
 it out: `oneios-tool build image ... --patch-fairplay` (or, on an **already-built** set,
 `oneios-tool image fairplay-patch SET [--libs DIR|APK] [--kernel P] [--seed-tree DATA] [--overlay O]`,
 from the `scripts/image/corefp-stage.sh` wrapper) verifies that the local materials are present
