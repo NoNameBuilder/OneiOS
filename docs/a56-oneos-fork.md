@@ -4,7 +4,8 @@
 > SM-A566, Make iOS image with `profiles/ios-16.5-a56.toml`, the switch's A56 lines (docs/a56.md "In the OneOS fork").
 > The 20F66 session settings went into this tree instead of the switch (the host table, the image's `xnuhost.conf`),
 > so the switch passes nothing of the A56's own. Sections 2 and 3 (the bootstrap, the in-app download of a prebuilt
-> image) are not taken: the A56 makes its own image from Apple's file, as the S24 Ultra does. Untested on an A56.
+> image) are not taken: the A56 makes its own image from Apple's file, as the S24 Ultra does. The §1 app path is
+> untested on hardware through it; [a56.md](a56.md) records later A56 boots.
 
 `app/` in this repo is a submodule of the separate OneOS app fork — `port-a56` touches nothing in it.
 Everything below lives in `Musicalista/OneiOS-A56` and needs the owner's decision before it (or its idea)
@@ -12,17 +13,17 @@ moves to the OneOS fork. Structural note first: the A56 "app" is a **standalone 
 directory there: `AndroidManifest.xml`, `src/Manager.java`, `build.py`, icons), not a patch to the OneOS fork's
 app. Taking it as-is would fork the app; the proposal below says per item what to lift and where.
 
-## 1. `oneios_switch_a56.sh` → the fork's `switcher/assets/oneios_switch.sh`
+## 1. `oneios_switch_a56.sh` → the fork's `switcher/assets/oneos_switch.sh` (deployed as `oneios_switch.sh`)
 
 Full text: `Musicalista/OneiOS-A56:scripts/phone/oneios_switch_a56.sh` (1382 lines, modelled on the old
 in-repo `oneos_switch.sh`). This repo has no switch script anymore (it lives in the fork), so there is no
 base here to diff against — port by cherry-picking the hunks below into the fork's script:
 
 - **Device gate**: `SM-S928*:e3q:SM8650|SM-A566*:a56x:s5e8855` on `ro.product.model:ro.product.device:ro.soc.model`.
-  (At the `app/` pin bdf3db0 the fork already warns instead of refusing on other phones, since 8b27d35; `Profiles.kt` has an
-  `a56` profile. What is left there: `PROFILE_IDS` is the S24 Ultra only, and `OneiosPlain.kt` still says "It runs on the
-  Galaxy S24 Ultra (SM-S928) only".)
-  The fork decides whether A56 joins the supported list or stays refused (OneOS #12's warned-not-refused).
+  (At the `app/` pin `5bc46fa2` the fork already warns instead of refusing on other phones, since `8b27d35`;
+  `Profiles.kt` has an `a56` profile, `PROFILE_IDS` lists 10 profiles including `ID_A56`, and `OneiosPlain.kt`
+  names the A56 with iOS 16.5. `TESTED_PROFILE_IDS` stays S24 Ultra only.)
+  Decided: the A56 is offered and warned, tested only on the S24 Ultra (OneOS #12's warned-not-refused).
 - **20F66 session block** (`--inner`, when `conf /data/image.conf build` is `20F66`): `--display shm --gpu 2d`,
   `--width/--height` from `ONEIOS_FRAME` (default `1080x2340`), `--hz 120 --scale 3`, the full 20F66 boot-args
   line (`vgpu-3d=0 droidvm-gpu-metal=0 … oneios-gpu-metal=0`, overridable via `ONEIOS_GPU_METAL=0|1`),
@@ -54,8 +55,8 @@ HTTP `Range` resume into the app's own folder, skip complete parts; import: pack
 `/sdcard/Download`; extract: parts streamed through `cat | tar -xz` into `image.new/` (no merged copy),
 single-top-folder moved up, then replace `image/`; then the stage script writes `image.conf`/`image.sha256`/
 `image.ids` (`tools/stage_ios16.sh` in the A56 tree — shell, runs on the phone). Note the A56 staging writes
-`image.conf` (`format=1`, `version`, `build`), which only the A56 switch script reads; the fork's session
-contract (`docs/releases.md`, `oneos/interface.md`) has no `image.conf` yet — adding one is the fork's call.
+`image.conf` (`format=1`, `version`, `build`), which the A56 switch script reads; the fork's `oneios_root.sh`
+already writes and reads it (`oneios/interface.md` documents the session contract).
 `oneios-tool phone stage image` + ` sums` already cover the sha/ids half from a PC.
 
 ## 4. Do not lift
@@ -71,6 +72,9 @@ contract (`docs/releases.md`, `oneos/interface.md`) has no `image.conf` yet — 
 
 1. Owner decides: standalone A56 manager vs ideas-into-the-OneOS-app (recommended: the latter; one app).
 2. Fork PR 1: device gate + 20F66 session block in `oneios_switch.sh` (hunks above), with its stand-in tests.
-3. Fork PR 2: bootstrap pin + compare-and-replace in the app's stage path.
+   (Done — §1 landed, in the landed split form.)
+3. Fork PR 2: bootstrap pin + compare-and-replace in the app's stage path. (Not taken — §2 rejected above.)
 4. Fork PR 3 (optional): in-app download/import/staging; needs the `image.conf` contract decision first.
+   (Not taken — §3 rejected above.)
 5. This repo's side is done when those land: `docs/forks.md` A56 row flips to "in the OneOS fork".
+   (The forks.md row already says the OneOS fork has the A56 path.)
