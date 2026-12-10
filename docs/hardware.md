@@ -4699,7 +4699,7 @@ the same numbers by hand are in it). Ordinary app use (Safari, the camera, widge
   then spends less on its own scheduler for as long, work stretches, and the total energy of the same work grows.
 - The case (`lrp`) climbs steadily 37 -> 50 C and then rides the SLEEPING edge: **15 `sleeping (was trapping` and
   12 `trapping (was sleeping` events**, periods of 60-90 s, each one a cap toggle (`thermal_step`, every vCPU
-  re-placed) — the flapping `dwell_cap` (`thermal-cap-dwell-ms`, opt-in) exists for.
+  re-placed) — the flapping `dwell_cap` (`thermal-cap-dwell-ms`, since taken on the S24 Ultra row) exists for.
 - The two biggest guest-side residencies: `backboardd` at **~90 % of one vCPU on average over 901 `oneios-cpu`
   windows** and `cameracaptured` at 68 % over 205 (the camera agent's side); `kernel_task` spikes to 307-794 % are
   bounded. Spawn storms pay the hosted slow path per fault (`oneios-top: ... vm_fault 17139 (1052033 us)` in one 10 s
@@ -4707,7 +4707,7 @@ the same numbers by hand are in it). Ordinary app use (Safari, the camera, widge
 - Swap: with the RAM locked, swap stays at a trickle (mostly < 300 KiB/s in, one 6.4 MB/s burst), versus the 2.4 MB/s
   of the 2026-11-14 sessions that made the first thermal fix.
 
-**Candidate policy changes, each opt-in until a phone A/B (no S24 Ultra default flips unbooted, CLAUDE.md):**
+**Candidate policy changes (2026-12-03; opt-in at writing — the dwell row has since been taken on the S24 Ultra row, Boot15):**
 
 | Switch | Sets | The A/B measures (`oneios-tool log thermal`) |
 |---|---|---|
@@ -4779,7 +4779,7 @@ cap as `thermal_pwrlevel` 9 (`max_gpuclk` 500000000; its devfreq and `gpu` cooli
 kernel's thermal zones did not set it). The switch stops system_server, so whatever cap One UI last set stays for the
 whole session (sessions A and B ran with these; bringup's sessions 3 and 4, after a cool One UI, had 3340800 and 1000
 MHz). A session that starts after a warm One UI is slowed for its whole length, and one that starts cool has no case
-policy but ours. **The OneOS fork now saves and lifts them** (branch `oneios`, `oneios_switch.sh` `clocks_save` /
+policy but ours. **The OneOS fork now saves and lifts them** (on rows without a `clocks-top` ceiling; the One UI rows keep Samsung's ceilings) (branch `oneios`, `oneios_switch.sh` `clocks_save` /
 `clocks_tops`, `oneios_return.sh`; the fork's `docs/oneios.md`, "Session flow"): at the baseline it saves Samsung's
 `/sys/devices/system/cpu/cpufreq_limit/cpufreq_max_limit` and `cpufreq_min_limit`, `scaling_min_freq` and `scaling_max_freq` of each policy, `/sys/kernel/gpu/gpu_max_clock` and KGSL's `max_gpuclk`
 (`control/base/clocks`); once system_server is gone it writes the hardware's range (`cpuinfo_min_freq`,
@@ -4788,7 +4788,8 @@ UI's values back before Gate A and zygote, on every way back but the reboot (a S
 return), and logs them in `return.log`. The kernel's thermal zones, trips and cooling devices and `/sys/power` are not
 written: the kernel's junction trips, LMh and xnuhost's thermal step are the session's caps. In the opt-in Android takeover
 (`session-mode=takeover`, [oneos/interface.md](../oneos/interface.md) 4a) the fork adds one of its own: its CPU cap lowers
-each policy's `scaling_max_freq` from the case at 46 C (80 %, 60 % at 48 C; a return at 50 C), and the same return
+each policy's `scaling_max_freq` on two independent readings (case 45/47/50 C at 80/65/50 %; battery cell
+50/52/55 C at 80/60/60 % plus a return to One UI at 55 C — a case-only top level never asks for a return), and the same return
 puts One UI's values back. Tested against a fake
 sysfs (`OneiosScriptTest`). The first phone run (prelink's session of 10:28) lifted the GPU (`gpu_max_clock` 500 -> 1000,
 `thermal_pwrlevel` 0) but not the CPUs: `scaling_max_freq` still read 1689600/2035200 after the write. The holder is
@@ -4801,8 +4802,8 @@ it back last (fork 2nd commit; tested against a fake sysfs, not yet on the phone
 ### Missing, unknown
 
 - Run on the phone: the thermal bridge in xnuhost (`thermal: on: 29 zones; case 32.7 C (lrp), SoC 48.1 C (cpu-1-2-0),
-  battery 30.8 C; nominal`); the level stayed nominal (case below 39 C), so no step was taken. Not run: the step, the
-  driver (it needs a new `kernel.kc`), the helper (the helpers are in no image yet: `docs/userland.md` 7).
+  battery 30.8 C; nominal`); the level stayed nominal (case below 39 C), so no step was taken then (the step has
+  since toggled on the phone, Dec 03 above). Driver and helper run status: `docs/userland.md` 7.
 - [U] Whether the "heavy" and "critical" levels change what iOS does (frame rate, the cool-down screen).
 - [U] The case thresholds are a guess on Samsung's scale, not Samsung's policy.
 - The GPU: drm2kgsl's burst rule (`docs/gpu.md` 2.2) and its constraint are the gpu agent's; at heavy pressure they
@@ -5184,7 +5185,7 @@ HEVC/H.264 bitstream (Annex-B NAL units, parameter sets). The real encoding runs
 (xnuhost is static, MediaCodec is a shared library, as with the camera and audio helpers); the helper runs the NDK's
 `AMediaCodec` (`video/hevc` → `c2.qti.hevc.encoder`), one keyframe and constant quality for a still. The MMAP'd V4L2
 buffers live in a 48 MiB **media pool** carved after the GPU pool, inside the 64 MiB the hosted kernel already lets a
-task map (`0024-gpu-pool.patch`, so no new pmap patch). Off by default: `encoder=auto` turns it on, `encoder=sim` gives
+task map (`0024-gpu-pool.patch`, so no new pmap patch). Off by default in the generic config: `encoder=auto` turns it on (the phone host rows set `encoder=auto`), `encoder=sim` gives
 the stand-in encoder (below).
 
 - **Code [F]:** `runtime/bridges/encoder/`: `media_device.rs` (the device), `backend_ndk.rs` (MediaCodec), `backend_helper.rs` + `helper.rs` (the
@@ -5318,7 +5319,7 @@ limit, on the vCPU that answered the guest's `VIDIOC_STREAMON`, with the virtio-
 answered (MediaCodec's open did not come back in it; where it waits is not known yet), so that vCPU took no interrupt
 for 80-90 s, a stackshot's cross-call panicked the guest (`Debugger synch pending on cpu 1`), and xnuhost's main loop
 waited for the same device and never ended the session ([booter.md](booter.md) 2.9c). Fixed in
-`backend_helper.c`: the HELLO and each write 1 s, an open's reply 2.5 s; a helper that misses one is killed with a
+`backend_helper.rs`: the HELLO and each write 1 s, an open's reply 2.5 s; a helper that misses one is killed with a
 line that says where it waited (`encoder: the helper (pid N) did not answer an open in 2500 ms (state S, waiting in
 WCHAN): killed (1 of 2); the next open starts a new one`), the next open starts a new helper, and after two hangs the
 encoder is off for the session (`encoder: the helper hung 2 times: no more helpers this session (VideoToolbox keeps
