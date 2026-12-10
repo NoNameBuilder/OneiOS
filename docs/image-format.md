@@ -57,8 +57,8 @@ overridden at runtime by `/data/local/tmp/oneios/config/xnuhost.conf`).
 
 `os.img`, `systemos.img` and `app.img` are the IPSW's disk images **byte for byte** (the OS and SystemOS
 ones after AEA decryption; iOS 16's OS image, a UDIF disk image, as the bytes of its one `Apple_APFS` partition:
-`oneios-tool image udif-raw`, below). Each is a raw APFS container: the container superblock (`NXSB`) is at offset 0,
-with no partition table and no UDIF wrapper. The guest kernel mounts them with Apple's own APFS kext through
+`oneios-tool image udif-raw`, below). Each is a raw APFS container: the container superblock block is at offset 0
+(its `NXSB` magic at bytes 32–35; the reader also accepts a GPT-wrapped container), with no partition table and no UDIF wrapper. The guest kernel mounts them with Apple's own APFS kext through
 the booter's block device, read-only.
 
 This is the plan's choice (section 4: UniXNU's release layout, `os.img` and `systemos.img`), kept for these reasons:
@@ -98,9 +98,9 @@ file of the set is from that one restore file except `kernel.kc` (24A446's kexts
 | Table | Keys |
 | --- | --- |
 | top | `schema = 1` |
-| `[os]` | `name`, `version`, `build`, `device`, `board`, `chip_id`, `board_id`, `arch` |
+| `[os]` | `name`, `version`, `build`, `device`, `board`, `chip_id`, `board_id`, `arch`, `family` |
 | `[ipsw]` | `url` (Apple's CDN), `size`, `sha256` (whole file), `metadata` (where the URL came from), `variant` (the BuildManifest identity), `need_gib` |
-| `[[member]]` | `role`, `component` (BuildManifest key), `path` (ZIP member), `size`, `crc32`, then `sha384` or `sha256`, or `aea = true`; `udif = true` (a volume whose `.dmg` is a UDIF disk image) with `plain_sha256` |
+| `[[member]]` | `role`, `component` (BuildManifest key), `path` (ZIP member), `size`, `crc32`, `buildmanifest_digest` (recorded by the fetch, not enforced; below), then `sha384` or `sha256`, or `aea = true`; `udif = true` (a volume whose `.dmg` is a UDIF disk image) with `plain_sha256` |
 | `[image]` | `format = 1`, `id`, `stage`, `archive`, `chunk`, `seed`, `kernel` |
 | `[image.files]` | role -> path in the set |
 | `[data]` | `volume_uuid`, `volume_name`, `store_gib`, `source`, `epoch` |
@@ -109,7 +109,9 @@ How a member is pinned:
 
 - `size` and `crc32` come from the IPSW's ZIP directory and are checked for every member.
 - A member that is not AEA carries `sha384`: the `Digest` of its component in BuildManifest.plist, which is
-  the SHA-384 of the file as shipped (checked on all nine such members of 24A446). `BuildManifest.plist`
+  the SHA-384 of the file as shipped. The fetch records that digest in `inputs.json` as `buildmanifest_digest`
+  (with whether it equals the file's own SHA-384) but does not fail on a mismatch; the profile's own `sha384`/`sha256`
+  pins, when present, are the enforced ones. `BuildManifest.plist`
   and `Restore.plist` carry `sha256`.
 - A UDIF member (`udif = true`, since 2026-11-23: iOS 16's OS image) carries `sha384` (the BuildManifest digest of the
   `.dmg`, which the fetch checks) and `plain_sha256` (of the raw APFS image `image udif-raw` makes of it). `image build`
@@ -185,21 +187,22 @@ phone boot of 24B156 passes.
   "kernel": "kernel.kc",
   "tweaks": { "hook": "oneios-tool image tweaks", "hook_sha256": "<64 hex>", "commit": "<git>", "dirty": false, "info": {} },
   "files": [
-    { "path": "os.img", "size": 10359930880, "sha256": "<64 hex>", "role": "os", "format": "apfs-raw",
-      "read_only": true, "hashes": "os.img.hashes",
+    { "path": "os.img", "size": 10359930880, "sha256": "<64 hex>", "role": "os",
       "source": { "component": "OS", "member": "043-69487-662.dmg.aea", "decrypted": true },
+      "format": "apfs-raw", "read_only": true, "hashes": "os.img.hashes",
       "apfs": { "container_offset": 0, "block_size": 4096, "block_count": 2529280, "container_uuid": "<UUID>",
                 "volumes": [ { "name": "...", "uuid": "<UUID>", "role": "system", "case_sensitive": true, "sealed": true } ] } },
     { "path": "os.img.hashes", "size": 316224, "sha256": "<64 hex>", "role": "hashes", "format": "oneios-hash-list-1" },
-    { "path": "trust/static.trustcache", "size": 92017, "sha256": "<64 hex>", "role": "trust-static", "format": "img4-payload",
-      "source": { "component": "StaticTrustCache", "member": "Firmware/043-69487-662.dmg.aea.trustcache", "decrypted": false } },
+    { "path": "trust/static.trustcache", "size": 92017, "sha256": "<64 hex>", "role": "trust-static",
+      "source": { "component": "StaticTrustCache", "member": "Firmware/043-69487-662.dmg.aea.trustcache", "decrypted": false },
+      "format": "img4-payload" },
     { "path": "data.seed", "size": 1159813120, "sha256": "<64 hex>", "role": "data-seed", "format": "tar",
       "root": "/private/var", "entries": 18325, "added": 12, "changed": 5 }
   ]
 }
 ```
 
-(The sizes in the example are placeholders except the trust cache's.)
+(The sizes in the example are placeholders.)
 
 Rules:
 
@@ -211,7 +214,10 @@ Rules:
   2026-11-30 (issue #109), `image manifest` keeps recording `overlay/userland/xnuhost.conf` in `manifest.json` when
   present on disk so OneOS app `<= 0.5.104` (`oneios_root.sh` `manifest_refile`) can still edit switches without
   refusing the set; `image pack` includes it when present on disk and skips it if removed after manifest creation.
-- A path is relative, `/`-separated, each segment `[A-Za-z0-9_][A-Za-z0-9._+-]*`. Regular files only. A path is at
+- A path is relative and `/`-separated with plain segments. The writer and the tool's loader accept
+  `[A-Za-z0-9_][A-Za-z0-9._+-]*` per segment; xnuhost's reader is wider: it rejects an empty path, empty segments
+  and segments starting with `.`, and allows only ASCII alphanumerics and `._+-` (a leading `+`/`-` segment passes
+  xnuhost but not the writer, and a newline fails xnuhost). Regular files only (writer and verify). A path is at
   most 383 bytes and a set lists at most 64 files, as xnuhost reads it (`runtime/xnuhost/src/imageset.rs`). Until
   2026-12-04 xnuhost took at most 95 bytes: an image whose `overlay/userland/sapd/.../apple-assets-v2/` entries are 98
   and 99 bytes long verified with `oneios-tool` and then ended the boot with `image set /data/image: manifest.json:
@@ -230,8 +236,8 @@ Rules:
 
 ### Version rules
 
-- `format` is one integer. A reader refuses a manifest whose `format` is larger than the one it knows, and
-  one without `name` = `oneios-image`. The runtime package lists the formats it boots in `runtime.json`
+- `format` is one integer. The tool refuses a `format` below 1, a non-integer, or larger than the one it knows (1);
+  xnuhost refuses anything but `format` = 1. Both refuse a manifest without `name` = `oneios-image`. The runtime package lists the formats it boots in `runtime.json`
   `image_formats`; the switch refuses a set that is not in the list.
 - Added keys do not change `format`; readers ignore keys they do not know.
 - `format` goes up when a reader that ignores the change would do the wrong thing: a file's on-disk format
