@@ -22,14 +22,14 @@ adds nothing iOS loads at boot.
 
 The honest boundary is unchanged from [userland.md](userland.md) 4a and [sapd.md](sapd.md): the DRM key and
 attestation operations (content keys, playback licenses, Secure Enclave attestation, a purchase bypass) need
-Apple's server-issued keys for a recognised device — no Apple device key, no SEP — so they stay refused
-(`0xe00002c7`, logged). A working channel and the software device-identity surface are the claim.
+Apple's server-issued keys for a recognised device — no Apple device key, no SEP — so they stay refused (unimplemented
+selectors relay to the companion, which has no handler for them and answers `kIOReturnNotReady`; `0xe00002c7` now covers only specific paths, logged). A working channel and the software device-identity surface are the claim.
 
 ## The two ways to place it
 
 | Where the set is | Command | What it reads |
 |---|---|---|
-| A PC checkout | `oneios-tool build image … --patch-fairplay` (make-image), or `oneios-tool image fairplay-patch SET` on an already-built set ([image-format.md](image-format.md) 6) | a local extracted set in `inputs/corefp` or `out/corefp`, or an APK/XAPK given with `--libs` |
+| A PC checkout | `oneios-tool build image … --patch-fairplay` (make-image; the flag is default-on when `--repo` is given, `--no-fairplay` opts out), or `oneios-tool image fairplay-patch SET` on an already-built set ([image-format.md](image-format.md) 6) | a local extracted set in `inputs/corefp` or `out/corefp`, or an APK/XAPK given with `--libs` |
 | **The phone** (a staged set in `/data/local/tmp/oneios/image`) | the app: iOS 27's menu → **Put Apple Music's FairPlay kit into the image**; or `oneios_root.sh corefp-place APK` (both intended, absent in the app tree today — use the PC verb) | the **installed Apple Music package** on the phone (the app reads its base APK from `PackageManager`) |
 
 The phone path calls the staged runtime's `oneios-tool image corefp-place` (`crates/oneios-corefp/src/place.rs`),
@@ -46,7 +46,7 @@ files into `image/overlay/userland/corefp/`, and rewrites `image.sha256`, `image
 **atomically** — so a state between the moves fails the switch's own preflight rather than booting half-placed.
 It never touches the kernel, `kernel.prev/`, or the runtime.
 
-The APK input is the package's **base APK** (a split install keeps `libCoreFP.so` in it); the image's build is
+The APK input is one or more `--apk` files (base APK plus splits; the first one containing `libCoreFP.so` wins); the image's build is
 read only, and a set the kit is not for is left as it was. A second run replaces each entry rather than
 duplicating it.
 
@@ -69,7 +69,7 @@ in `overlay/userland/owner-trust.json`) and `corefp-kit` (`image/manifest.json` 
 
 Host-tested (`cargo test -p oneios-corefp` — the app's named script test is absent from the app tree today): the extraction from the **real Apple Music 7.1.0-beta package** (`inputs/corefp/apple-music.apkm`,
 25 `.so` files, the record's `libCoreFP.so` SHA-256), the manifest merge (an existing entry replaced, not
-duplicated), the exact `@@COREFP` lines, and the root verb's refuse-and-leave-as-it-was cases (a stray file, a
-wrong SHA-256, an older tool, a failing tool, `none`). `tools/oneios-tool/tests/corefp/run.sh` covers deps/run/boot/fairplay-patch (no `corefp-place` cases). **Not** run on a phone through this app path yet: the Mac drives the phone boot. Nothing
+duplicated), the exact `@@COREFP` lines, and the place verb's `none`/error cases (a stray file, a
+wrong SHA-256, an older tool, a failing tool are the intended root verb's refuse cases — untested, the verb does not exist yet). `tools/oneios-tool/tests/corefp/run.sh` covers deps/run/boot/fairplay-patch (no `corefp-place` cases). **Not** run on a phone through this app path yet: the Mac drives the phone boot. Nothing
 is distributed: the `.so` set stays Apple's, git-ignored on a PC, and the kit is placed from whatever the phone
 already installed.
