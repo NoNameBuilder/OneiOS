@@ -65,6 +65,17 @@ thermistors = "sec-ap, sec-cf, sec-lp, sec-pa, sec-wf"
 fuel_gauge = "max77775"
 wireless_charging = "cps4038"
 
+[thermal]
+# Row env: the SoC rule (ONEIOS_THERMAL_SOC_TRIPS=1, ONEIOS_THERMAL_SOC_SAMPLES=3) and the skin list, as on the
+# S25 Ultra and S25+ rows. Case temperature comes from the stock android.hardware.thermal HAL (SKIN), files fallback.
+soc_trips = true
+soc_samples = 3
+skin = "39,42,44,46,47"
+
+[memory]
+# The share comes from xnuhost's ram=auto as on every phone; the row's only override is the reserve below.
+ram_session_reserve = "2048M"
+
 [kernel]
 page_size = 4096
 va_bits = 39
