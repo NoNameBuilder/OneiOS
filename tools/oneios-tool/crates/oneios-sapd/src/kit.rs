@@ -1061,8 +1061,8 @@ impl Huffman {
             return Ok(Huffman { count, symbol: Vec::new() });
         }
         let mut left = 1i32;
-        for length in 1..16 {
-            left = (left << 1) - count[length] as i32;
+        for &n in &count[1..16] {
+            left = (left << 1) - n as i32;
             if left < 0 {
                 bail!("a deflate code is over-subscribed");
             }
@@ -1411,7 +1411,7 @@ impl<R: Read> BzDecoder<R> {
         if crc != stored_crc {
             bail!("a bzip2 block's CRC does not match its bytes");
         }
-        self.stream_crc = (self.stream_crc << 1) | (self.stream_crc >> 31);
+        self.stream_crc = self.stream_crc.rotate_left(1);
         self.stream_crc ^= crc;
         self.block = plain;
         self.at = 0;
@@ -1547,6 +1547,7 @@ impl<R: Read> CpioReader<R> {
     }
 
     /// The next entry's name and size; `None` at the trailer. The body must be read or skipped first.
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> Result<Option<(String, usize)>> {
         if self.left != 0 {
             bail!("a cpio entry's body was not read");

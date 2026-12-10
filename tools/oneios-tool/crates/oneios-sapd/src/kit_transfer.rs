@@ -129,7 +129,10 @@ mod tests {
         let dir = temp("plain");
         let path = dir.join("kit.tar.zst");
         std::fs::write(&path, b"this is not a zstd frame").unwrap();
-        let err = TransferIo.zstd(&path).err().expect("a plain file is not a zstd stream");
+        let err = match TransferIo.zstd(&path) {
+            Ok(_) => panic!("a plain file is not a zstd stream"),
+            Err(e) => e,
+        };
         assert!(err.to_string().contains("kit.tar.zst"), "{err}");
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -171,8 +174,7 @@ mod tests {
         let kit = dir.join("kit");
         let dest = kit.join(".sapd-kit-1.2.3.tar.zst");
         std::fs::create_dir_all(&dest).unwrap();
-        let err =
-            TransferIo.download(&source.to_string_lossy(), &dest).err().expect("the rename into a directory fails");
+        let err = TransferIo.download(&source.to_string_lossy(), &dest).expect_err("the rename into a directory fails");
         assert!(err.to_string().contains(".part"), "{err:#}");
         assert_eq!(names(&kit), [".sapd-kit-1.2.3.tar.zst"], "no part and no state file stays in the kit folder");
         let _ = std::fs::remove_dir_all(&dir);
@@ -198,7 +200,7 @@ mod tests {
         clear(&left).unwrap();
         // a file that cannot be removed is named (a kit folder with it would be refused by `sapd-kit`)
         std::fs::create_dir_all(&left[0]).unwrap();
-        let err = clear(&left).err().expect("a directory is not removed as a file");
+        let err = clear(&left).expect_err("a directory is not removed as a file");
         assert!(err.to_string().contains("x.tar.zst.part"), "{err:#}");
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -251,12 +251,7 @@ fn apple_package(tamper: bool) -> Option<(Vec<Asset>, AppleSource, Vec<u8>)> {
         if tamper && *name == "CoreFP" {
             digest = "0".repeat(64);
         }
-        assets.push(Asset {
-            name: *name,
-            path: *path,
-            size: body.len() as u64,
-            sha256: Box::leak(digest.into_boxed_str()),
-        });
+        assets.push(Asset { name, path, size: body.len() as u64, sha256: Box::leak(digest.into_boxed_str()) });
     }
     // The cpio archive follows `cpio_skip` bytes of the decompressed stream.
     let source = AppleSource { url: "https://example.invalid/OSXUpd.pkg", bz_offset: 16, cpio_skip: 0x3A4 };

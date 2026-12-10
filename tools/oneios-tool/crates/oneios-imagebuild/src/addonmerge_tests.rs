@@ -306,7 +306,7 @@ fn nothing_to_do_is_a_none_and_leaves_dir_empty() {
     assert!(for_set(&root.join("image"), &root.join("runtime")).unwrap().unwrap_err().contains("no boot add-on"));
 
     // a set that already holds it: the sidecar is the same add-on and the trust file already lists its CDHash
-    let s = set(&root, "iPhone18,2", "24A446", &[appleid_hash.clone()]);
+    let s = set(&root, "iPhone18,2", "24A446", std::slice::from_ref(&appleid_hash));
     std::fs::write(s.join(ADDON), &blob).unwrap();
     runtime(&root, Some("24A446"), &blob);
     let why = for_set(&s, &root.join("runtime")).unwrap().unwrap_err();
@@ -384,7 +384,7 @@ fn the_merge_keeps_both_sides_and_refuses_a_duplicate_path() {
     assert_eq!(added, 1);
     let mut other = a.clone();
     other.2 = b"a different file".to_vec();
-    assert!(merge_files(&[a.clone()], &[other]).unwrap_err().contains("addons/a"));
+    assert!(merge_files(std::slice::from_ref(&a), &[other]).unwrap_err().contains("addons/a"));
     let mut other_mode = a.clone();
     other_mode.1 = 0o755;
     assert!(merge_files(&[a], &[other_mode]).is_err());
