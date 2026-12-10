@@ -11,17 +11,22 @@
 #                                  the Android xnuhost and test image are the Mac's and are never remade there)
 # The suite, one line each at the end (pass, FAIL or skipped). The runtime is the Rust workspace runtime/Cargo.toml
 # (runtime/RUST.md):
+#   return-chord runtime/tests/return-chord.sh: the switch script's return volume-chord watcher against stand-in
+#             evdev nodes (a stale node path, a re-enumerated node, a reused node), without signalling a phone
 #   workspace cargo test --workspace --locked: every crate's tests (xh-core, the loader, xnuhost with drm2kgsl and its
 #             stand-in KGSL scenarios when external/virglrenderer is there (the memory ones need /dev/udmabuf), the display
 #             helper, the bridges (the binder tests on a binderfs in a user namespace: they say "skipped" when the kernel
 #             has no binderfs), the camera, the encoder (its stand-in streams decoded by ffmpeg when it is there)
-#   lint      cargo fmt --check and cargo clippy --workspace --all-targets -D warnings, on the host and (with the NDK) for
-#             aarch64-linux-android
+#   lint      cargo fmt --check and cargo clippy --workspace --all-targets -D warnings, on the host
+#   lint-android with the NDK: cargo clippy --workspace --all-targets --locked --target aarch64-linux-android
+#             -- -D warnings
 #   boot      only with QEMU=1 (skipped by default, CLAUDE.md 2026-11-24): runtime/xnuhost/check-arm64.sh smoke check: the vCPU machinery alone, then the static Android xnuhost
 #             booting the Rust test kernel three times (the normal boot, ram=auto, the restart loop) under qemu-aarch64 on
 #             an x86_64 PC, as it is on an arm64 host (the container on a Mac: check only, with the Mac's binaries)
 #   port      scripts/port/test-verify-host.sh: the read-only phone preflight against stand-in phones (S24 Ultra, S25
 #             Ultra, S25, S26 Ultra, A56, and refusals)
+#   net-script runtime/bridges/net/test-oneios-net.sh: the tap's net script against stand-in ip/iptables (up builds
+#             only our selector's rules; down removes only ours)
 #   metal-amd only with METAL_AMD=1: the Galaxy A56's guest GPU stack. On Linux, userland/metal-amd/host-test.sh (the
 #             guest Mesa: its patches apply to Mesa cecc0e9, Mesa builds for Linux with radeonsi and the amdgpu virtio
 #             context, and the Darwin vdrm backend against a fake of the kernel's user client); then
