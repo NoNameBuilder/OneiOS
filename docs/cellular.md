@@ -142,10 +142,8 @@ What (b) needs on the Android side, in order of risk:
 ## 5. Item 2: SIM status, SIM control, SMS, calls
 
 - **A QMI proxy to iOS's CommCenter: no** (superseded for matched native-radio hosts by the host QMUX-to-QRTR
-  adapter in the Experimental native radio section below; the objection below is why a second *raw* QMI client
-  beside Samsung's rild is not used there either). CommCenter speaks Apple QMUX over its own PCIe IPC plus ARI and the
-  BBUpdater boot (section 2); Samsung's rild already owns the modem's QMI clients, and a second raw QMI client would
-  fight it. [E: months; not planned]
+  adapter in the Experimental native radio section below; whose proxy opens its own bounded QMI clients (NAS sharing, UIM; binds NAS/Voice/WMS/PBM/WDS before forwarding) while still not exposing a second *raw* QMI client to the guest beside rild). CommCenter speaks Apple QMUX over its own PCIe IPC plus ARI and the
+  BBUpdater boot (section 2); Samsung's rild owns the modem's main QMI clients; the proxy's own clients are bounded and shared, and no raw QMI is exposed to the guest. [E: months; not planned]
 - **Android's IRadio AIDL as the source: yes, feasible.** In a session nobody else is rild's client, so a bridge in
   xnuhost (or a helper) can `setResponseFunctions` on `IRadioSim`, `IRadioNetwork`, `IRadioModem` slot1/2 and read:
   card status (`getIccCardStatus`), registration and operator (`getDataRegistrationState`, `getOperator`), signal
@@ -157,12 +155,12 @@ What (b) needs on the Android side, in order of risk:
   does not (CommCenter's). Feasible only as an `oneios-tool`/app action, not in iOS's Settings. [E 2 after status]
 - **SMS:** `IRadioMessaging` gives received PDUs (`newSms`, which must be acknowledged with
   `acknowledgeLastIncomingGsmSms` or the network re-sends) and `sendSms`. Showing them in iOS's Messages needs IMCore
-  /CommCenter: not feasible. Realistic: the bridge acknowledges and stores SMS during a session so none is lost, and
+  /CommCenter: not feasible on the IRadio/`wifi=cell` path (the native path binds WMS and carries SMS — Experimental section below). Realistic: the bridge acknowledges and stores SMS during a session so none is lost, and
   One UI's Messages gets them at the return [I: needs writing to telephony's provider; E 4-6]. **Risk today:** an
   SMS that arrives during a session is not acknowledged by anyone [I]; whether the network re-delivers it after the
   return is [U].
 - **Calls:** voice needs IMS (VoLTE/VoNR, `imsd` + `com.sec.imsservice`, gone in a session) or CS fallback,
-  plus the modem's audio path (AudioReach voice graph) and CallKit-less iOS UI. **Not feasible** in this design.
+  plus the modem's audio path (AudioReach voice graph) and CallKit-less iOS UI. **Not feasible** in this design (the IRadio/`wifi=cell` path; the native path binds QMI Voice and routes call audio host-side — Experimental section below).
   Incoming calls during a session are missed [I]; One UI shows them after the return only if the network leaves a
   missed-call notice.
 
@@ -187,12 +185,12 @@ Another helper adds the config keys and `oneios-tool phone identity imei --from-
 | Stage | What | Status / Needs | [E] |
 |---|---|---|---|
 | 0 | `onecell-parse`: SIM / registration / data / uplink line and `wifi=cell` verdict from Android's text | **done** (host-tested) | done |
-| 1 | `oneios-tool phone sim [status\|esim\|profiles --slot 1\|2\|probe]` + `xnuhost` `wifi=cell` `cell:` startup line (`Snapshot::parse_session`, safe with zygote stopped) | **built & host-tested** (needs first phone session with a SIM/eSIM, mobile data on, Wi-Fi off, `wifi=cell`: proof lines `cell: ... wifi=cell: over mobile data (rmnet_dataN, SIM1 ...)`, `oneios-net: up: oneios0 192.168.77.1/24 -> rmnet_dataN`) | done (code) |
+| 1 | `oneios-tool phone sim [status\|esim\|profiles --slot 1\|2\|probe]` + `xnuhost` `wifi=cell` `cell:` startup line (`Snapshot::parse_session`, safe with zygote stopped) | **built & host-tested** (needs first phone session with a SIM/eSIM, mobile data on, Wi-Fi off, `wifi=cell`: proof lines `cell: ... wifi=cell: over mobile data (rmnet_dataN, SIM1 ...)`, `oneios-net: up: oneios0 192.168.77.1/24 -> rmnet_dataN (table $TABLE)`) | done (code) |
 | 2 | Direct static AIDL `IRadio{Modem,Sim,Network,Data}` v2 host client (`runtime/bridges/cell/src/{iradio,client}.rs`) + `cellctl` binary (packaged as `bin/cellctl`) + opt-in `ONEIOS_CELL_IRADIO=1` xnuhost hook (with `setupDataCall`/`deactivateDataCall` and clean `setResponseFunctions(null, null)` detach on shutdown) | **built & host-tested** (hashes/versions verified read-only on live SM-S928B `rild`; needs first session boot to check whether `rild` keeps One UI's call alive or requires `setupDataCall` + rmnet route setup) | done (client) |
 | 3 | `en1` plain Ethernet (`DroidVMVirtioEthernet`) beside real Wi-Fi on `en0`, link held down while `en0` is joined | next: hosted kernel archive change + device-tree node | 3-5 |
 | 4 | SpringBoard `STTelephonyStateProvider` status-bar hook (bars, operator, RAT, No SIM) fed by Stage 2's `IRadio*` client via a guest bridge/sysctl | next (`24B156` selectors confirmed intact in section 2) | 5-8 |
-| 5 | SMS preservation during a session (`IRadioMessaging` acknowledge + store, hand to One UI at return) | future (builds on Stage 2's `IRadio*` client) | 4-6 |
-| Architectural limits (not feasible in this design) | Apple's proprietary `AppleBaseband*` / `IOAppleConvergedIPCBBUserClient` / QMUX / ARI / `libBBUpdaterDynamic.dylib` stack, on-iOS eSIM LPA installation (`CellularPlanDaemon.xpc` + carrier/Apple activation), VoLTE/VoNR IMS calls (`com.sec.imsservice` + AudioReach voice graph), iOS Messages SMS | Apple baseband + carrier/IMS stack | - |
+| 5 | SMS preservation during a session (`IRadioMessaging` acknowledge + store, hand to One UI at return) | future on the IRadio path (builds on Stage 2's `IRadio*` client; the native path already carries SMS over WMS, below) | 4-6 |
+| Architectural limits (not feasible in this design — the IRadio/`wifi=cell` path; the native path emulates QMUX host-side, see below) | Apple's proprietary `AppleBaseband*` / `IOAppleConvergedIPCBBUserClient` / QMUX / ARI / `libBBUpdaterDynamic.dylib` stack, on-iOS eSIM LPA installation (`CellularPlanDaemon.xpc` + carrier/Apple activation), VoLTE/VoNR IMS calls (`com.sec.imsservice` + AudioReach voice graph), iOS Messages SMS | Apple baseband + carrier/IMS stack | - |
 
 ## 9. What is built: `runtime/bridges/cell` (`onecell`, `onecell-parse`, `cellctl`) and `simctl`
 
@@ -218,7 +216,7 @@ Split cleanly into two workspace members in `runtime/Cargo.toml`:
 | `onecell::iradio` | Frozen AOSP v2 AIDL codecs for `IRadio{Modem,Sim,Network,Data}` | Verified S24U v2 hashes, exact method codes, `CardStatus` (strips ICCID/EID to `has_iccid`/`has_eid`), `RegStateResult` (skips `CellIdentity` union), `SignalStrength` (`best_dbm()`/`bars()`), `DataProfileInfo`, `SetupDataCallResult`, `setupDataCall`, `deactivateDataCall` |
 | `onecell::client` | Static `/dev/binder` client (`probe_slot`, `probe_config`, `RadioClient`) | Read-only probe safe beside One UI; active session client with 8 callback objects, `Condvar` reply waiting (no polling), automatic `*_ACK_EXP` `responseAcknowledgement()`, and clean shutdown (`deactivateDataCall` for owned CIDs + `setResponseFunctions(null, null)`) |
 | `cellctl` (packaged `bin/cellctl`) | `cellctl probe \| snapshot \| status` | `probe` is read-only beside One UI; `status` refuses while `com.android.phone` is running unless `--force` |
-| `oneios-tool phone sim` | `phone sim [status\|esim\|probe]` | Batched read-only root collection over adb (skips `dumpsys` gracefully during an open session), privacy-safe summary + eSIM readiness + `cellctl` probe wrapper |
+| `oneios-tool phone sim` | `phone sim [status\|esim\|profiles --slot 1\|2\|probe]` | Batched read-only root collection over adb (skips `dumpsys` gracefully during an open session), privacy-safe summary + eSIM readiness + `cellctl` probe wrapper |
 
 Host tests (2026-12-06):
 - (2026-12-06, the cellular fixes) `cargo test --manifest-path runtime/Cargo.toml -p onecell -p onecell-parse -p oneios-switches -p xnuhost`
@@ -235,28 +233,25 @@ Phone proof commands (when ready for a cellular session on SM-S928B):
   off, `oneios-tool phone conf set wifi-cell-if-no-wifi=1` (and `cell-iradio=1` for the IRadio lines), then switch.
   Proof lines in `xnuhost.log`: `net: the phone's IPv4 interfaces at the start: ... rmnet_dataN ...`, `wifi: One UI had
   no Wi-Fi connection and mobile data on rmnet_dataN: iOS gets the made-up network over it (wifi=cell;
-  wifi-cell-if-no-wifi=1)`, `cell: SIMn ready, ... wifi=cell: over mobile data (rmnet_dataN, SIMn ...)`, `oneios-net: up:
-  oneios0 192.168.77.1/24 -> rmnet_dataN`, and with `cell-iradio=1` `cell: iradio SIMn: ...` on the READY slot. Take
+  wifi-cell-if-no-wifi=1)`, `cell: SIMn ready, ... wifi=cell: over mobile data (rmnet_dataN, SIMn ...)`, `oneios-net: up: oneios0 192.168.77.1/24 -> rmnet_dataN (table $TABLE)`, and with `cell-iradio=1` `cell: iradio SIMn: ...` on the READY slot. Take
   the keys out again with `phone conf unset` if the session shows a fault.
 
 ## 10. Risks and rules
 
 - **The way back to One UI.** Nothing here stops, restarts or reconfigures rild, imsd or the modem; no raw QMI
   (the IRadio path above; `simctl` and the native radio's host adapter open their own bounded QMI clients and
-  release them, never a second client beside a live `rild` session). A
+  release them, `simctl`'s are read-only beside One UI by design; the native proxy's are bounded and shared). A
   future IRadio client calls only what `com.android.phone` itself calls, deactivates its own data calls at SIGTERM,
   and after a SIGKILL `com.android.phone`'s restart takes the HALs back (`setResponseFunctions` replaces ours [I]).
   `oneios-net.sh down` removes only its own rules (by selector) and must run at the return as today.
 - **A modem crash.** On this SoC a modem subsystem restart is the kernel's and rild's to handle; it does not take
   Wi-Fi down here (WCN785x is a separate chip) [I]. A wrong IRadio call could still drop service until rild recovers.
 - **SELinux** stays Enforcing, no policy change: root's lookups of the radio HALs work [F]; rild's callbacks into
-  `ksu` [I: proven for the supplicant's]. If they are refused the IRadio client logs a line naming SELinux, as the
-  supplicant client does.
+  `ksu` [I: proven for the supplicant's]. Only a not-registered lookup (ENOENT) is logged as possibly SELinux (`runtime/bridges/hal/mod.rs`); other binder failures log generically.
 - **The side keys rule** is untouched: nothing here reads input. No realtime thread, no `/sys/power`, no reboot.
 - **Private data.** `dumpsys isub` and `telephony.registry` hold ICCIDs, IMSIs, numbers and cell identities: tools
   print counts and states only; no such dump goes into the repo or a log.
-- **Doc to correct:** [hardware.md](hardware.md) 3 "Mobile data (rmnet) as the uplink: not with this design (no NAT);
-  not planned" predates `wifi=cell` (which does exactly that through NAT); it should point here.
+- [hardware.md](hardware.md) §3 now points here for mobile data (`wifi=cell` uses the phone's uplink as a made-up station through NAT, `hardware.md:1218`); rmnet as a direct guest uplink remains not planned.
 
 ## Experimental native radio: Galaxy S24 Ultra and S25 Ultra (24A446 and 24B156)
 
