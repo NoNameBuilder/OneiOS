@@ -38,7 +38,7 @@ $T build package 0.0.0-dev
 $T build image --help
 $T build all --no-fetch --no-package --no-pack        # standalone runtime instead of a package; no image archive
 $T build all --no-camera --no-sapd --no-fairplay     # explicitly omit those default components
-$T build guest all --no-compat                        # explicitly omit the 4 compatibility dylibs from build guest all
+$T build guest all --no-compat                        # explicitly omit the 4 compatibility dylibs from build guest all (build all has no such opt-out)
 $T build guest metal --no-metal-rt                   # legacy bridge (missing some current frontend ABI exports)
 ```
 
