@@ -1,4 +1,4 @@
-//! userland/tests/test_roottweak.py's 38 cases, on the Rust port, on a generated stand-in root (fakeroot.py's,
+//! userland/tests/test_roottweak.py's cases (43 here now, plus 3 unit cases in plist/shlex), on the Rust port, on a generated stand-in root (fakeroot.py's,
 //! ported below). No file of Apple's is used. Each test names the Python case it ports.
 
 use oneios_common::json::{self, Value};

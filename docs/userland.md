@@ -6,7 +6,7 @@ Owner: userland. Code: `userland/`. Date: 2026-11-11.
 the hook builds the image set of 24A446 from the real images, and the hosted kernel boots that set under
 qemu-aarch64 to launchd and about 120 processes. In that boot launchd applies the daemon policy (section 10 has
 the numbers and how to check a run). The guest helpers are not built (the iOS toolchain of
-`docs/building.md` section 9 exists since 2026-11-11; `helpers/build.sh` does not use it yet), so nothing of
+`docs/building.md` section 9 exists since 2026-11-11; `helpers/build.sh` does not exist; the helpers are built by the Rust builder (`build_helpers.rs`)), so nothing of
 `/private/var/oneios/bin` runs. The Metal plug-in is built with that toolchain and placed (section 7.1); not run. The tests use a generated fake root. Marks:
 [F] taken from a source that is named, [I] inferred, [U] unknown until a boot.
 
@@ -29,7 +29,7 @@ oneios-tool image tweaks apply --root-image out/image/24A446/os.img --data DATA_
 oneios-tool image tweaks daemons                                           # the daemon policy as text
 oneios-tool image tweaks cdhash FILE...                                    # CDHash of signed Mach-O files
 oneios-tool image tweaks boot-check --data DATA_VOLUME [--root OS_TREE]    # after a boot: section 10
-cargo test --release --manifest-path tools/oneios-tool/Cargo.toml -p oneios-tweaks   # the root tweaks' 38 cases
+cargo test --release --manifest-path tools/oneios-tool/Cargo.toml -p oneios-tweaks   # the root tweaks' 46 cases (43 roottweak + plist/shlex unit)
 userland/tests/host.sh                                                     # the guest helpers' C, built for this machine
 ```
 
@@ -37,10 +37,9 @@ The Python original (`userland/roottweak`, `userland/tweak`, `userland/image-hoo
 `test_roottweak.py`, `fakeroot.py`) was deleted on 2026-11-21 (the owner's decision: no Python of ours in the
 repository), after the port gave the same seed and overlay byte for byte; `roottweak` in this document now means
 `oneios-tool image tweaks` (its commands and options are roottweak's). The guest helpers' host tests
-(`test_helpers.py`, 11 cases) are `userland/tests/host.sh` since the same day: POSIX shell, the same cases (89
-checks), CI runs it with the other `*/tests/host.sh`; the seed archives it unpacks are written by `oneios-tool debug
+(`test_helpers.py`, 11 cases) are `userland/tests/host.sh` since the same day: POSIX shell, 14 test functions now (the eleven plus later service-addon cases), one line per check; CI runs it with the other `*/tests/host.sh`; the seed archives it unpacks are written by `oneios-tool debug
 mktar`, the bytes Python's tarfile wrote for the old test. The config
-(`userland/config/*.toml`) is read from the checkout by build.sh (`--repo`), and built into the binary for the
+(`userland/config/*.toml`) is read from the checkout by the Rust image builder (`from_repo`, `--repo`), and built into the binary for the
 phone: rebuild the tool after an edit there.
 
 Output in `OUT` (the hook puts it in the image set's `overlay/userland/`):
@@ -83,7 +82,7 @@ tested on the fake root and not used by the image build.
 
 ## 3. The tweaks
 
-The staged-app tweak exposes stock bundles under `/Applications`. During an iOS upgrade, Apple's System
+The `staged-apps` tweak exposes stock bundles under `/Applications`. During an iOS upgrade, Apple's System
 App Migrator also needs its writable staging directory on Data. Hosted patch 0123 provides that directory
 when an upgrade is requested. The desktop GUI and CLI can also request a LaunchServices cache rebuild using
 the visible stock bundles. See the [system app upgrade and recovery steps](building.md#system-apps-after-an-ios-upgrade).
@@ -96,7 +95,7 @@ and vphone-cli 2.14.2's `Research/Guest` notes, which were measured on iOS 27.0/
 | Tweak | What it does | From |
 |---|---|---|
 | `version` | Reads the build from `SystemVersion.plist`; refuses another iOS version | - |
-| `launchd-jobs` | Disables the jobs of the daemon policy (section 4): `db/com.apple.xpc.launchd/disabled.plist` = `{label: true}`, root:wheel 0644, with the empty `disabled.migrated` beside it. Labels the root does not have are reported, not written (the real root has all 142). launchd reads the file once per boot, after the boot task `finish-demo-restore`, and only when uid 0 owns it and neither group nor others can write it (read in `/sbin/launchd` of 24A446; section 10). `rw`: also takes them out of `System/Library/xpc/launchd.plist` | vphone-cli `GuestServiceProfile.swift`, `service_trimming.md`; droidvm `package/DroidVMLaunchPolicy.c`, `scripts/seed-data-disable-jobs.py`; UniXNU `scripts/check-launchd-watchdog-policy.py` (launchd honours the file only when root owns it) |
+| `launchd-jobs` | Disables the jobs of the daemon policy (section 4): `db/com.apple.xpc.launchd/disabled.plist` = `{label: true}`, root:wheel 0644, with the empty `disabled.migrated` beside it. Labels the root does not have are reported, not written (the policy's default selection disables 27 labels: replace 5 + hardware 1 + loops 3 + telemetry 18 — section 4). launchd reads the file once per boot, after the boot task `finish-demo-restore`, and only when uid 0 owns it and neither group nor others can write it (read in `/sbin/launchd` of 24A446; section 10). `rw`: also takes them out of `System/Library/xpc/launchd.plist` | vphone-cli `GuestServiceProfile.swift`, `service_trimming.md`; droidvm `package/DroidVMLaunchPolicy.c`, `scripts/seed-data-disable-jobs.py`; UniXNU `scripts/check-launchd-watchdog-policy.py` (launchd honours the file only when root owns it) |
 | DisableAllowed | iOS 27 marks some jobs `DisableAllowed = false` in `com.apple.jetsamproperties.V54.plist`; launchd runs them although disabled. `sealed`: the affected labels are named in the report and the contract, and the hosted kernel answers it (0098, `oneios-disable-allowed`, 2026-11-24): before launchd it renames the mark in a copy of the plist that 0031 shows over `/System/Library/LaunchDaemons`; 24A446 marks 19 jobs, osanalyticshelper among them, which ran at 31-85 % of a CPU although disabled (session of 2026-11-24 01:17). `rw`: the mark is removed | vphone-cli `service_trimming.md` "iOS 27 and DisableAllowed" (`patch-jetsam-disable-allowed`) |
 | Jetsam limits | Metal-using daemons (`com.apple.iconservices.iconservicesagent`, `com.apple.MapKit.SnapshotService`) exceed iOS's stock 15 MB per-process daemon limit once `NativeAdrenoMetal` + Turnip load (`JETSAM_REASON_MEMORY_PERPROCESSLIMIT` kills at 16–29 MB in v0.1.44/v0.1.46 phone logs). `daemons.toml` `[[jetsam]]` raises their `ActiveSoftMemoryLimit` and `InactiveHardMemoryLimit` floors to 128 MB: on `sealed` roots via the iOS 27 Supplemental cryptex jetsam overlay at `oneios/preboot/Cryptexes/Supplemental/System/Library/JetsamProperties/com.apple.jetsamproperties.cryptex.plist` (root:wheel 0644; exposed at `/private/preboot/Cryptexes/Supplemental/...` by hosted 0004's union mount and recorded under `launch_policy.jetsam_overrides`); on `rw` roots in-place in `com.apple.jetsamproperties.*.plist` without lowering higher stock values | phone v0.1.44/v0.1.46 `ioslog.txt`; iOS 27 `SupplementalJetsamProperties` |
 | `launchd-crash-policy` | `rw` only: `_PanicOnCrash` renamed, `RecoverOnCrash` removed for backboardd, SpringBoard, configd, runningboardd, so a crash loop does not restart the guest during bring-up | iOSPlus10 `scripts/laurel/ios26-root-spec.py`, `docs/laurel_sprout/ios26-backboardd.md` |

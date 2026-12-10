@@ -5,7 +5,7 @@
 #
 #   userland/tests/host.sh            one line per check, then the counts; status 1 when one fails
 #
-# The cases are the eleven of userland/tests/test_helpers.py (Python, ported 2026-11-21 and deleted): oneios-init's
+# The cases began as the eleven of userland/tests/test_helpers.py (Python, ported 2026-11-21 and deleted), fourteen test functions now: oneios-init's
 # services (run once, kept alive with a throttle, a second manager refused, SIGHUP, the bootstrap port, files it
 # ignores, a program that is not there, and a 0121-style service addon beside a seed service), oneios-bootstat's
 # stages, oneios-thermal's level, and oneios-seed's unpack,
