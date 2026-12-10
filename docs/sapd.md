@@ -44,14 +44,15 @@ The crate is one source tree that builds for two targets (`oneios-tool build gue
 | Target | Use |
 |---|---|
 | Host (linux/macOS) | the build-time asset fetch and the host tests (`scripts/sapd/host-test.sh`) |
-| `aarch64-apple-ios` | the phone binary `sapd-ios`, ldid-signed with `tools/sapd/sapd-ent.plist` |
+| `aarch64-apple-ios` | the phone binary `sapd-ios`, signed with `tools/sapd/sapd-ent.plist` when ldid is present (else left unsigned with a warning) |
 
 Modules (`tools/sapd/src`): `assets` (the four pinned Apple files, fetched by byte range from Apple's
 update package and verified by size + SHA-256), `xar` + `cpio` (the container readers), `machimage`
 (Apple's x86-64 Mach-O: fat slice, segments, symbol table, export trie, dyld rebase/bind opcodes —
 verified to match go-macho's lists exactly for CoreFP/CommerceKit/CommerceCore), `unicorn` (the Unicorn C
 API FFI), `machine` + `shims` (the SAP guest: memory regions, scratch, SysV calls, the entry points, and
-the shim services the Apple binaries import), `protocol` (the SAP setup certificate GET + exchange POST),
+the shim services the Apple binaries import), `httpc` (the HTTP client under the asset fetch and the SAP
+protocol), `protocol` (the SAP setup certificate GET + exchange POST),
 `signer`, `service` (the HTTP `/sign` + `/healthz` surface on the loopback).
 
 One port from [DenialOfGravity/ios-redfin](https://github.com/DenialOfGravity/ios-redfin) (MIT, (c) 2026
@@ -94,7 +95,8 @@ is `host,assets`. `build guest all` requires the **complete** kit (`host,ios,ass
    `inject_store.c` (fetched from a pinned hakios commit), OneiOS's `tools/sapd/fairplay_serve.c`, and the
    in-tree `BSD-2-Clause-Patent` compatibility shims under `tools/sapd/compat/` (`OneiOSAppleID.mm`,
    `OneiOSActivation.mm`, `OneiOSLocation.mm`, ported from `brunostjohn/ios-on-switch-lmao` `9f681c3358`),
-   compiled with `scripts/ios/ios-clang` / `ios-clang++` and signed with `ldid -S` into
+   compiled with `scripts/ios/ios-clang` / `ios-clang++`; the Mescal/store/fairplay dylibs are signed with
+   `ldid -S`, the four compat shims by the Rust signer (ldid only as fallback), into
    `out/sapd/lib/libhakios-mescal.dylib`, `libhakios-store.dylib`, `liboneios-fairplay.dylib`,
    `liboneios-appleid.dylib`, `liboneios-activation.dylib`, and `liboneios-location.dylib`.
 
@@ -125,12 +127,13 @@ mapping is:
 - **the launchd compiled cache** (optional, `--os-root`): adds
   `EnvironmentVariables: DYLD_INSERT_LIBRARIES=/private/var/oneios/sapd/lib/libhakios-mescal.dylib` to
   the store/AMS daemons (`--procs`, default `appstored amsaccountsd accountsd itunesstored itunescloudd
-  jetpackassetd weatherd weatherservicesd`). The inject library only hooks processes that carry the AMS
-  Mescal classes and does nothing in the others; when sapd does not answer each hook falls back to the
-  phone's own (broken) path, so the default-off build is safe.
+  jetpackassetd com.apple.weatherd weatherservicesd`). The inject library only hooks processes that carry the AMS
+  Mescal classes and does nothing in the others; when sapd does not answer, the patched sync hooks fail with a
+  503 error and do not fall back to the phone's own path (only the async hooks fall back, and only on
+  no-data/no-promise), so the default-off build is safe.
 
 Use `oneios-tool build image ... --patch-sapd out/sapd` (also `oneios-tool image build`) to install the
-service in a new seed; it is on by default in this branch, with `--no-sapd` as the opt-out. This leaves the
+service in a new seed; it is on by default in a repository-backed build (above), with `--no-sapd` as the opt-out. This leaves the
 stock OS launchd cache intact. `oneios-tool image sapd-patch --os-root DIR` is a separate operation for a
 writable OS tree.
 
@@ -143,10 +146,10 @@ oneios-tool phone addon out/sapd-service.gpuaddon
 ```
 
 Use `--merge EXISTING.gpuaddon` to preserve Metal, camera, and unrelated services in one sidecar. Hosted patch
-0121 mounts only OneiOS's `services.d`, `enabled`, and `sapd` directories, read-only, over the existing store;
+0121 mounts only OneiOS's `services.d`, `enabled`, `sapd`, and `bin` directories, read-only, over the existing store;
 other seed services remain visible and Apple's launchd cache is untouched. Service mounts are on by default
-(`oneios-service-addon=0` disables them), and `--disable-sapd` stages sapd without its enabled marker. The phone
-boot must prove the mounts, signatures, and listener; this migration was host-tested only.
+(`oneios-service-addon=0` disables them), and `--disable-sapd` stages sapd without its enabled marker. Booted
+2026-12-06 on the S24 Ultra (all four mounts stage 5 status 0).
 
 On the phone the same add-on is assembled by `oneios-tool image sapd-place --stage STAGE --out DIR --kit KITDIR`
 (`oneios-imagebuild/src/sapdplace.rs`): `KITDIR` is an `out/sapd`-shaped folder plus the signed arm64e
@@ -207,8 +210,9 @@ bridge does not implement in software is decided in user space
 (kernel/patches/oneios-hosted/fairplay/README.md, "The user-space relay").
 
 The gate is `oneios-sapd-inject` (default on; `oneios-sapd-inject=0` is the opt-out) plus 0121's
-`/private/var/oneios/enabled/sapd` marker. On a store without sapd the marker is absent and the patch is
-inert — no S24 Ultra default changes for a non-sapd boot. Each gated exec logs
+`/private/var/oneios/enabled/sapd` marker. On a store without sapd the marker is absent and the Mescal/store
+injection is inert — no S24 Ultra default changes for a non-sapd boot (the compat shims inject on dylib
+presence alone, a separate gate). Each gated exec logs
 `OneiOS sapd-inject: <leaf> gets DYLD_INSERT_LIBRARIES=/System/Library/Extensions/...` to `xnuhost.log`.
 
 **Apple ID, Scoped Activation, and Location compatibility shims (`oneios-appleid-compat=1` by default, opt-out
@@ -230,8 +234,8 @@ selector, task). Fixed on 2026-12-10; the hooks are still not phone-proven on 24
 is tried whatever the others did (`oneios_try_hook`): a selector whose ABI a build does not have no longer keeps
 the remaining hooks of the same activator from being installed, and the activator reports the first refusal.
 
-- `/System/Library/Extensions/liboneios-appleid.dylib` (`tools/sapd/compat/OneiOSAppleID.mm`) -> `akd`, `accountsd`,
-  `appstored`, `itunesstored`, `amsaccountsd`, and `AppStore` (colon-joined as
+- `/System/Library/Extensions/liboneios-appleid.dylib` (`tools/sapd/compat/OneiOSAppleID.mm`) -> `akd`, `adid`,
+  `accountsd`, `appstored`, `itunesstored`, `amsaccountsd`, and `AppStore` (colon-joined as
   `libhakios-mescal.dylib:/System/Library/Extensions/liboneios-appleid.dylib` when `sapd` is also active):
   - In `akd` and `accountsd`: interposes `SecItemAdd` / `SecItemUpdate` and hooks `ACDKeychain` /
     `ACDKeychainManager` to downgrade passcode-bound (`akpu` / `kSecAttrAccessControl`) writes to
@@ -299,13 +303,14 @@ Before a boot, `oneios-tool image patches --stage /data/local/tmp/oneios` says w
 (the add-on's `oneios/services.d/sapd.conf`, `oneios/enabled/sapd`, `oneios/bin/oneios-init` and
 `oneios/sapd/sapd-ios`), `sapd-mescal` (`addons/libhakios-mescal.dylib` and `addons/libhakios-store.dylib`),
 `sapd-assets` (the four Apple files under the add-on's `sapd-home` path; `unknown` while the service itself is
-absent) and `conf` (a `oneios-sapd-inject=0` or `oneios-service-addon=0` kill-switch in `config/xnuhost.conf`).
+absent) and `conf` (no kill-switch — `oneios-fairplay=0`, `oneios-service-addon=0`, `oneios-sapd-inject=0` or
+`oneios-appleid-compat=0` — in any `xnuhost.conf` xnuhost reads for the staged set, the file named when present).
 
 From `phone log --save FILE` (xnuhost.log; the `guest …` lines) and `phone pull-log` (iOS os_log) once the
 kit is staged — on the addon path via the `--addon` step, or in a seed via `--patch-sapd`:
 
 ```
-OneiOS sapd-inject: appstored gets the Mescal hook via DYLD_INSERT_LIBRARIES   xnuhost.log, patch 0124, per gated daemon exec
+OneiOS sapd-inject: appstored gets DYLD_INSERT_LIBRARIES=/System/Library/Extensions/...   xnuhost.log, patch 0124, per gated daemon exec
 guest … sapd: listening on 127.0.0.1:8099   xnuhost.log, right after boot (the /dev/console mirror)
 guest … sapd: signer ready                   once Wi-Fi is up and the SAP setup handshake has finished
 guest … sign(N bytes) -> signature N bytes   one line per signature asked for
@@ -314,8 +319,9 @@ hakios: mescal: … -> sapd …                  ioslog.txt (pull-log): the inje
 
 The `OneiOS sapd-inject:` lines prove the kernel added the insert; the `hakios:` lines prove dyld actually
 loaded the hook into the daemon. If the inject lines appear for the daemons but no `hakios:` line follows,
-dyld pruned `DYLD_INSERT_LIBRARIES` for the platform binary despite `get-task-allow` — the next step is a
-wider AMFI dyld-policy relaxation for the gated set (see `kernel/patches/oneios-hosted/README.md`, 0124).
+dyld pruned `DYLD_INSERT_LIBRARIES` for the platform binary despite `get-task-allow` (which 0124 already
+sets) — what would remain is a wider AMFI dyld-policy relaxation for the gated set (see
+`kernel/patches/oneios-hosted/README.md`, 0124).
 
 **Phone boots 2026-12-06 (S24 Ultra, iOS 27.2.1 `24B156`, kernel with 0121 + 0124 + `OB_CH_OSLOG`, merged
 addon).** Verified live on the phone:
