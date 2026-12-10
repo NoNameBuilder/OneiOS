@@ -1533,6 +1533,35 @@ fn additive_job_disable_preserves_existing_labels_and_explicit_enable() {
     let boundary = existing.len() + label.len() + 1;
     assert_eq!(patch(existing, boundary), (existing.into(), false));
     assert!(patch(existing, boundary + 1).1);
+    // Edge shapes of the list word: a bare name without '=' refuses; an empty list and a
+    // trailing comma take the label with no separator; a non-boundary name is ignored (a
+    // new word is appended), and with two list words the first boundary word takes it.
+    assert_eq!(patch("-v oneios-disable-jobs-add", BOOT_ARGS_SIZE), ("-v oneios-disable-jobs-add".to_owned(), false));
+    assert_eq!(
+        patch("-v oneios-disable-jobs-add= debug=0x8", BOOT_ARGS_SIZE),
+        (format!("-v oneios-disable-jobs-add={label} debug=0x8"), true)
+    );
+    assert_eq!(
+        patch("-v oneios-disable-jobs-add=one,", BOOT_ARGS_SIZE),
+        (format!("-v oneios-disable-jobs-add=one,{label}"), true)
+    );
+    assert_eq!(
+        patch("-v xoneios-disable-jobs-add=one", BOOT_ARGS_SIZE),
+        (format!("-v xoneios-disable-jobs-add=one oneios-disable-jobs-add={label}"), true)
+    );
+    assert_eq!(
+        patch("-v oneios-disable-jobs-add=one oneios-disable-jobs-add=two", BOOT_ARGS_SIZE),
+        (format!("-v oneios-disable-jobs-add=one,{label} oneios-disable-jobs-add=two"), true)
+    );
+    // The 512-byte hosted-0125 list cap at its exact edge (label 14 bytes, plus the comma).
+    let at_cap = format!("-v oneios-disable-jobs-add={}", "x".repeat(496));
+    assert_eq!(patch(&at_cap, BOOT_ARGS_SIZE), (format!("{at_cap},{label}"), true));
+    let over_cap = format!("-v oneios-disable-jobs-add={}", "x".repeat(497));
+    assert_eq!(patch(&over_cap, BOOT_ARGS_SIZE), (over_cap.clone(), false));
+    // No existing list: append_arg refuses at exactly the size the new word needs.
+    let word = format!("oneios-disable-jobs-add={label}");
+    assert_eq!(patch("-v", 2 + 1 + word.len()), ("-v".to_owned(), false));
+    assert!(patch("-v", 2 + 1 + word.len() + 1).1);
 }
 
 #[test]
@@ -1563,6 +1592,24 @@ fn s25_locationd_workaround_is_scoped_and_reversible() {
         let mut cfg = rig.finish(Some(&other), Some("galaxy-s25"), None).unwrap();
         assert!(!cfg.apply_s25_locationd_workaround(Some("20F66"), BOOT_ARGS_SIZE));
     }
+
+    // A different host entry never trips the flag, even with an SM-S931 model.
+    let mut cfg = rig.finish(Some(&props), Some("galaxy-s25-plus"), None).unwrap();
+    let before = cfg.boot_args.clone();
+    assert!(!cfg.apply_s25_locationd_workaround(Some("20F66"), BOOT_ARGS_SIZE));
+    assert_eq!(cfg.boot_args, before);
+
+    // The model match is case-insensitive (uppercased before the prefix test).
+    let lower = host_props(&dir, "s25low", "sm-s931b", "SM8750");
+    let mut cfg = rig.finish(Some(&lower), Some("galaxy-s25"), None).unwrap();
+    assert!(cfg.apply_s25_locationd_workaround(Some("20F66"), BOOT_ARGS_SIZE));
+
+    // Legacy boot args veto the workaround outright.
+    let mut cfg = rig.finish(Some(&props), Some("galaxy-s25"), None).unwrap();
+    cfg.legacy_boot_args = true;
+    let before = cfg.boot_args.clone();
+    assert!(!cfg.apply_s25_locationd_workaround(Some("20F66"), BOOT_ARGS_SIZE));
+    assert_eq!(cfg.boot_args, before);
     fs::remove_dir_all(dir).ok();
 }
 
@@ -1594,6 +1641,13 @@ fn s25_plus_gpsd_workaround_is_scoped_and_reversible() {
         let mut cfg = rig.finish(Some(&other), Some("galaxy-s25-plus"), None).unwrap();
         assert!(!cfg.apply_s25_plus_gpsd_workaround(Some("24B156"), BOOT_ARGS_SIZE));
     }
+
+    // Legacy boot args veto the workaround outright.
+    let mut cfg = rig.finish(Some(&props), None, None).unwrap();
+    cfg.legacy_boot_args = true;
+    let before = cfg.boot_args.clone();
+    assert!(!cfg.apply_s25_plus_gpsd_workaround(Some("24B156"), BOOT_ARGS_SIZE));
+    assert_eq!(cfg.boot_args, before);
     fs::remove_dir_all(dir).ok();
 }
 

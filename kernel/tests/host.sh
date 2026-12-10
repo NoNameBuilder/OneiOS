@@ -887,6 +887,31 @@ grep -qF 'gPanicSize = (unsigned int)sizeof(oneios_panic_buf);' "$p0134" &&
   fail "0134: the hosted panic buffer must be installed inside #if XNU_HOSTED before the not-initialized bail"
 ok "0134: hosted debug_log_init falls back to a static 0x80000 panic log buffer"
 
+# Hosted 0135 (upstream 0132, renumbered): a normal hosted poweroff unmounts through the verified-root
+# path instead of the stock vfs_unmountall(FALSE). Same pinning as 0131-0134.
+p0135=kernel/patches/oneios-hosted/0135-verified-root-poweroff.patch
+grep -qFx '0135-verified-root-poweroff.patch' kernel/patches/oneios-hosted/series || fail "0135: missing from series"
+gate135=$(grep -n '^+#if XNU_HOSTED$' "$p0135" | head -1 | cut -d: -f1)
+call135=$(grep -n 'oneios_hosted_normal_poweroff(howto)' "$p0135" | head -1 | cut -d: -f1)
+grep -qF 'vfs_unmountall_hosted_poweroff();' "$p0135" &&
+  grep -qF 'vfs_unmountall_hosted_poweroff(void);' "$p0135" &&
+  grep -qF '#include <sys/oneios_hosted_poweroff.h>' "$p0135" ||
+  fail "0135: the hosted poweroff must call vfs_unmountall_hosted_poweroff, declared under the shared header"
+[ -n "$gate135" ] && [ -n "$call135" ] && [ "$gate135" -lt "$call135" ] ||
+  fail "0135: the hosted normal-poweroff branch must sit inside #if XNU_HOSTED"
+ok "0135: hosted normal poweroff takes the verified-root unmount path"
+
+# Hosted 0137 (upstream 0131, renumbered): in native cellular mode only, repair Messages' migration
+# metadata (kIMDPersistenceLastBuild) before launchd, so notification posting is not suppressed all boot.
+p0137=kernel/patches/oneios-hosted/0137-cellular-messages-migration.patch
+grep -qFx '0137-cellular-messages-migration.patch' kernel/patches/oneios-hosted/series || fail "0137: missing from series"
+grep -qF 'oneios_cellular_messages_read' "$p0137" &&
+  grep -qF 'PE_parse_boot_argn("oneios-native-cellular"' "$p0137" &&
+  grep -qF 'kIMDPersistenceLastBuild' "$p0137" &&
+  grep -qF 'oneios-cellular-messages:' "$p0137" ||
+  fail "0137: the cellular Messages repair must gate on oneios-native-cellular, write kIMDPersistenceLastBuild and log oneios-cellular-messages:"
+ok "0137: native-cellular Messages migration metadata is repaired before launchd"
+
 # Hosted display (OneiOSDisplay.cpp, no number): on a legacy-ports image (20F66) the probe's own
 # retire_on_offer default (1) must be turned off, or it completes each virtio swap at offer and defeats
 # complete_on_post=0's wait-for-host-copy (the S25 backboardd frame hang). oneios-retire-on-offer=1 is the
