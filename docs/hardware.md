@@ -2303,7 +2303,7 @@ What is built:
 - **The device**: the audio archive (`oneios-tool kernel gen audio`) stages a third
   IOAudio2Device into `DroidVMAudio.cpp`: UID `Actuator`, one output stream, mono S16 at 48 kHz
   (`oneios-actuator-channels=2` for stereo), the speaker's engine (240-frame periods on the guest's clock), output
-  latency one period (not the speaker's 6480 frames: the haptic synth keeps haptics in step with a device's
+  latency one period (not the speaker's 720 frames — 6480 before 2026-11-15: the haptic synth keeps haptics in step with a device's
   latency). Each period goes to `oneios_haptic_actuator_play()`, not to virtio-snd. Published only when
   `drivers/haptics` has the host's actuator and UI haptics are on; `oneios-actuator=0` leaves it out.
 - **The requests** (`drivers/haptics/oneios_actuator.h`, host-tested by `drivers/haptics/test_actuator.c`, 19 checks):
@@ -4643,7 +4643,7 @@ SpringBoard about 70 %. Two new lines say where the heat goes at the next boot, 
   maintenance work, and plugged-in time is when its scheduler runs such work [Apple's documented behaviour for
   background tasks, not read in this build]. The least-risk test, no seed: one boot with
   `oneios-disable-jobs=com.apple.accessibility.axassetsd,com.apple.aonsensed,com.apple.prngseedd,com.apple.searchd,com.apple.spotlight.IndexAgent`
-  (hosted 0053; keep the default list, axassetsd, aonsensed and prngseedd since 2026-11-22, in it). It writes the Data store's `disabled.plist`, so it stays for later
+  (hosted 0053; an explicit list replaces the default — the current default is the loops + telemetry groups (0096), so an old literal list would drop the telemetry defaults on old seeds). It writes the Data store's `disabled.plist`, so it stays for later
   boots until `oneios-enable-jobs=com.apple.analyticsd,com.apple.searchd,com.apple.spotlight.IndexAgent` (0044) turns
   them on again. Cost while off: search finds nothing new (apps, settings, mail, notes are not indexed). Not run.
 
@@ -4654,7 +4654,7 @@ SpringBoard about 70 %. Two new lines say where the heat goes at the next boot, 
   Gone with system_server: Samsung's case-temperature policy (SSRM) and the power HAL's boosts.
 - The kernel's trips are junction trips: X4 90 C (`cpufreq-cpu7`), GPU 95 C (KGSL devfreq), DDR 90 C, the cores pause
   at 108-110 C, `xo-therm` 78/80 C, the BCL levels. They cap every Linux thread, xnuhost's too; nothing caps on the
-  case temperature any more. xnuhost's thermal step does (inside the process only: thread affinities; no cpufreq,
+  case temperature any more, and xnuhost's thermal step no longer caps on case either (battery-only `cap_for` since the case step was removed 2026-11-24; the step itself is off by default — `thermal-cap=0` the fork default — and steps by uclamp inside the process only; no cpufreq,
   devfreq or `/sys/power` node is written, so a SIGKILL leaves nothing to restore).
 - Sensors: `cpu-*`, `cpuss-*`, `gpuss-0..7`, `ddr`, `xo-therm` zones; `/sys/class/sec/sec-{ap,cf,lp,pa,wf}-thermistor`;
   `power_supply/battery/temp` and `lrp`. No `skin` zone. `lrp` is the case sensor Samsung's charger limits current by
@@ -4699,8 +4699,7 @@ the same numbers by hand are in it). Ordinary app use (Safari, the camera, widge
   rows) tells iOS HEAVY almost whenever a heavy app is open: 50 `heavy (was nominal` events across those logs. iOS
   then spends less on its own scheduler for as long, work stretches, and the total energy of the same work grows.
 - The case (`lrp`) climbs steadily 37 -> 50 C and then rides the SLEEPING edge: **15 `sleeping (was trapping` and
-  12 `trapping (was sleeping` events**, periods of 60-90 s, each one a cap toggle (`thermal_step`, every vCPU
-  re-placed) — the flapping `dwell_cap` (`thermal-cap-dwell-ms`, since taken on the S24 Ultra row) exists for.
+  12 `trapping (was sleeping` events**, periods of 60-90 s, each one a cap toggle at that date (`thermal_step`, every vCPU re-placed — the case-triggered step has since been removed and the step is default-off, see above) — the flapping `dwell_cap` (`thermal-cap-dwell-ms`, since taken on the S24 Ultra row) exists for.
 - The two biggest guest-side residencies: `backboardd` at **~90 % of one vCPU on average over 901 `oneios-cpu`
   windows** and `cameracaptured` at 68 % over 205 (the camera agent's side); `kernel_task` spikes to 307-794 % are
   bounded. Spawn storms pay the hosted slow path per fault (`oneios-top: ... vm_fault 17139 (1052033 us)` in one 10 s
@@ -4713,7 +4712,7 @@ the same numbers by hand are in it). Ordinary app use (Safari, the camera, widge
 | Switch | Sets | The A/B measures (`oneios-tool log thermal`) |
 |---|---|---|
 | `ONEIOS_THERMAL_SOC_TRIPS=1` (+ `ONEIOS_THERMAL_SOC_SAMPLES=2..3`) | the SoC rule raised to the kernel's own trips (HEAVY at first-passive+10 C = 118 C here) | `heavy` windows shrink toward real throttle; level changes per session fewer; case slope under the same workload |
-| `thermal-cap-dwell-ms=120000..180000` | the host step rides out the case's 47-50 C hysteresis band | `bounce:` count to 0-1, cap step toggles (table `host cap steps`) roughly by the dwell factor; case max and `heavy` span watched for regressions |
+| `thermal-cap-dwell-ms=120000..180000` | the host step rides out the case's 47-50 C hysteresis band (rationale since superseded: no case-triggered step in current code, and the step is inert unless `thermal-cap=1`) | `bounce:` count to 0-1, cap step toggles (table `host cap steps`) roughly by the dwell factor; case max and `heavy` span watched for regressions |
 
 A default flip for the S24 Ultra's table row (`host_device.rs`) or a change of the default dwell happens only after
 such an A/B records better-or-equal `thermal:` lines (level/case/steadiness) at equal `oneios-cpu` throughput.
@@ -4744,8 +4743,7 @@ about 3 minutes, with CLIDR, CSSELR and CCSIDR accesses 112,280 times each. That
 `dc` each (256 sets x 4 ways of the geometry xnuhost's CCSIDR gives), about 600 idle entries a second. On a host process
 the flush does nothing. xnuhost now ends that loop after its first trap (`setway-skip`, on by default: the operand
 becomes the level's last set and way; `docs/booter.md` 2.5). The fix in the kernel (`platform_cache_idle_enter` empty
-under `XNU_HOSTED`) is asked of hosted-xnu on the board; it was not built because Mac-built `kernel.kc`s panic on the
-phone today.
+under `XNU_HOSTED`) — since built: hosted patch 0040 carries the empty body in the series (at writing it was only asked of hosted-xnu, unbuilt because Mac-built `kernel.kc`s panic on the phone).
 
 My two sessions, one after the other, lock screen untouched, the same kernel and runtime; B with `setway-skip=1` in the
 image's `xnuhost.conf` (logs in `out/phone-baseline/2026-11-12/thermal/`):
@@ -4769,7 +4767,7 @@ load (nothing can touch the panel from the Mac), the drain off USB.
 
 What is left in B: the E vCPUs (`cpu0`, `cpu1`, 56% each) run most of iOS's system calls (1.5 million task traps each
 in session 3 against 0.3 million on a P vCPU); interrupts are about 2,900 a second (`ICC_IAR1_EL1` 688,826 in 4 min);
-each idle entry still traps 6 times (CLIDR twice, CSSELR, CCSIDR twice, the one `dc`). The kernel fix removes those too.
+each idle entry still traps 6 times (CLIDR twice, CSSELR, CCSIDR twice, the one `dc`) — at that date; hosted 0040 since empties the flush, removing those traps too.
 
 ### One UI's limits stay in a session
 
@@ -5687,7 +5685,7 @@ shallow clone of the 748 KiB devicetrees repository; nothing of them is in this 
 
 The second target; the facts, what changed for it and what is unknown are in [s25.md](s25.md). Ported here so far:
 the CPU topology rule (`runtime/bridges/cpu/topology.rs`: a Qualcomm core, MIDR implementer 0x51, is never E, and a
-host whose cores are all P but of different speeds lends its slowest cores to the guest as E vCPUs), the
+host whose cores are all P but of different speeds lends its slowest cores to the guest as E vCPUs; narrowed since: only Oryon cores (implementer `0x51` and part `< 0x800`) are never E — Kryo (`part >= 0x800`) can be E — and the S25 rows set `ONEIOS_CPU_ALL_P=1`, so S25 lends nothing), the
 read-only phone probe (`tools/probe/s25-probe.sh`), and — for the S25 Ultra (SM-S938, pa3q) — the Adreno 830 fence
 default (`0007-a830`; `virgl_fence_table_init` is not built — patch 0013, fences retire per timeline), the host profile, `scripts/port/verify-host.sh`,
 `scripts/phone/ssh-forward.sh` and the guest shell builders ([s25.md](s25.md), "Galaxy S25 Ultra"). The S24 Ultra sections above stay as they were.
@@ -5728,8 +5726,7 @@ frames go to the tap of the old route and are NATed by `oneios-net.sh`'s `ip rou
   it at the session's stop when it started the tap.
 - **Logs.** `wifi: cell: an open network over the phone's uplink (the tap), already joined; no 802.11`, then the
   station's own `wifi: the guest's driver is up` and the bridge's `net: on: tap oneios0`, `oneios-net: up: oneios0
-  192.168.77.1/24 -> rmnet0 (table 1005)` (or `wlan0`, whichever is the default network). [U] **Not booted**: what is
-  proven is the station protocol and the data path on the host (a socketpair in place of the tap, two tests in
+  192.168.77.1/24 -> rmnet0 (table 1005)` (or `wlan0`, whichever is the default network). Booted on the phone over wlan0 (SM-S938B, 2026-11-30); what remains [U] is the mobile-data boot. Proven on the host: the station protocol and the data path on the host (a socketpair in place of the tap, two tests in
   `cell.rs`), the script against fake tools, and the config parse. The phone test needs root and a boot; the lines to
   read are the two above plus iOS's own DHCP/lease in `phone pull-log`, then a page in Safari with One UI's Wi-Fi off
   and mobile data on.
@@ -5765,7 +5762,7 @@ What is built:
 - **The device**: the audio archive (`oneios-tool kernel gen audio`) stages a third
   IOAudio2Device into `DroidVMAudio.cpp`: UID `Actuator`, one output stream, mono S16 at 48 kHz
   (`oneios-actuator-channels=2` for stereo), the speaker's engine (240-frame periods on the guest's clock), output
-  latency one period (not the speaker's 6480 frames: the haptic synth keeps haptics in step with a device's
+  latency one period (not the speaker's 720 frames — 6480 before 2026-11-15: the haptic synth keeps haptics in step with a device's
   latency). Each period goes to `oneios_haptic_actuator_play()`, not to virtio-snd. Published only when
   `drivers/haptics` has the host's actuator and UI haptics are on; `oneios-actuator=0` leaves it out.
 - **The requests** (`drivers/haptics/oneios_actuator.h`, host-tested by `drivers/haptics/test_actuator.c`, 19 checks):
@@ -5870,8 +5867,7 @@ deliberate sidestep for data only; it is not SIM support and is not presented as
 made-up, already-joined open network (`OneiOS uplink`) in the guest's station, whose frames go to the old TAP route
 and are NATed by `runtime/bridges/net/oneios-net.sh` to the phone's *active default network* (it reads the uplink from
 `ip route get 1.1.1.1`, so mobile data works when Wi-Fi is off). It needs `/dev/tun` and root for the script and the
-bridges on; it is host-tested (the station's protocol, the DHCP and the data path over a socketpair) and has not been
-booted on a phone. iOS sees a Wi-Fi network, not a cellular interface: the status bar shows Wi-Fi, Settings shows the
+bridges on; it is host-tested (the station's protocol, the DHCP and the data path over a socketpair) and has been booted on a phone over wlan0 (SM-S938B, 2026-11-30) — a mobile-data (rmnet) boot is still unproven. iOS sees a Wi-Fi network, not a cellular interface: the status bar shows Wi-Fi, Settings shows the
 made-up network, and nothing pretends the baseband exists. The normal Wi-Fi bridge (`wifi=auto`) does not fall
 back to mobile data by default, because iOS's Wi-Fi driver needs an 802.11 link and the bridge sends its frames over `wlan0`;
 the opt-in `wifi-cell-if-no-wifi=1` (Galaxy S26 row) bridges that gap, and `wifi=cell` is the switch for a phone with no Wi-Fi network. The script's rule deletes now name their selector, so
