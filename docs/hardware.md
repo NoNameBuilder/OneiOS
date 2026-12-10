@@ -148,7 +148,8 @@ eight CPUs have `paca` and `pacg` [F, owner's phone]. Top frequencies are not in
   scheduler, and `hw.nperflevels` / `hw.perflevel0.*` (P) / `hw.perflevel1.*` (E) follow. Without it the kernel is
   SMP: one performance level, whatever the tree says. `__ARM_AMP__` for this machine configuration is UniXNU-droidvm's
   `ipados27/patches/xnu-12377/droidvm-amp.patch` (19 lines; it applies on today's series tree, checked with
-  `git apply --check`). The kernel series leaves it out today (`kernel/profiles/iphone18-2-ios27.md`).
+  `git apply --check`). The kernel series carries it (`kernel/device/patches/xnu-12377/series`: "droidvm-amp is
+  in"; `kernel/profiles/iphone18-2-ios27.md` in-series table).
 - Without CLPC every thread group would stay on the boot CPU's cluster. `DroidVMCpufreq.c` (UniXNU-droidvm,
   unchanged; it compiles with our records) registers a performance-control callout that gives each thread group its
   preferred cluster (UI, above-UI and real-time classes on P) and writes the frequency a vCPU wants into a per-vCPU
@@ -162,10 +163,12 @@ eight CPUs have `paca` and `pacg` [F, owner's phone]. Top frequencies are not in
   nothing called until hosted `0089` (2026-11-23: the last `ml_processor_register` starts it; `oneios-smp:` lines).
 - The classes DroidVMCpufreq puts on P (and boosts) can be changed with hosted `0115`'s `oneios-cpufreq-classes=MASK`
   (bit N: perfcontrol class N; the kernel's own mask is 0x188, realtime, UI and above-UI). xnuhost adds `0x3c8` (also
-  non-UI/default and user-initiated) for `host-device=xiaomi-mi-a3` only: its E vCPUs are four Cortex-A53 (capacity
+  non-UI/default and user-initiated) for `host-device=xiaomi-mi-a3` (and the S24 Ultra row, via its
+  `boot-args-add`): its E vCPUs are four Cortex-A53 (capacity
   572 against the A73s' 1024), and in the session of 2026-11-30 lsd's first-boot LaunchServices seeding (default
   class) ran on them for 2.3 h without finishing while the A73s were 34-77% idle (`perf: qos:`). An explicit
-  `boot-args-add=oneios-cpufreq-classes=...` wins. The S24 Ultra's boot arguments do not carry it. Not booted
+  `boot-args-add=oneios-cpufreq-classes=...` wins. The S24 Ultra row carries it in `boot-args-add`
+  (`host_device.rs`). Not booted
   (kernel/patches/oneios-hosted/README.md, "0115"; docs/userland.md, "LaunchServices' first-boot seeding").
 - `l2-cache-size`, `l3-cache-size` of a cpu node are read by XNU when present.
 
@@ -173,12 +176,14 @@ eight CPUs have `paca` and `pacg` [F, owner's phone]. Top frequencies are not in
 
 - `Topology::read("/sys")`: per CPU `cpu_capacity`, `cpufreq/cpuinfo_{min,max}_freq`,
   `scaling_available_frequencies`, `related_cpus`, `regs/identification/midr_el1`, `cache/index*`. CPUs of the lowest
-  capacity are E when capacities differ: on this phone cpu0-1 are E, cpu2-7 P.
+  capacity are E when capacities differ — except a Qualcomm core (implementer 0x51, Oryon), never E: on the S24
+  Ultra cpu0-1 are E, cpu2-7 P; the Galaxy S25's SM8750 is all-P Oryon, its slowest cores lent as E vCPUs.
 - `CpuPlan::make(&t, nvcpu, pin)`: the guest's vCPUs, **E first** (an iPhone's boot CPU is an E core), then P.
   8 vCPUs: 2 E + 6 P. Fewer: one E per four vCPUs, at least one. Each vCPU carries `type`, `cluster_id` (0 E, 1 P),
-  the host CPUs it may use (`affinity`: all cores of its kind; with `pin` one core each, the X4 first), the frequency
-  table and cache sizes of the core cpu-pin gives it (the rank-th of its kind, vCPU *i* on CPU *i* here; before
-  2026-11-15 the fastest core in the mask), the boost frequencies included (`scaling_boost_frequencies`).
+  the host CPUs it may use (`affinity`: all cores of its kind; with `pin` one core each — the X4 first by default,
+  fastest-first under `ONEIOS_CPU_FAST_FIRST=1`, which the S24 Ultra row sets), the frequency
+  table and cache sizes of the core cpu-pin gives it (the rank-th of its kind, vCPU *i* on CPU *i* here without
+  fast-first; before 2026-11-15 the fastest core in the mask), the boost frequencies included (`scaling_boost_frequencies`).
 - `cpu::set_affinity(tid, mask)` with the plan's mask (`CpuPlan::pin_mask` with cpu-pin): `sched_setaffinity`. The
   `cpu_set_t` is built by a bit scan over the mask's set bits (`cpu_set_of`, `trailing_zeros` and `bits &= bits - 1`: one
   step per CPU of the mask, not 64; after YMGPwcca/OneiOS 5b764230, 2026-11-29; host-tested, `affinity_tests`: empty,
@@ -193,10 +198,13 @@ eight CPUs have `paca` and `pacg` [F, owner's phone]. Top frequencies are not in
 
 ### Missing
 
-- release-kernel: `droidvm-amp.patch` in the series, `DroidVMCpufreq.c` in the board archive.
+- release-kernel: done — `droidvm-amp.patch` in the series, `DroidVMCpufreq.c` in the board archive
+  (`build_oneios_board.rs`).
 - booter: `cpu_cluster[]` and the cache properties of the cpu nodes from the plan; the `/arm-io/cpufreq` node
-  (`reg` = nvcpu x 0x1000) and its MMIO region on the `Cpufreq` device; the placement on its threads. [Done since: xnuhost's
-  `plan_cpus` in `runtime/xnuhost/src/session/bridges.rs` does all three.]
+  (`reg` = nvcpu x 0x1000) and its MMIO region on the `Cpufreq` device; the placement on its threads. [Done since:
+  xnuhost's `plan_cpus` in `runtime/xnuhost/src/session/bridges.rs` does the placement, the cpufreq node and
+  `cpu_cluster[]`; the cache properties are still not written — the loader's cpu nodes emit no
+  `l2/l3-cache-size` and `plan_cpus` sets none.]
 - [U] whether `uclamp` is writable from KernelSU's domain on Samsung's kernel (`CONFIG_UCLAMP_TASK`); `bridgectl cpu`
   says.
 - [I] `hw.perflevel*` cache sizes come from the kernel reading `CCSIDR_EL1` on the running CPU, which under xnuhost
@@ -204,14 +212,16 @@ eight CPUs have `paca` and `pacg` [F, owner's phone]. Top frequencies are not in
 
 ## 2. GPU
 
-Not owned here. The references agent found the working path on this SoC (`docs/references.md` section 1): the guest's
+Owned in [gpu.md](gpu.md), not here. The working path it found on this SoC (`docs/references.md` section 1): the guest's
 NativeMetal plug-in, metal2vulkan and Turnip over virtio-gpu's DRM native context, served on the host by
 virglrenderer's `drm2kgsl` on `/dev/kgsl-3d0`. Stock DVFS envelope for this GPU (floors, powerhint table, Adreno 750
 /gen7-9-1 nodes): `docs/s24u-firmware-mining.md` §2.2. That is the 3D half of booter's `runtime/xnuhost/src/virtio_gpu.rs`;
-the KGSL proxy (NativeAdreno's own user client) was retired upstream and our metal2vulkan/reims-vgpu path is the
-fallback only. Facts for it from the phone [F]: Adreno 750 v2 (`Adreno750v2`, 1.0 GHz top), `/dev/kgsl-3d0`
+the KGSL proxy (NativeAdreno's own user client) was retired upstream and our metal2vulkan-rt path is the
+shipping default (`scripts/release/release.sh`: metal2vulkan-rt since v0.1.38; legacy 624bab3 publishes only
+with `ONEIOS_ALLOW_LEGACY_METAL=1`). Facts for it from the phone [F]: Adreno 750 v2 (`Adreno750v2`, 1.0 GHz top), `/dev/kgsl-3d0`
 (crw-rw-rw-, `msm_kgsl`), `/dev/udmabuf` present (`CONFIG_UDMABUF=y`), `/dev/dma_heap/system` and the qcom heaps
-present. Offer on the board: this agent takes the host GPU bridge only if booter asks.
+present. Offer on the board: the default `gpu=auto` takes the host GPU bridge when the plug-in is present
+and self-tests; no ask-gate.
 
 GPU memory on this phone (2026-11-11, `gpuctl` of runtime 0.1.3 as root; `docs/gpu.md` section 4.1 has the run):
 
