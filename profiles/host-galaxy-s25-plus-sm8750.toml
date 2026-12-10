@@ -36,7 +36,7 @@ native_resolution = "1440x3120"
 refresh_hz = 120
 fallback = "1440x3120@120"
 oneios_display = "oneios-display + surfaceflinger layer"
-note = "The display helper's SurfaceFlinger mode report wins over the fallback; at scale 3 the guest has 480x1040 points."
+note = "The display helper's SurfaceFlinger mode report wins over the fallback; the row's guest frame is 1179x2556 at scale 3 (393x852 points) [I] (the Ultra row's set for this panel)."
 
 [input]
 buttons = "boot-args-add=oneios-hid-buttons-builtin=1 oneios-button-haptics=1 (as the base S25) [I]"
@@ -45,14 +45,16 @@ haptics = "[U]"
 
 [thermal]
 # The SoC rule as the S25 Ultra's (ONEIOS_THERMAL_SOC_TRIPS=1, ONEIOS_THERMAL_SOC_SAMPLES=3) [I]: thresholds from the
-# phone's own trips. The fork's skin and battery thresholds are one phone's tuning and are not taken.
+# phone's own trips. The skin list is the Ultra row's Dec-08 [F] set, taken [I] (same SM8750); the fork's battery
+# thresholds are one phone's tuning and are not taken.
 soc_trips = true
 soc_samples = 3
+skin = "39,42,44,46,47"
 
 [memory]
 # iOS's RAM is never swapped (fixed, locked RAM): the fork's ram-percent 56, its reaper and vm_compressor settings are
-# not taken. The share comes from xnuhost's ram=auto as on every phone.
-note = "no per-phone RAM override"
+# not taken. The share comes from xnuhost's ram=auto as on every phone; the row's only override is the reserve below.
+ram_session_reserve = "2048M"
 
 [switch]
 stage = "/data/local/tmp/oneios"
