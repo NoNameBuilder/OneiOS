@@ -164,7 +164,7 @@ locked: the host gives it pages only as the guest touches them (`ram_discard` gi
 chosen, and then what the host has left:
 
 ```text
-memory: ram=auto: host MemTotal M MiB, MemAvailable A MiB; the guest gets G MiB: the least of 90% (.. MiB), MemTotal less the host's floor of 1536 MiB (.. MiB) and what fits beside the session's needs: F MiB (MemAvailable A MiB less 1024 MiB headroom, 256 MiB for the GPU and 8% of the guest for page tables), in 256 MiB steps (what fits decides)
+memory: ram=auto: host MemTotal M MiB, MemAvailable A MiB; the guest gets G MiB: the least of 90% (.. MiB), MemTotal less the host's floor of 1536 MiB (.. MiB) and what fits beside the session's needs: F MiB (MemAvailable A MiB less the session reserve (1536 MiB locked, 1792 MiB unlocked), 256 MiB for the GPU, the task terms and the hold share), in 256 MiB steps (what fits decides)
 memory: host MemAvailable A MiB of M MiB; the guest's RAM holds H of G MiB; given back N MiB of free pages in C calls (F failed, T ms)
 memory: the guest's RAM: R MiB in the host's RAM, W MiB swapped out by the host; host swap S of Z MiB used, page tables P MiB
                                                                                      every host-mem-log seconds, and at the stop
@@ -647,7 +647,7 @@ multiple of 2 MiB away from the link base, which is the slide the kernel finds w
     prints `-`), and xnuhost writes no cgroup file. What happens when iOS fills it: iOS keeps few free pages (its file
     cache takes the rest: the 21:11 session's 4.3 GiB guest had free 677 MiB 69 s after the start and 31 MiB at 132 s,
     with 1.7-2.7 GiB of file pages), so a guest larger than what fits is filled within minutes of use. Then, in order: the host's MemAvailable
-    falls, the trim's pressure mode trims every task idle 2 s, the pressure line names the users, the host reclaims
+    falls, the trim's pressure mode trims every task idle 10 s, the pressure line names the users, the host reclaims
     page cache and swaps the kept services; under `ram-unlock-below` the valve unlocks the RAM once (from there the host
     may swap iOS's pages: against the rule, but the way back fits); past that the kernel's OOM killer ends xnuhost (the
     largest RSS, `oom_score_adj` 500) and the watcher returns to One UI, as for any end of xnuhost. `ram=auto` with it is

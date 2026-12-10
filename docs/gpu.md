@@ -1007,7 +1007,7 @@ scanout flush is answered only after the display helper confirmed the frame in i
 paid in every beat - and the guest's vsync tick (the work-loop timer standing in for the panel's vblank) restarted
 its cadence from the late time after every late fire, moving the phase CoreAnimation smooths deadlines over.
 
-Two pacing controls. The generic default is `done`; the S24 Ultra host row selects `display-ack=send` from its Boot 15k/15l configuration. The vsync grid is added when `send` is active:
+Two pacing controls. The generic default is `done`; the Galaxy S24 Ultra and S25/S25+/S25 Ultra host rows select `display-ack=send` from their Boot 15k/15l configuration. The vsync grid is added when `send` is active:
 
 - `display-ack=send` (xnuhost conf; default `done` = the old behaviour): the guest's direct-path flush is answered as
   soon as the frame is queued to the display helper (`DisplayBackend::Shm`, while at most `DIRECT_SLOTS - 1` frames are

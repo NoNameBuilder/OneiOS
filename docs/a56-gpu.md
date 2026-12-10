@@ -5,7 +5,9 @@ Galaxy A56 (SM-A566E, Exynos 1580, Samsung Xclipse 540 = AMD RDNA3, host render 
 `amdgpu`/`sgpu`). Until this port the A56 runs `gpu=2d`: the CPU composites a 720x1560 @2x frame (v0.1.24,
 [a56.md](a56.md) "The second port").
 
-**State, plainly.** Nothing of this file has run on an A56: there is none here and no qemu boot (owner's rule). Each
+**State, plainly.** Nothing of this file has run on an A56: there is none here and no qemu boot (owner's rule).
+(2026-11-24 state; a real SM-A566E boot is recorded in §7 below — its host/self-test stages passed, the guest
+radeonsi screen failed there, and the fixes after it are host-tested only.) Each
 section says what is built, what its host tests cover, and which A56 log lines would prove it. The S24 Ultra, iOS 27
 and the Adreno path are unchanged by all of it: every part is behind the `galaxy-a56` host row, an amdgpu render
 node, the image's build (`20F66`) or the A56's own Metal plug-in.
@@ -148,7 +150,8 @@ Nothing outlives it (its memfd, renderer, fence thread and DRM files go when it 
 an A56 whose gpuaddon has no A56 plug-in is laid out as `gpu=2d` too, before the RAM is laid out
 (`gpu3d_amdgpu::early_2d`, test `an_a56_without_its_plugin_is_laid_out_as_2d`): no GPU pool, the window and device
 tree of the 2D session before this renderer (fixed in the integration of 2026-11-24; the first version kept the pool).
-Only a failing self-test (b) with the plug-in present leaves the 8 MiB pool reserved and unused, as on a KGSL phone
+A plug-in present but for another build (the early check passes no build, so it does not compare `oneios-target`),
+a failing self-test (b), or a later open/boot-arg failure leaves the 8 MiB pool reserved and unused, as on a KGSL phone
 whose KGSL fails.
 
 **Host tests** (`cargo test -p xnuhost --lib gpu3d_amdgpu`, in `runtime/host-tests.sh`): the capset's bytes;
@@ -203,8 +206,8 @@ OneiOSRadeonMetal plug-in`.
 (K5) and passes the DROIDVM_VIRTGPU_CREATE_BLOB size unchanged (the host refuses a size other than GEM_NEW's); the
 guest's GEM_NEW precedes its blob in the same order Mesa's `vdrm_bo_create` sends them (the host takes GEM_NEW's
 record when the blob comes). The Metal stage's sidecar must hold `addons/OneiOSRadeonMetal.bundle/OneiOSRadeonMetal`
-and `addons/OneiOSRadeonMetal.bundle/oneios-target` (`oneios-tool ios addon`'s `metal_files` names only
-NativeAdrenoMetal today). **Not done here:** nothing has run on an A56; the IO coherence of imported guest pages on
+and `addons/OneiOSRadeonMetal.bundle/oneios-target` (`oneios-tool ios addon`'s `metal_files` names this bundle
+`OneiOSRadeonMetal` when the folder is `OneiOSRadeonMetal.bundle`, and `NativeAdrenoMetal` otherwise). **Not done here:** nothing has run on an A56; the IO coherence of imported guest pages on
 the Xclipse (the guest maps them cacheable; whether the GPU snoops GTT there is [U]: a render test on the phone
 shows it); a per-context GPU policy like KGSL's 2.2b (none).
 
@@ -215,7 +218,10 @@ shows it); a per-context GPU policy like KGSL's 2.2b (none).
 after them), cross-built by
 `userland/metal-amd/build.sh` for `arm64-apple-ios16.5` (K4: the 20F66 stubs in `out/ios16-tbd`, SDK 26.5 from xtool,
 ld64-956.6, clang 23): `-Dgallium-drivers=radeonsi -Damdgpu-virtio=true -Dllvm=disabled -Damd-use-llvm=false
--Doneios-radeonsi-screen=true`, release, no GL, EGL, GBM or Vulkan. Out of it, in `out/metal-amd/ios`:
+-Doneios-radeonsi-screen=true`, release, no GL, EGL, GBM or Vulkan. The canonical wrapper is
+`oneios-tool build guest radeon` (also `build all --with-radeon` / `release.sh`'s A56 lane), which runs this
+`build.sh` plus `air/build.sh plugin` and validates both bundles, their `oneios-target` (`iPhone10,3 20F66`) and
+members before staging `OneiOSRadeonMetal.gpuaddon`. Out of it, in `out/metal-amd/ios`:
 
 | File | What |
 |---|---|
@@ -446,8 +452,8 @@ The same records whole are in iOS's log (os_log subsystem `com.oneios.radeonmeta
 Before any of them: the kernel's `oneios-gpu-plugin` / `oneios-gpu-open` lines of the plug-in's load (section 5).
 The renderer string is radeonsi's own (shape only here: `AMD Radeon ...`; a guess until the A56 prints it).
 
-**Not done.** The bundle is placed by no tool (the image hook knows `NativeAdrenoMetal.bundle`; the kernel's addon
-mount looks for that name: section 5). No in-place IOSurface import. Since the integration of 2026-11-24 (in main) the bundle is
+**Not done.** The bundle is placed by `oneios-tool image a56-gpu-place` (and staged into runtimes by
+`build_package.rs`'s `metal_a56()` under `METAL_AMD_DIR`; §6). No in-place IOSurface import. Since the integration of 2026-11-24 (in main) the bundle is
 built from the guest Mesa stage's tree: `userland/metal-amd/build.sh mesa` (0001-0006, then the hook: 5001-5002,
 `-Doneios-air-screen=radeonsi`) and `userland/metal-amd/air/build.sh plugin out/metal-amd/build-ios` give
 `libOneiOSRadeonAir.dylib` of 16,912,464 bytes with radeonsi, ACO and the Darwin vdrm backend in it; both Mach-Os
@@ -917,7 +923,8 @@ The safe refusals:
 Everything below is built and host-tested; **nothing of it has run on an A56** (no A56 here, no qemu boot).
 
 **What ships.** The release's runtime carries the two A56 bundles beside the Adreno plug-in (`lib/guest/`,
-`runtime.json` `metal_a56`, runtime/package.sh 3c; release.sh builds them, or `--metal-amd-dir out/metal-amd`), and its
+`runtime.json` `metal_a56`, staged by `build_package.rs` `metal_a56()`; release.sh builds them via
+`oneios-tool build guest radeon`, or `--metal-amd-dir out/metal-amd`), and its
 `bin/oneios-tool` has `image a56-gpu-place`. The app (OneOS fork, `oneios` with `99a7b0e`, "oneios-a56-gpu-place")
 places them at Update the kernel.
 

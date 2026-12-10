@@ -110,7 +110,7 @@ enum Tool {
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
-    /// The runtime package (runtime/package.sh): check (no Apple file may go in), manifest, archive
+    /// The runtime package (`oneios-tool build package`): check (no Apple file may go in), manifest, archive
     Package {
         #[command(subcommand)]
         command: oneios_package::Command,

@@ -6,9 +6,11 @@ read on the phone or in a file with the command given; **[I]** inference; **[U]*
 **[E]** an effort estimate (a guess, in working days of one agent with phone access).
 
 **Status (2026-12-06).** iOS still has no Apple baseband node in the device tree, so CommCenter runs as
-`CommCenter-noncellular` ([userland.md](userland.md) section 4). What is now built and host-tested for the S24 Ultra:
+`CommCenter-noncellular` ([userland.md](userland.md) section 4). (Qualified later: on a matched native-cellular
+host (Experimental native radio below) xnuhost's loader adds a `/baseband` node (`baseband,n41`) when
+`native_cellular` is enabled; the image ADT omission above still holds for images without it.) What is now built and host-tested for the S24 Ultra:
 1. **Stage 1 (`phone sim` + `xnuhost` `cell:` line):** `onecell-parse` (`runtime/bridges/cell/parse/`) is wired into
-   `oneios-tool phone sim [status|esim|probe]` (privacy-safe SIM1/SIM2 + active/stored eSIM counts + `wifi=cell`
+   `oneios-tool phone sim [status|esim|profiles --slot 1|2|probe]` (privacy-safe SIM1/SIM2 + active/stored eSIM counts + `wifi=cell`
    verdict; strips all ICCID/IMSI/EID/phone numbers/cell IDs) and into `xnuhost` (`runtime/xnuhost/src/session/bridges.rs`)
    so `wifi=cell` logs a lasting `cell:` summary & uplink verdict at session start (safe with zygote stopped).
 2. **Stage 2 (Direct Android Stable AIDL `IRadio*` v2 host client):** `runtime/bridges/cell/` (`onecell` + `cellctl`)
@@ -43,7 +45,9 @@ session) [F]:**
 4. **`phone sim` claimed `0 active eSIM / 0 stored` in a session**, where `dumpsys isub` is gone with zygote and the
    counts are unknown. **Fixed:** it says `eSIM profile counts unknown (no dumpsys isub ...)` (`Subs::known`), and its
    hint names `wifi-cell-if-no-wifi=1`.
-5. **SIM/eSIM state in iOS: by design not yet.** iOS's log (`out/boot15f/ioslog.txt`, 24B156) shows the
+5. **SIM/eSIM state in iOS: by design not yet** (qualified by the Experimental native radio section below: on a
+   matched SM-S928B/S25 Ultra host the native bridge gives CommCenter a baseband, but in-guest eSIM management
+   stays unsupported). iOS's log (`out/boot15f/ioslog.txt`, 24B156) shows the
    `CommCenter-noncellular` of section 2 as expected: `Could not find SubscriberSimInterface for getSIMStatus`,
    `Baseband not booted in correct state for kOnline; waiting`, `ddb.mgr no active personality!`. Without an Apple
    baseband CommCenter has no SIM to show, and the eSIM pane (`CellularPlanDaemon.xpc`) is not loaded: on-iOS eSIM is
@@ -118,7 +122,7 @@ since netd keeps running and nothing tells it otherwise), or deactivates it. Thi
 
 | Option | What | Verdict |
 |---|---|---|
-| (a) `pdp_ip0` through CommCenter | an Apple-style cellular interface | **No**: needs the cellular CommCenter and so the Apple baseband stack of section 2 [I: months, no reference] |
+| (a) `pdp_ip0` through CommCenter | an Apple-style cellular interface | **No** (pre-native-radio verdict; superseded for matched SM-S928B/S25 Ultra 24A446/24B156 hosts by the Experimental native radio below, which publishes `pdp_ip0..pdp_ip9`): needs the cellular CommCenter and so the Apple baseband stack of section 2 [I: months, no reference] |
 | (b) `wifi=cell` (exists) | iOS's en0 is a made-up joined open network "OneiOS uplink"; its frames go to a tap; `oneios-net.sh` NATs the tap to the phone's default network, rmnet included | **First.** Built, host-tested, never run on the phone. Cost: in that mode iOS has no real Wi-Fi (the Wi-Fi bridge does not run), and iOS believes it is on Wi-Fi (no cellular icon, no data-saving logic) |
 | (c) a second plain Ethernet `en1` | a second virtio-net device without the 802.11 subclass (UniXNU-droidvm's `DroidVMVirtioEthernet`), backed by the same tap + NAT, beside the real Wi-Fi on en0 | **Second.** configd takes an Ethernet service with DHCP from the bridge; [U] its service order against en0 (iOS ranks Ethernet above Wi-Fi [I]): the bridge would hold en1's link down while en0 is joined. Needs a guest kernel archive change and a device-tree node [E 3-5] |
 
@@ -137,7 +141,9 @@ What (b) needs on the Android side, in order of risk:
 
 ## 5. Item 2: SIM status, SIM control, SMS, calls
 
-- **A QMI proxy to iOS's CommCenter: no.** CommCenter speaks Apple QMUX over its own PCIe IPC plus ARI and the
+- **A QMI proxy to iOS's CommCenter: no** (superseded for matched native-radio hosts by the host QMUX-to-QRTR
+  adapter in the Experimental native radio section below; the objection below is why a second *raw* QMI client
+  beside Samsung's rild is not used there either). CommCenter speaks Apple QMUX over its own PCIe IPC plus ARI and the
   BBUpdater boot (section 2); Samsung's rild already owns the modem's QMI clients, and a second raw QMI client would
   fight it. [E: months; not planned]
 - **Android's IRadio AIDL as the source: yes, feasible.** In a session nobody else is rild's client, so a bridge in
@@ -181,14 +187,19 @@ Another helper adds the config keys and `oneios-tool phone identity imei --from-
 | Stage | What | Status / Needs | [E] |
 |---|---|---|---|
 | 0 | `onecell-parse`: SIM / registration / data / uplink line and `wifi=cell` verdict from Android's text | **done** (host-tested) | done |
-| 1 | `oneios-tool phone sim [status\|esim\|probe]` + `xnuhost` `wifi=cell` `cell:` startup line (`Snapshot::parse_session`, safe with zygote stopped) | **built & host-tested** (needs first phone session with a SIM/eSIM, mobile data on, Wi-Fi off, `wifi=cell`: proof lines `cell: ... wifi=cell: over mobile data (rmnet_dataN, SIM1 ...)`, `oneios-net: up: oneios0 192.168.77.1/24 -> rmnet_dataN`) | done (code) |
+| 1 | `oneios-tool phone sim [status\|esim\|profiles --slot 1\|2\|probe]` + `xnuhost` `wifi=cell` `cell:` startup line (`Snapshot::parse_session`, safe with zygote stopped) | **built & host-tested** (needs first phone session with a SIM/eSIM, mobile data on, Wi-Fi off, `wifi=cell`: proof lines `cell: ... wifi=cell: over mobile data (rmnet_dataN, SIM1 ...)`, `oneios-net: up: oneios0 192.168.77.1/24 -> rmnet_dataN`) | done (code) |
 | 2 | Direct static AIDL `IRadio{Modem,Sim,Network,Data}` v2 host client (`runtime/bridges/cell/src/{iradio,client}.rs`) + `cellctl` binary (packaged as `bin/cellctl`) + opt-in `ONEIOS_CELL_IRADIO=1` xnuhost hook (with `setupDataCall`/`deactivateDataCall` and clean `setResponseFunctions(null, null)` detach on shutdown) | **built & host-tested** (hashes/versions verified read-only on live SM-S928B `rild`; needs first session boot to check whether `rild` keeps One UI's call alive or requires `setupDataCall` + rmnet route setup) | done (client) |
 | 3 | `en1` plain Ethernet (`DroidVMVirtioEthernet`) beside real Wi-Fi on `en0`, link held down while `en0` is joined | next: hosted kernel archive change + device-tree node | 3-5 |
 | 4 | SpringBoard `STTelephonyStateProvider` status-bar hook (bars, operator, RAT, No SIM) fed by Stage 2's `IRadio*` client via a guest bridge/sysctl | next (`24B156` selectors confirmed intact in section 2) | 5-8 |
 | 5 | SMS preservation during a session (`IRadioMessaging` acknowledge + store, hand to One UI at return) | future (builds on Stage 2's `IRadio*` client) | 4-6 |
 | Architectural limits (not feasible in this design) | Apple's proprietary `AppleBaseband*` / `IOAppleConvergedIPCBBUserClient` / QMUX / ARI / `libBBUpdaterDynamic.dylib` stack, on-iOS eSIM LPA installation (`CellularPlanDaemon.xpc` + carrier/Apple activation), VoLTE/VoNR IMS calls (`com.sec.imsservice` + AudioReach voice graph), iOS Messages SMS | Apple baseband + carrier/IMS stack | - |
 
-## 9. What is built: `runtime/bridges/cell` (`onecell`, `onecell-parse`, `cellctl`)
+## 9. What is built: `runtime/bridges/cell` (`onecell`, `onecell-parse`, `cellctl`) and `simctl`
+
+Besides the cell workspace, the runtime packs `simctl` (`runtime/bridges/tools/simctl.rs`, bin in
+`onebridges`' `Cargo.toml`, staged as `bin/simctl` by `build_runtime.rs`'s STATIC list): the phone's real SIM
+and cellular state read host-side over QRTR/QMI (own UIM/NAS clients, beside One UI, `rild` untouched, read-only,
+identifiers never printed). It is a host tool only; `oneios-tool phone sim` drives `cellctl`, not `simctl`.
 
 Split cleanly into two workspace members in `runtime/Cargo.toml`:
 - **`runtime/bridges/cell/parse` (`onecell-parse`):** pure Rust, zero dependencies, no I/O — shared by both
@@ -230,7 +241,9 @@ Phone proof commands (when ready for a cellular session on SM-S928B):
 
 ## 10. Risks and rules
 
-- **The way back to One UI.** Nothing here stops, restarts or reconfigures rild, imsd or the modem; no raw QMI. A
+- **The way back to One UI.** Nothing here stops, restarts or reconfigures rild, imsd or the modem; no raw QMI
+  (the IRadio path above; `simctl` and the native radio's host adapter open their own bounded QMI clients and
+  release them, never a second client beside a live `rild` session). A
   future IRadio client calls only what `com.android.phone` itself calls, deactivates its own data calls at SIGTERM,
   and after a SIGKILL `com.android.phone`'s restart takes the HALs back (`setResponseFunctions` replaces ours [I]).
   `oneios-net.sh down` removes only its own rules (by selector) and must run at the return as today.

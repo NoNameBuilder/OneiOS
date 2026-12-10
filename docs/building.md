@@ -94,7 +94,7 @@ OS launchd cache intact and does not migrate an existing Data store.
 | Rust 1.88+ (`cargo`; rustup) with `rustfmt` and `clippy` | the runtime (section 4: the Cargo workspace `runtime/Cargo.toml`, [runtime/RUST.md](../runtime/RUST.md)); `tools/oneios-tool`: the kernel's board archives and build record (section 2), the kernel collection's build (section 3), the image tools and the phone workflow (section 10) | the build scripts run `cargo build --release --manifest-path tools/oneios-tool/Cargo.toml --target-dir tools/oneios-tool/target` (whatever `CARGO_TARGET_DIR` says) when the binary is missing or older than its sources (`scripts/lib/oneios-tool.sh`); `ONEIOS_TOOL=PATH` names a built one. Built with 1.98.0; needs a C compiler (`sha2`'s `asm`). The runtime and `oneios-tool build package` (which also builds oneios-tool for the phone) need `rustup target add aarch64-linux-android aarch64-unknown-none` (the phone's programs; the bare-metal task stub and test kernel) and `rustup component add rustfmt clippy` (the host tests' `lint` part); CI installs the same (`.github/scripts/setup-build.sh`) |
 | clang (stock, recent) | the kernel; the host tests' build of drm2kgsl's C (`runtime/xnuhost/drm2kgsl/build.rs` takes `$CC`, else `cc`) | the kernel build uses stock clang plus xnu-linux-toolchain's ld64 (set up by the kernel scripts, no root) |
 | libdispatch with BlocksRuntime (Linux only) | the kernel's toolchain (cctools' ld64) | Arch: `libdispatch` (6.2.2 on the PC of 2026-11-12: `/usr/include/dispatch`, `/usr/lib/libdispatch.so`, `libBlocksRuntime.so`); Debian/Ubuntu: `libdispatch-dev libblocksruntime-dev`. Without it `kernel/linux/setup-toolchain.sh` stops and no kernel builds. Also git, cmake, make, flex, bison, autoconf, automake, pkg-config ([kernel/README.md](../kernel/README.md)) |
-| Android NDK 28.2 | xnuhost, the helpers, the phone tools | `$HOME/Android/Sdk/ndk/28.2.13676358` (Linux), `$HOME/Library/Android/sdk/ndk/28.2.13676358` (macOS), or `$NDK` / `$ANDROID_NDK_HOME` |
+| Android NDK 28.2 | xnuhost, the helpers, the phone tools | `$HOME/Android/Sdk/ndk/28.2.13676358` (Linux), `$HOME/Library/Android/sdk/ndk/28.2.13676358` (macOS), or `$NDK` / `$ANDROID_NDK_ROOT` / `$ANDROID_NDK_HOME` (the runtime scripts' order: `$NDK`, else `$ANDROID_NDK_ROOT`, else `$ANDROID_NDK_HOME`; `build package` itself reads `ANDROID_NDK_ROOT`, then `NDK`, then `ANDROID_SDK_ROOT`, then the default path) |
 | Android SDK build-tools (`d8`) and a JDK (`javac`) | the display helper's dex | the newest `build-tools/*/d8` beside the NDK's SDK; on a Mac the Homebrew JDK 17 (`brew install openjdk@17`), elsewhere `javac` from `PATH` |
 | Apple's `container` 1.7.1 (Mac only) | the runtime's host tests from a Mac | `brew install container`, then `container system start`; `runtime/host-tests.sh`, section 4 |
 | apfs-fuse (Linux only) | reading the volumes for the Data seed and the hook | github.com/sgan81/apfs-fuse; read-only, no root. On macOS `hdiutil` does it, no root (section 1) |
@@ -435,12 +435,12 @@ runtime/build.sh STAGE            # -> STAGE/bin/xnuhost (static, the task stub 
 runtime/build.sh --with-gunyah STAGE  # same as above, requiring static bin/oneios-gunyah (also built automatically when
                                   #    runtime/gunyah/Cargo.toml is present, or WITH_GUNYAH=1; docs/gunyah.md)
 runtime/build.sh gunyah [OUT]     # build only static bin/oneios-gunyah into OUT/bin/oneios-gunyah (default out/gunyah)
-oneios-tool build package 0.1.0-dev      # -> out/release/oneios-runtime-0.1.0-dev-arm64.tar.zst + .sha256 + runtime.json,
+oneios-tool build package 0.1.0-dev      # -> out/release/oneios-runtime-0.1.0-dev-arm64.tar.zst + .sha256 + oneios-runtime-0.1.0-dev-arm64.runtime.json,
                                   #    with bin/oneios-tool (below), and oneios-tool-0.1.0-dev-android-arm64 + .sha256;
                                   #    --with-gunyah (or WITH_GUNYAH=1, optional GUNYAH_BIN=PATH) requires bin/oneios-gunyah
                                   #    and emits "gunyah_runner": "bin/oneios-gunyah" in runtime.json (omitted when absent);
                                   #    OUT_DIR=DIR KERNEL_DIR=DIR for another output and kernel (relative: from the current folder)
-                                  #    METAL_DIR=DIR (userland/metal/build.sh's output) CAMERA_DIR=DIR (userland/camera/build.sh's):
+                                  #    METAL_DIR=DIR (userland/metal/build.sh's output) CAMERA_DIR=DIR (userland/camera/build.sh's; needs METAL_DIR):
                                   #    the iOS plug-ins as lib/guest/, which the phone's Make iOS image seeds (releases.md)
                                   #    METAL_BOOT_ADDON=1 (release.sh sets it): each Metal folder's NativeAdrenoMetal.gpuaddon
                                   #    also as kernel/gpuaddon, kernel/<build>/gpuaddon: xnuhost's boot addon for an older
@@ -451,7 +451,7 @@ runtime/build.sh --test           # the same as runtime/host-tests.sh
 runtime/tests/host.sh             # what CI runs for the runtime: cargo test, fmt, clippy, check-arm64.sh smoke check
 ```
 
-`KERNEL_DIR=DIR ONEIOS_GPUADDON=FILE runtime/package.sh V` also packs a boot addon: `FILE` and `FILE.cdhashes` (the
+`KERNEL_DIR=DIR ONEIOS_GPUADDON=FILE oneios-tool build package V` also packs a boot addon: `FILE` and `FILE.cdhashes` (the
 `NGPUADD2` sidecar `oneios-tool ios addon` writes: the Metal plug-in under `addons/`, the capture plug-in under
 `camera/`) become `kernel/gpuaddon` and `kernel/gpuaddon.cdhashes` in the package. xnuhost hands it to the kernel when
 the image set has no `kernel.kc.gpuaddon` of its own and adds its CDHashes to that boot's trust cache
@@ -495,7 +495,8 @@ bytes). `ONEIOS_TOOL_ANDROID=PATH` takes a binary built elsewhere; `CARGO_TARGET
 it as root from the staged runtime (`oneios_root.sh tool`, [oneos/interface.md](../oneos/interface.md) section 9).
 The first build of the Android target took 23 min on this 4-CPU PC with `-j 2` (the Mac: 26 s); later package runs
 reuse cargo's build. `runtime/package/test.sh` checks that the package lists `bin/oneios-tool` with mode 0755 and that
-the file beside it is the same; `.github/scripts/check-phone-tool.sh VERSION` does the same in CI and the release.
+the file beside it is the same; `.github/scripts/check-phone-tool.sh VERSION` does the same in CI and the release
+(it requires `ANDROID_NDK_ROOT` set, with no fallback).
 
 `external/virglrenderer` (`scripts/setup/get-references.sh virglrenderer`) must be there before a build that goes to
 the phone: without it xnuhost and gpuctl build with the 2D GPU only and say so at run time ([releases.md](releases.md)).
@@ -1074,7 +1075,8 @@ agents** until the two are one.
 
 ### Apple ID sign-in: check the runtime, kernel, and boot add-on
 
-A normal local runtime build packages the Apple ID compatibility shim in the boot add-on. The shim
+A normal local runtime build that packs a boot add-on (`ONEIOS_GPUADDON=FILE`, or `METAL_BOOT_ADDON=1` with
+`METAL_DIR`) packages the Apple ID compatibility shim in the boot add-on. The shim
 is enabled by default **when the add-on is loaded, the selected guest kernel includes hosted patch 0124,
 and the shim is present**. This is not proof that an Apple account can sign in. The standard runtime
 does not include standalone `sapd-ios`, the separate FairPlay userspace bridge, or Apple's assets.
@@ -1821,7 +1823,7 @@ Since 2026-11-25 also `switches` and `conf`, which the OneOS app's Switches scre
 runtime's `bin/oneios-tool` (the app parses no conf file and keeps no switch list of its own). The catalog is one
 list, `runtime/switches` (crate `oneios-switches`), from which xnuhost's own `switches:` line is made; xnuhost's
 `config::tests::the_catalog` fails when the two disagree. The runtime package carries it as `lib/switches.json`
-(`oneios-tool build package` step 1d). The JSON of each command, the checks and the write rules:
+(`oneios-tool build package`'s catalogs step). The JSON of each command, the checks and the write rules:
 [tools/oneios-tool/README.md](../tools/oneios-tool/README.md) "switches and conf".
 
 ```sh

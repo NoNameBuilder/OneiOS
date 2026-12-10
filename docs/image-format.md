@@ -265,11 +265,12 @@ The list's own SHA-256 is in the manifest, so one hash of a few hundred KiB at s
 chunk read later. `oneios-tool image verify` checks each image against its list.
 
 Every multi-byte field is little endian. The two readers validate the chunk size differently, and both
-accept every list the writer emits (1 MiB): the tool reader (`oneios-image`) requires chunk ≥ 4096 and a
+accept the writer's default (1 MiB; `write_hashes` itself takes any chunk 1..=4 GiB-1 — from `--chunk` or a
+profile — so a list outside the intersection below can be written, just not read by both): the tool reader (`oneios-image`) requires chunk ≥ 4096 and a
 power of two, with no upper bound; the runtime verifier (`xnuhost` `Verify::open`) requires
 4096..=16 MiB and 512-byte alignment, requires the header size field to equal the manifest's file size,
 and caps the list file at 64 MiB. A chunk size outside the intersection (for example 4608, or 32 MiB)
-passes one reader and fails the other; nothing writes such a list.
+passes one reader and fails the other; no shipped profile writes such a list.
 
 ## 5. Data seed (`data.seed`)
 

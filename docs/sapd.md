@@ -7,7 +7,8 @@
 The App Store / Weather catalog can then be browsed — **without an Apple ID and without signing in**.
 
 It runs **beside** the FairPlayIOKit kernel bridge of PR #110
-(`kernel/patches/oneios-hosted/fairplay`, series 0118, `oneios-fairplay=1`): the kernel bridge keeps
+(`kernel/patches/oneios-hosted/fairplay`, series 0118, on by default in this branch —
+`oneios-fairplay=0` disables): the kernel bridge keeps
 fairplayd's IOKit channel complete (a working FairPlay channel — device identity, keyseed, verify, device
 type), and sapd makes the *signature* the storefront chain needs. The two are different layers of the same
 chain and both run.
@@ -181,7 +182,9 @@ union-mounts them at `/System/Library/Extensions/` (where Apple's Sandbox and Sy
     `com_apple_driver_FairPlayIOKit` or `AvpFairPlayDriver`):** probes IOKit via `dlopen`, detects the real
     driver classes, and returns from the constructor so **Apple's real `fairplayd.H2`** runs unmodified against
     our kernel `0118` bridge (never artificially denying legitimate signed-in Apple ID, Music, or App Store
-    flows). Because `24B156` `fairplayd.H2` returns from `main()` via `retab` into dyld -> `libSystem`'s `exit()`
+    flows by itself; since 2026-12-10 the companion is also the kernel relay's user-space handler (below), so a
+    call the bridge does not implement in software is answered there — `kIOReturnNotReady` when no handler is
+    registered within the wait — not by Apple's `fairplayd.H2` alone). Because `24B156` `fairplayd.H2` returns from `main()` via `retab` into dyld -> `libSystem`'s `exit()`
     (bypassing `__DATA,__interpose` on `exit`/`_exit`, as proved in S24 Ultra boot12), the constructor arms an
     **`atexit()` handler + `__attribute__((destructor))`** alongside `__DATA,__interpose` on `bootstrap_check_in`,
     `exit`, and `_exit`. If real `fairplayd.H2` exits prematurely within 15 s of startup, the fallback catches the
@@ -351,10 +354,9 @@ addon).** Verified live on the phone:
      `OneiOSFairPlay.cpp` demanded `out >= 104` / `out >= 24`, while `fairplaydeviceidentityd` flooded selector 40
      `(in=32 out=32)` (~35x `0xe00002c7`). `OneiOSFairPlay.cpp` now answers 4-byte wire queries on selectors 22/23
      alongside the full 104/24-byte structs (verified `0x0` in boot 13), keeps hardware-keyed selectors 21 (`in=552`)
-     and 40 (`in=32`) honestly refused (`0xe00002c7`, zero DRM bypass), and raises `kMaxSelector` to 48 to deduplicate
-     selector 40 logs. Since 2026-12-10 a refused selector-21 frame also prints why, a bounded number of times per
-     boot: `oneios-fairplay: selector 21 refused: <reason> (len=<n> in[0]=<b0> in[1]=<b1> head=<w0> <w1>)`, so a boot
-     log says which check saw the frame and what its head was (kernel/patches/oneios-hosted/fairplay/README.md).
+     and 40 (`in=32`) refused in that boot (`0xe00002c7`, zero DRM bypass; since 2026-12-10 both are routed to the
+     user-space relay (below) instead of refused outright), and raises `kMaxSelector` to 48 to deduplicate
+     selector 40 logs.
   2. When real `fairplayd.H2` returned from `main()` (~2–5 s after startup), dyld's `libSystemHelpers->exit()` bypassed
      `__DATA,__interpose` on `exit`/`_exit` and caused a 10.5 s respawn loop that left `com.apple.fairplayd.versioned`
      unserviced and stalled Apple Music's Radio tab. `fairplay_serve.c` now arms `atexit()` + `__attribute__((destructor))`
