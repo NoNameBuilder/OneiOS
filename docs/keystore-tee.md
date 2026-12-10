@@ -34,7 +34,7 @@ before opening Data for writes, requires the readiness packet `OKS\x01` within f
 - The guest clears its temporary key buffers on exit. The [virtio driver](../drivers/bridge/OneiOSBridge.c) clears completed keystore TX slots once the host returns their ownership, and keystore RX slots after dispatch and before reposting them.
 - The system keybag remains synthetic. Selector 14 returns handle 0 and the service persists no bag master. The host protocol reserves two operations for a future persistent owner. The guest uses only wrap and unwrap.
 
-The worker wire header is 16 bytes, little endian. The fields are a nonzero `u64` request ID, `u16` operation (1 wrap, 2 unwrap, 3 seal master, 4 open master) or status (0 success, 1 invalid request, 2 backend failure), `u8` class scope (0–31 or 255 for master), a zero reserved byte, and `u32` body length. Status failures carry zero body bytes. Payloads are at most 548 bytes. The helper's startup packet is separate from the request/reply format.
+The worker wire header is 16 bytes, little endian. The fields are a nonzero `u64` request ID, `u16` operation (1 wrap, 2 unwrap, 3 seal master, 4 open master) or status (0 success, 1 invalid request, 2 backend failure), `u8` class scope (0–31, or 255 for master; the guest only ever sends 0–31), a zero reserved byte, and `u32` body length. Status failures carry zero body bytes. Payloads are at most 548 bytes. The helper's startup packet is separate from the request/reply format.
 
 ## Compatibility, performance and limits
 
