@@ -44,6 +44,7 @@ library's NEEDED libraries and undefined symbols against the NDK's API 30 stubs 
 | `src/xhd/run.rs` | the run loop, portable (2026-11-24): the reader thread (the socket, the snapshot, the answers) and the poster (the layer's buffer, the fill, the post) over a `Layer` trait; host-tested with a stand-in layer (`test_run_*` in `src/xhd/tests.rs`) |
 | `src/jni.rs` | `liboneios-display.so` (feature `jni`, Android only: the `Java_OneiOSDisplay_n*` exports): the socket, the mapped frame, the layer's `ANativeWindow` as `xhd::run::Layer`, the stop signals |
 | `src/frame_perf.rs` | the bounded, allocation-free frame-timing statistics |
+| `src/drm_probe.rs` | the DRM/kgsl panel probe (`probe()`) |
 | `src/sys.rs` | the system calls the helper and xnuhost's display share |
 | `java/OneiOSDisplay.java` | `oneios-display.dex`: the layers (`SurfaceControl`, `BLASTBufferQueue`), the panel's mode, the placement |
 | `src/bin/launcher.rs` | `oneios-display`: finds the dex and the library next to itself and execs `app_process` (same pid) |
@@ -152,8 +153,8 @@ The hosted AHardwareBuffer path waits for a release fence or completion notifica
   (the boot console, 2D resources): it is put into the snapshot too. A frame that cannot be read (a slot reused, a
   segment outside RAM, no snapshot: half-float frames or no memory for it) is answered with the failure flag and
   xnuhost copies the frames itself from then on. The guest flushes its whole surface every frame, so the helper finds
-  the damage itself: each scanline is read once into the cache, then its tiles are hashed there and copied into the snapshot
-  only when their hashes differ ("The snapshot" below). An unchanged frame is answered at once and nothing is posted. A
+  the damage itself: each scanline is read once (zero-copy `row_view` fast path into guest RAM, `row_into` scratch only across a segment boundary), then its tiles are hashed there and copied into the snapshot
+  only when their hashes differ; zero-copy tiles are re-hashed from the copied bytes (`snapshot.rs`) ("The snapshot" below). An unchanged frame is answered at once and nothing is posted. A
   changed one: the layer's buffer is locked whole and the helper fills from the snapshot what that buffer lacks ("The
   layer's buffers" below). Protocol: `docs/booter.md` 2.8. Every 10 s the log has `10 s: N frames from xnuhost, U
   unchanged (nothing posted), P posted (M from guest RAM, C% of the rows changed, F% filled); guest pages read in one
@@ -374,8 +375,7 @@ extended sRGB: components below 0 and above 1), white at 1.0, white at 2.0. What
   not measured yet.
 - **The snapshot (2026-11-22; row-read optimization 2026-11-24).** The helper's own copy of the picture (`Snapshot`,
   `src/xhd/snapshot.rs`, 18 MB at 1440x3120 and one hash per tile, made before the first post), which every post is
-  filled from. A direct frame is read into it when it comes (`Snapshot::update`): each scanline is copied from the
-  guest's pages into a full-row scratch buffer once, then divided into tiles and hashed from that same copy. A changed
+  filled from. A direct frame is read into it when it comes (`Snapshot::update`): each scanline is viewed zero-copy in guest RAM when the row is contiguous (`row_view`), falling back to a full-row scratch copy (`row_into`) only across a segment boundary, then divided into tiles and hashed from that view/copy (zero-copy tiles re-hashed from the copied bytes). A changed
   tile is copied into the snapshot only when its hash differs. So the hash always says what the snapshot holds and a
   failed partial row cannot publish mixed data. At 1440 pixels wide the helper now uses 24 tiles of 60 pixels each;
   small frames keep the original four-tile layout. This avoids repeated segment-table walks within each row and narrows

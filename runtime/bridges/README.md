@@ -12,14 +12,14 @@ cd runtime
 cargo test -p onebridges                 # host tests; no phone, no Apple files (the binder ones need a binderfs, below)
 cargo test -p onebridges --test hal_binder --test test_hidl_binder --test test_aidl_binder   # the binder tests alone
 cargo run -p onebridges --bin bridgectl -- host                # a host tool on the PC (ONEIOS_HOST_PROPS=FILE: another phone)
-tests/host.sh                            # the whole workspace, fmt, clippy, the qemu boots: CI runs it
+tests/host.sh                            # the whole workspace, fmt, clippy; qemu boots only with QEMU=1 (NDK/qemu-aarch64): CI runs it
 ./build.sh STAGE                         # the phone's binaries in STAGE/bin (NDK r28c; docs/building.md 4)
 CARGO_TARGET_DIR=target/android-static cargo build --release --target aarch64-linux-android -p onebridges --bin brightctl \
   --config 'target.aarch64-linux-android.rustflags=["-C","target-feature=+crt-static"]'   # one tool alone, static, as build.sh
                                          # builds it: target/android-static/aarch64-linux-android/release/brightctl
 ```
 
-Binaries (`Cargo.toml`): `bridgectl`, `wifictl`, `brightctl`, `batteryctl`, `thermalctl`, `sensorctl` (static, as `runtime/build.sh`
+Binaries (`Cargo.toml`): `bridgectl`, `wifictl`, `brightctl`, `batteryctl`, `thermalctl`, `sensorctl`, `simctl` (static, as `runtime/build.sh`
 stages them), `oneios-audio` (dynamic: the NDK's libaaudio), `fake-hal` (the stand-in HALs of the tests and of
 `tools/oneios-tool/tests/phone/hw-backend.sh`; host only).
 
@@ -27,10 +27,10 @@ stages them), `oneios-audio` (dynamic: the NDK's libaaudio), `fake-hal` (the sta
 |---|---|
 | `lib.rs` | the crate: one `pub mod` per folder; no dependency on xnuhost (xnuhost depends on it) |
 | `log.rs` | the bridges' log (`br_log!`, `br_error!`/`br_info!`/`br_debug!`, 511-byte lines) on `xh_core::log`: one log, one sink xnuhost sets (`set_sink`), `Capture` for tests |
-| `proto/` | the Rust mirrors of `drivers/bridge/oneios_bridge_proto.h` (`proto/bridge.rs`) and `drivers/haptics/oneios_actuator.h` (`proto/actuator.rs`); `proto/cheader.rs` reads the C headers and the tests check every constant, size and offset |
+| `proto/` | the Rust mirrors of `drivers/bridge/oneios_bridge_proto.h` (`proto/bridge.rs`) and `drivers/haptics/oneios_actuator.h` (`proto/actuator.rs`); `proto/wire.rs` (`wire_struct!` fixed-layout messages); `proto/cheader.rs` reads the C headers and the tests check every constant, size and offset |
 | `devices/` | the virtio devices on `xh_core::virtio`: `bridge_dev.rs` (`oneios,bridge`), `virtio_net.rs` (`droidvm,net`; a frame that finds the receive ring full waits for the guest's kick of it, up to 50 ms for the Wi-Fi station's own type and 20 ms for any other, then is dropped; never on the vCPU's own send; the receive function says whether the guest took the frame; since 2026-11-23), `virtio_snd.rs` (`droidvm,virtio-snd`); `test_devices.rs` |
-| `hw/` | the backend layer: `hw-backend=samsung\|treble`, `hw-backend-<bridge>`, `hw-backend-fallback` (`hw_backend.rs`, pure: the settings, the choice; `hw_log.rs`: the `hw: <bridge>: backend ...` and `... treble: missing: ...` lines); `test_hw_backend.rs`. `docs/hardware.md` 7e: the audit table |
-| `hw/host_device.rs` | the host phone and its defaults (`docs/hardware.md` 7h): the one table of known phones (S24 Ultra, S25 Ultra, S25, S26 Ultra, S26 Snapdragon, S26 Exynos, A56; an entry holds only existing options), detection from `ro.product.model`, `ro.product.device`, `ro.board.platform`, `ro.soc.model`, `ro.soc.manufacturer` (soc0 and the device tree as fallbacks; a getprop dump and a root folder for tests), the `host: ...` line; xnuhost's `host-device=auto\|none\|NAME` and the ctl tools' `ONEIOS_HOST_DEVICE`, `ONEIOS_HOST_PROPS`, `ONEIOS_HOST_ROOT`. Every ctl tool says the host first and takes the entry's environment defaults (`ONEIOS_BRIGHT_MAX` on the S26/S26 Ultra; a set variable wins); tested in `test_hw_backend.rs` |
+| `hw/` | the backend layer: `hw-backend=samsung\|treble`, `hw-backend-<bridge>`, `hw-backend-fallback` (`hw_backend.rs`, pure: the settings, the choice; `hw_log.rs`: the `hw: <bridge>: backend ...` and `... treble: missing: ...` lines; `gunyah.rs`, `treble.rs`, `treble_hal.rs`, `treble_input.rs`, `treble_power.rs`, `testdir.rs`, `test_treble*.rs`); `test_hw_backend.rs`. `docs/hardware.md` 7e: the audit table |
+| `hw/host_device.rs` | the host phone and its defaults (`docs/hardware.md` 7h): the one table of known phones (13 rows: S24 Ultra, S25 Ultra, S25, S25 Plus, S26 Ultra, S26 Snapdragon, S26 Exynos, A56, A55, Xiaomi Mi A3, Galaxy Z Flip6, S23, S22+; an entry holds only existing options), detection from `ro.product.model`, `ro.product.device`, `ro.board.platform`, `ro.soc.model`, `ro.soc.manufacturer` (soc0 and the device tree as fallbacks; a getprop dump and a root folder for tests), the `host: ...` line; xnuhost's `host-device=auto\|none\|NAME` and the ctl tools' `ONEIOS_HOST_DEVICE`, `ONEIOS_HOST_PROPS`, `ONEIOS_HOST_ROOT`. Every ctl tool says the host first and takes the entry's environment defaults (`ONEIOS_BRIGHT_MAX` on the S26/S26 Ultra; a set variable wins); tested in `test_hw_backend.rs` |
 | `hal/` | the treble backend's HAL client (`mod.rs`: a HAL by name from servicemanager on `/dev/binder`, its descriptor checked, the calls) on one binder layer for AIDL and HIDL (`binder.rs`, `aidl.rs`, `hidl.rs`; no Android library), the HALs' parcels both ways (`HealthInfo`, `Temperature[]`), `fake.rs` (a fake servicemanager with fake health, thermal and vibrator HALs whose values are files of a folder; the bin `fake-hal DIR`), `binderfs.rs` (a private binderfs in a user namespace for the binder tests) |
 | `cpu/` | `topology.rs`: host topology from sysfs, the vCPU plan (E first, then P), thread placement, the cpufreq register window (`Cpufreq`, an `MmioDevice`) |
 | `haptics/` | evdev force feedback (`sec_vibrator_inputff`) or, with `hw-backend-haptics=treble`, the vibrator HAL (`vibrator.rs`, `Haptic::open_as`), a worker thread, the iOS-to-effect mapping, the counters (`haptics: effect N played`, `haptics: counters:`) and the stand-in actuator of xnuhost's `haptics=sim` (`Haptic::open_sim`: a boot with no vibrator). Native impacts (off by default): with `ONEIOS_HAPTIC_NATIVE_IMPACTS=1` and TICK/CLICK/HEAVY_CLICK presets advertised, an explicit `OB_HAPTIC_IMPACT` plays the matching `IVibrator.perform()` preset (`docs/hardware.md` 5); the guest opts in with `oneios_native_impacts=1`; xnuhost's `haptics-native-impacts=1` turns on both halves for a session (`haptics::set_native_impacts`, docs/booter.md section 1) |
@@ -45,7 +45,7 @@ stages them), `oneios-audio` (dynamic: the NDK's libaaudio), `fake-hal` (the sta
 | `thermal/` | temperatures and thermal steps, `thermalctl`; its own `README.md` |
 | `camera/` | the camera (fable-camera), crate `onecamera`: the helper process `oneios-camera`, the frame ring, xnuhost's end and `camctl`; its own `README.md` |
 | `encoder/` | the video encoder, crate `oneencoder`: `oneios-encoder`, `encctl`; its own `README.md` |
-| `baseband/` | the experimental native-cellular modem adapter behind the guest `/baseband` device (`backend.rs`, `call_audio.rs`, `euicc.rs`, `vendor/`; `docs/hardware.md` 7j) |
+| `baseband/` | the experimental native-cellular modem adapter behind the guest `/baseband` device (`backend.rs`, `call_audio.rs`, `euicc.rs`, `unsupported.rs`, `vendor/`; `docs/hardware.md` 7j) |
 | `keystore.rs` | the host side of the KeyStore TEE channel to the guest bridge (worker queue and delivery; `docs/keystore-tee.md`) |
 | `telephony.rs` + `tools/simctl.rs` | QMI/QRTR host reads of the real modem (UIM 11, NAS 3): `simctl` (card status, signal, serving system beside One UI) |
 | `cell/` | crate `onecell`: Samsung `rild` IRadio AIDL client (`cellctl`), cellular state parsing for the `wifi=cell` verdict; `docs/cellular.md` |
@@ -65,27 +65,27 @@ onebridges::log::set_sink(...);                           // optional: the bridg
 
 // CPU, before the device tree is made and the vCPUs start
 let host = cpu::Topology::read("/sys")?;
-let plan = cpu::CpuPlan::make(&host, ncpu, false)?;      // machine.cpu_cluster[i] from plan.v[i].kind
+let plan = cpu::CpuPlan::make_with(&host, ncpu, false)?;  // machine.cpu_cluster[i] from plan.v[i].kind (session uses make_with)
 let cpufreq = Arc::new(cpu::Cpufreq::with_apply(&plan, Box::new(apply)));  // or Cpufreq::new(&plan, tid_of): it clamps itself
 xh_core::mmio::bus().add(BOARD_CPUFREQ, ncpu * cpu::CPUFREQ_WINDOW, "cpufreq", cpufreq.clone())?;
 // each vCPU thread and the iOS thread it runs: cpu::set_affinity(tid, mask); the clamp from plan.util_for(vcpu, cpufreq.requested(vcpu))
 
 // One window and SPI each, as for the block device
 let bridge = BridgeConfig { haptic: Haptic::open(None).map(Arc::new), hci_factory: Some(Box::new(hci_hidl::open_hidl)),
-                            bt_address_path: None, brightness, battery, thermal };   // each an Option
+                            bt_address_path: None, brightness, battery, thermal, keystore, oslog };   // each an Option (keystore/oslog fields included)
 devices::bridge_dev::create(base0, spi0, bridge);        // device tree: /arm-io/bridge, "oneios,bridge"
 
-let (open, mac) = wifi::wlan::prepare("wlan0", Some(session_dir))?;   // or wifi::sim::prepare, or a tap (net::Net)
+let (open, mac) = wifi::wlan::prepare(&wifi_iface, session_dir)?;   // or wifi::sim::prepare, or a tap (net::Net)
 devices::virtio_net::create(base1, spi1, &net, Some(open));          // /arm-io/net
 
-let audio: Arc<dyn AudioBackend> = match AudioHelper::spawn("/data/runtime/bin/oneios-audio") { Some(h) => Arc::new(h), None => Arc::new(NullAudio) };
+let audio: Arc<dyn AudioBackend> = match AudioHelper::spawn(&runtime_path("oneios-audio")) { Some(h) => Arc::new(h), None => Arc::new(NullAudio) };
 devices::virtio_snd::create(base2, spi2, audio);         // /arm-io/virtio-snd
 ```
 
 - Every create and open returns `None` (with a log line saying why) when its Linux side is missing; a missing device
   only turns that feature off. A `None` haptic or HCI factory is fine to pass on.
 - Threads: each bridge has its own (haptic worker, tap receiver, binder looper, sound capture). They take the
-  device's lock through `xh_core::virtio`, as xnuhost's input device does. None of them uses signals.
+  device's lock through `xh_core::virtio`, as xnuhost's input device does. Signals: the audio helper sets `PR_SET_PDEATHSIG` to `SIGTERM` (parent-death cleanup); the bridges themselves take no signal handlers.
 - The network: `wifi::wlan::prepare("wlan0", session_dir)` returns the back end's open and the guest's address;
   `wifi::wlan::close()` at the stop (the network left, the supplicant as it was found, wlan0's two settings back from
   `session_dir/wifi.state`).
