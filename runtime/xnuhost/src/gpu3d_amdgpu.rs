@@ -294,10 +294,11 @@ pub fn probe(dev: &dyn Dev, fd: RawFd) -> Result<Probe, String> {
     le::put_u64(&mut c, cap::SIZE_REMOTE, d.gart_page_size as u64);
     // libdrm names the GPU from its amdgpu.ids table, which this host does not have: the driver's own name.
     let marketing = if driver == "sgpu" || d.family == AMDGPU_FAMILY_XCLIPSE {
-        if d.device_id == 0x73a0 {
-            "Samsung Xclipse 540 (73a0)".to_owned()
-        } else if driver == "sgpu" {
+        if driver == "sgpu" {
+            // The sgpu driver's 0x73a0 is the A55's Xclipse 530, not the A56's 540 (same ASIC id): no model claim.
             "Samsung Xclipse".to_owned()
+        } else if d.device_id == 0x73a0 {
+            "Samsung Xclipse 540 (73a0)".to_owned()
         } else {
             format!("Samsung Xclipse ({:04x})", d.device_id)
         }

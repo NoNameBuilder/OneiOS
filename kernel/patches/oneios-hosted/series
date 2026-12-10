@@ -542,7 +542,7 @@
 # iOS 16.5 (20F66) not taken before, renumbered (fork -> here: 0078 -> 0102, 0079 -> 0103, 0080 -> 0104, its 0043
 # change -> 0105, 0076 -> 0106). Each is off for iOS 27: a boot argument that xnuhost adds only for an image set of
 # build 20F66 (0103-0105), a boot argument nobody passes (0102), or a call only return-graceful-ms > 0 makes (0106; set
-# by the galaxy-a56 host row only). IODataQueue.cpp, IOUserClient.cpp's copyClientEntitlement and kern_sig.c's end are
+# by the galaxy-a56/a55 host rows). IODataQueue.cpp, IOUserClient.cpp's copyClientEntitlement and kern_sig.c's end are
 # no other patch's; 0105 edits 0043's code. Apply after 0101 here and after 0092 on release-kernel-a56 (git apply
 # --check on both patched trees). README.md, "0102-0106". kernel/tests/host.sh runs 0103's conversion on the fork's
 # dumped touch entry (tests/test_hid16.c).
