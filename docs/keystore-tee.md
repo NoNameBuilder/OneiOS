@@ -60,6 +60,13 @@ CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$HOME/Android/Sdk/ndk/28.2.13676358/t
   cargo build --locked --target aarch64-linux-android --manifest-path runtime/keystore-tee/Cargo.toml --target-dir runtime/target/keystore-tee
 ```
 
+Stage it by hand (neither `build runtime` nor `build package` does):
+
+```sh
+cp runtime/target/keystore-tee/aarch64-linux-android/debug/oneios-keystore-tee <stage>/bin/
+chmod 755 <stage>/bin/oneios-keystore-tee
+```
+
 Host tests cover the software test backend across all 512 supported lengths, framing and lengths, wrong class, changed header/nonce/ciphertext/tag, master scope, simulated backend failure, Binder parcel fields and rejection of non-TEE metadata. The Android build validates compilation and linking. The xnuhost host tests exercise opt-in parsing, private socket readiness, backpressure, rejection of mismatched replies and teardown. The guest host test exercises the off gate, capacity checks, class validation, backend errors and timeout. Binder access, guest slot wiping with the live driver and an iOS envelope round trip are still awaiting phone validation.
 
 With One UI running and no iOS session open, use the following read-only commands from the Mac after the lead has staged the standalone Android binary at the pathname shown. The phone CLI has no Keystore probe command yet, so use adb. Capture the context, Enforcing state, svc/namespace evidence, registration and helper result together. The helper calls `getSecurityLevel(TRUSTED_ENVIRONMENT)` and resolves its interface without generating a key. A successful result proves service access from this launch context. It does not establish per-key authorization, encryption success, or access from the takeover namespace. Inspect new `avc: denied` records for `{ open read write ioctl map }` on `binder_device`, `{ find }` on `keystore_service`, `{ call transfer }` for Binder, and `keystore2_key` permissions. `check ALIAS` can later check metadata for an already-created OneiOS key without modifying it.
