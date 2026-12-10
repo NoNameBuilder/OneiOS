@@ -2801,8 +2801,9 @@ Actuator, `server: up 1`, `chain: made 1`, no feedback asked yet).
 
 ### iOS side
 
-UniXNU-droidvm f9121cd's `package/DroidVMAudio.cpp` (two `IOAudio2Device`s, UIDs "Speaker" and "Mic", which
-VirtualAudio turns into routable ports) over `DroidVMVirtioSnd.c` (virtio-snd transport, node `/arm-io/virtio-snd`,
+UniXNU-droidvm f9121cd's `package/DroidVMAudio.cpp` (two `IOAudio2Device`s in that base — UIDs "Speaker" and
+"Mic", which VirtualAudio turns into routable ports; the staged source here also publishes a third, "Actuator",
+when the haptic actuator is ready and on) over `DroidVMVirtioSnd.c` (virtio-snd transport, node `/arm-io/virtio-snd`,
 compatible `droidvm,virtio-snd`, 48 kHz S16, stereo out, mono in, periods of 240 frames, polling).
 
 **Until 2026-11-12 neither was built into the hosted kernel**: iOS had no audio device at all. The five session logs
@@ -2811,10 +2812,13 @@ they are the hosted build's audio archive, `oneios-tool kernel gen audio`
 (`liboneiosaudio.a`, force-loaded; `oneios_drivers_start` calls `oneios_audio_start`, weak in `OneiOSBridge.c`):
 the transport unchanged (`-DDROIDVM_DEVICE_DYNAMIC=1`), `DroidVMAudio.cpp` staged with boot arguments, and
 `OneiOSAudio.c` (the start line and a report every 30 s while the counters move). Kernel log lines:
-`ONEIOS AUDIO: on|off: virtio-snd ... IOAudio2 devices: ...`, `DroidVMAudio: published Speaker=1 Mic=1 ...`,
+`ONEIOS AUDIO: on|off: virtio-snd ... IOAudio2 devices: ...`, `DroidVMAudio: published Speaker=1 Mic=1 Actuator=1 as IOAudio2Devices (UIDs Speaker, Mic, Actuator x1; output latency N frames)`,
 `ONEIOS AUDIO: speaker running|idle, ... engine N periods, N late, ...; virtio-snd N tx periods, N dropped ...`
 (the speaker's and the mic's periods, and those of them taken over a period late; until 2026-11-24 `late` also
 counted the Actuator's), and `ONEIOS AUDIO: late periods: ...` ("Late periods" below).
+Every staged audio device gets the MACF sandbox grant `NativeSandboxGrantProcess "*"` — set only after
+init+attach+start succeed (before init it panics in `IORegistryEntry::setProperty`; SM-S931B phone panic
+2026-12-09, fixed in `66db8fbd`).
 Boot arguments: `droidvm-snd=0`, `droidvm-audio=0`, `oneios-audio-out-uid=`, `oneios-audio-in-uid=` (default
 Speaker, Mic; `none`: no microphone), `oneios-audio-latency=FRAMES` (the speaker's "output latency", so iOS keeps
 video in step: since 2026-11-15 xnuhost passes the helper's measured latency, its probe before the boot; without it
@@ -2830,9 +2834,11 @@ guest kernel to the speaker without iOS; UniXNU-droidvm's `droidvm-snd-selftest`
 a speaker).
 
 VirtualAudio publishes only its Null device when the guest says it is a VM (`vmm-present` 1 in xnuhost's tree):
-the boot argument `owner-hide-vmm=audiomxd,com.apple.WebKit.GPU` (lead's decision of 2026-11-11, Droid-VM-UniXNU's
-`patches/xnu-12377/zzyd-owner-hide-vmm.patch`, in the arch series the build uses) hides it from audiomxd. xnuhost's default boot arguments do not carry it
-yet: the audio test cycle adds it (below).
+the boot argument `owner-hide-vmm=...,com.apple.WebKit.GPU` (lead's decision of 2026-11-11, Droid-VM-UniXNU's
+`patches/xnu-12377/zzyd-owner-hide-vmm.patch`, in the arch series the build uses) hides it from the named
+processes. Do NOT put `audiomxd` in that list: hiding VMM from audiomxd breaks haptic startup (2026-12-03
+record, "Missing" below), and xnuhost strips any `audiomxd` entry from the composed boot arguments anyway
+(2026-12-04). xnuhost's default boot arguments do not carry `owner-hide-vmm` for audio.
 
 ### The bridge
 
@@ -3673,7 +3679,8 @@ guest still gets 0 periods, the capture line's `reads from the helper` and `no f
   silences uid 0 without system_server (AppOpsManager is a system_server service) is not measured yet.
 - [U] Whether VirtualAudio of iPhone18,2 builds its speaker route on "Speaker" and "Mic" (UniXNU-droidvm's iPad
   UIDs). iOSPlus10's iOS 16 iPhone needed "Speaker" with a silent stereo input and "Hawking"; the UIDs are boot
-  arguments now, a third device would be a change of the staged source.
+  arguments now; a third device ("Actuator") is published by the staged source when the haptic actuator is ready
+  and on (above).
 - Volume (corrected 2026-11-22): iOS 27's speaker route wants hardware volume, not software volume; the Speaker's
   volume control and the host stream at full scale: "Volume" above.
 - Latency: 131-142 ms on the phone before 2026-11-13, 105-123 ms (host side) in the 8644ae9 session; since
