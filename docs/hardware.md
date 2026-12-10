@@ -243,14 +243,13 @@ GPU memory on this phone (2026-11-11, `gpuctl` of runtime 0.1.3 as root; `docs/g
 
 **Switches (2026-11-23, docs/switches.md):** `wifi-ring-wait=0` (a frame for iOS on a full ring is dropped at once),
 `wifi-send-wait=0` (EAGAIN fails the frame), `wifi-buffers=0` (the kernel's socket buffers), `wifi-joined-scan=low|plain`
-(no cached answer; plain: no scan flags) and the kernel's `oneios-wifi-rssi=0` (no RSSI_CHANGED) each turn one change of
+(the default `cache` reuses a cached answer; `low` rate-limits scans, `plain` sends no scan flags) and the kernel's `oneios-wifi-rssi=0` (no RSSI_CHANGED) each turn one change of
 cbf97ea or b704922 back. The defaults are those changes.
 
 Design of 2026-11-12 (owner): **no NAT**. Wi-Fi works the way a Treble GSI gets it: in a session iOS is the only OS
 that uses the radio, and it drives the vendor's own Wi-Fi stack. The tap, the private subnet and `oneios-net.sh` are
 the old route; xnuhost runs them with `wifi=tap`, and as the made-up-station uplink under `wifi=cell` (below). The
-auto arm also hides VMM from `wifip2pd` and `airplayd` (`owner-hide-vmm`, `bridges.rs`) so One UI's P2P service
-does not fight the session for the radio.
+auto arm also hides VMM from `wifip2pd` and `airplayd` (`owner-hide-vmm`, `bridges.rs`) because iOS 27's wifip2pd rejects AirDrop/AWDL XPC clients ("virtual machine does not support Wi-Fi") when the VMM is present, and airplayd needs it hidden for Bonjour/AWDL AirPlay discovery (`bridges.rs`).
 
 ### The phone [F, read on the owner's phone 2026-11-12 unless marked]
 
@@ -368,8 +367,8 @@ does not fight the session for the radio.
    both settings back; the fork's return can run it after its SIGKILL step (`oneos/interface.md` section 6; not in
    the fork yet).
 4. **Wi-Fi off in One UI at the switch** [U]: then the chip is stopped and wlan0 does not exist. The bridge says
-   `wifi: off: no wlan0 (One UI's Wi-Fi was off at the switch?)` and iOS gets no network device. Starting the chip
-   itself (IWifi `start`, `createStaIface`) is written (`chip.rs`) and called at bridge start; [U] whether it
+   `wifi: off: no {name} (One UI's Wi-Fi was off at the switch, and the chip did not start): iOS gets no Wi-Fi` (`wlan.rs`; the chip start is asked only when the interface is absent — `chip.rs` logs `the Wi-Fi HAL is not started …: starting the chip`) and iOS gets no network device. Starting the chip
+   itself (IWifi `start`, `createStaIface`) is written (`chip.rs`) and called at bridge start when `wlan0` is absent; [U] whether it
    revives a chip One UI left stopped is not phone-proven.
 
 ### The guest's side (`kernel/patches/oneios-hosted/net`, in the hosted kernel since 2026-11-12)
@@ -449,9 +448,9 @@ networks on 24A446, so its join details are the ones used) and iOSPlus10's 20H39
   FILTER_MONITOR_EVENTS, which Droid-VM saw the daemon give the device up over when refused, 560
   PROTOCOL_CLEANUP_COMPLETE). A set the driver cannot carry out and that names another way of doing a thing is
   **refused**, so the daemon falls back to the plain requests instead of waiting for an answer that never comes: 287
-  request numbers of 24A446's table (every WCL_*, AWDL_*, NAN*, P2P_*, VIRTUAL_IF_*, OFFLOAD_*, GAS_*, SOFTAP_* and
+  request numbers of 24A446's table (every WCL_*, AWDL_*, NAN*, P2P_*, OFFLOAD_*, GAS_*, SOFTAP_* and
   ranging request, the access point modes, ROAM, REASSOCIATE, PRIVATE_MAC and SET_MAC_ADDRESS, RESET_CHIP and a few
-  more; `kRefusedSets` in `OneiOSWifi.cpp`). UniXNU-sheng's driver refuses every set it does not know and joins with
+  more; `kRefusedSets` in `OneiOSWifi.cpp`; VIRTUAL_IF_CREATE/DELETE (94/95) and 503 are handled via the AWDL interface instead of refused). UniXNU-sheng's driver refuses every set it does not know and joins with
   the plain ASSOCIATE (20). [I: which of the two rules wifid needs for each request is not seen yet.]
 - A leave while a join runs ends the join for the daemon too (ASSOC_DONE with a failure), as UniXNU-sheng's.
 - Events (kernel event class 6, subclass 1, the interface name first): 1 POWER_CHANGED, 2 SSID_CHANGED, 3
@@ -641,9 +640,7 @@ distance.
 
 Not done or not known (2026-11-23): not booted on the phone yet; host-tested only. iOS's own log of that session
 could not be read (`phone pull-log` wrote 20 bytes: an empty text), so DNS, the captive check and iOS's TCP
-retransmits are not seen. The guest's transport (UniXNU-droidvm's `DroidVMVirtioNet.c`) passes only broadcast and
-frames to its own address: multicast is dropped there (its comment says so), so iOS gets no IPv6 router
-advertisement and no mDNS; IPv4 is not affected. [I: not a cause of the slow pages.]
+retransmits are not seen. The guest's transport (UniXNU-droidvm's `DroidVMVirtioNet.c`) passes multicast (the staged transport passes it — the guest needs IPv6 neighbour discovery and mDNS, `build_oneios_net.rs`); IPv4 is not affected. [I: not a cause of the slow pages.]
 
 ### The uplink's full send buffer, and scans while joined from the cache (2026-11-23 19:40)
 
@@ -676,9 +673,9 @@ Changed (runtime only):
    most. The guest's vCPU never waits on the socket: it sends, or puts the frame on the list; its next frame first
    sends the waiting ones as far as the socket takes them (the frames thread may be in the receive ring's wait for
    the guest's buffers; while the buffer stays full this costs the one refused send a frame cost before).
-2. **A larger send buffer**: 1 MiB asked with `SO_SNDBUFFORCE` (as root; `SO_SNDBUF`, capped by `wmem_max`,
+2. **A larger send buffer**: 2048 KiB asked (`PACKET_SNDBUF = 2 << 20`, `wlan.rs`) with `SO_SNDBUFFORCE` (as root; `SO_SNDBUF`, capped by `wmem_max`,
    otherwise); the kernel doubles it. The start logs what the kernel gave (expected: `wifi: wlan0's AF_PACKET
-   socket: receive buffer 8192 KiB, send buffer 2048 KiB (4096 KiB and 1024 KiB asked; the kernel doubles them)`).
+   socket: receive buffer 8192 KiB, send buffer 2048 KiB (4096 KiB and 2048 KiB asked; the kernel doubles them)`).
 3. **The traffic line counts the waits**: `...; from iOS: none; ring full and waited 9 (longest wait that got a buffer
    1500 us); send buffer full and waited 12 (9 sent, longest wait that sent 850 us)`; its drops from iOS add `N
    dropped after a 20 ms wait` and `N dropped with 256 waiting`, and `send failed` is now another error (`ENOBUFS`:
