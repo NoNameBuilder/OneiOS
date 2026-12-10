@@ -36,16 +36,16 @@
 //   - selectors 7, 8      keyseed and verify identity KEEP the OneiOS provisional numbers: their shapes (a
 //                         32-byte key out for a caller label; a whole blob in) fit none of the recovered
 //                         frames, and no recovered immediate contradicts the small numbers [U];
-//   - every other selector 0xe00002c7 "not answered by this service", logged once per selector and process, so
-//                         the boot log names what fairplayd asks that this service does not answer. The old
-//                         provisional numbers 6, 9 and 10 are retired into that refusal (the bridge has never
-//                         booted, so no client ever used them).
+//   - every other selector is relayed to the registered user-space handler (below; since 2026-12-10), logged
+//                         a bounded number of times per boot. The old
+//                         provisional numbers 6, 9 and 10 are retired into that path (no client ever used them).
+//                         (The bridge has since booted; see the README's dated records.)
 //
 // RETURN-VALUE DOCTRINE (ABI-identityd-lockdownd.md §2.1: a lockdownd-style wrapper treats 0xE00002BD,
 // kIOReturnUnsupported, as "reopen" — reconnect-forever fuel): NO path in this file ever returns
 // 0xE00002BD/kIOReturnUnsupported. The happy path and every shape/size mismatch return defined non-2BD codes
-// (kIOReturnBadArgument, kIOReturnNoSpace); the only refusal is 0xe00002c7 "not answered by this service",
-// logged — 0xe00002c7 for a genuinely-unanswered selector only, never for something the open/init happy path
+// (kIOReturnBadArgument, kIOReturnNoSpace); 0xe00002c7 "not answered by this service" is returned only for a
+// wrong shape/size on a selector handled in software — never for something the open/init happy path
 // needs (selectors 0-5 succeed unconditionally once the service exists).
 //
 // Why the 9 and 10 shape. Apple's own Android client produces its FairPlay device identity in software too (see
@@ -879,10 +879,10 @@ IOReturn fairplayProvision(IOExternalMethodArguments *args)
 //   boot12) sends a 552-byte (0x228) multiplexed FairPlay kernel RPC frame:
 //     [u32 arg0][u32 arg1][u32 arg2][u8 hdr[20]][u8 payload[512]][u32 payloadLen@544 <= 512][i32 status@548]
 //   which dispatches into Apple's obfuscated FairPlay kernel crypto/keybag engine (slot 175). Because that
-//   engine requires Apple's per-device SEP/hardware keys, non-OneiOS 552-byte frames stay honestly refused
-//   with kFairPlayUnsupported (0xe00002c7) — zero DRM bypass, never faking Apple hardware crypto.
+//   engine requires Apple's per-device SEP/hardware keys, non-OneiOS 552-byte frames are relayed to user space (below)
+//   — zero DRM bypass, never faking Apple hardware crypto.
 //   (Similarly, selector 40 from fairplaydeviceidentityd is a 32-byte user-buffer IOMemoryDescriptor crypto
-//   RPC and stays refused with 0xe00002c7, now deduplicated once per boot under kMaxSelector = 48.)
+//   RPC and is relayed too.)
 // ---- The user-space relay (owner, 2026-12-10) ---------------------------------------------------------------
 // A call this bridge does not implement in software is handed to a registered user-space handler (the FairPlay
 // companion in fairplayd.H2, tools/sapd/fairplay_serve.c, which can use sapd, CoreADI or whatever the request

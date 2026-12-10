@@ -1227,8 +1227,11 @@ join enabled requested by "..." enabled 1`). The Settings switch off and on, or 
 
 ### iOS side (`drivers/bluetooth`, port of iOSPlus10 `patches/laurel/xnu/2600-laurel-bluetooth-wcn3990.patch`)
 
-- bluetoothd's POSIX transport: kernel control `com.apple.uart.bluetooth` (`oneios_bt_ctl.c`, as is) or
-  `/dev/uart.bluetooth`, `/dev/cu.bluetooth`, `/dev/btwake` (`oneios_bt_dev.c`, as is); raw H4 bytes both ways.
+- bluetoothd's POSIX transport (`H4:POSIX`): kernel control `com.apple.uart.sk.bluetooth` with its Skywalk
+  kernel pipe (`oneios_bt_sk.c`) — the transport iOS 27's bluetoothd opens; `/dev/uart.bluetooth` /
+  `/dev/cu.bluetooth` (`oneios_bt_dev.c`) are existence-looks only, and `/dev/btwake` is opened before the pipe.
+  iOS 16's `com.apple.uart.bluetooth` control (`oneios_bt_ctl.c`) stays for 16.5's bluetoothd and is not opened
+  by 27's. Raw H4 bytes both ways.
 - `oneios_bt_h4.c` (as is): H4 framing and the answers given on the controller's behalf. bluetoothd was written for
   Broadcom chips; its vendor commands (OGF 0x3f) mean other things on a Qualcomm chip (0xfc48 baud rate, 0xfc00
   firmware download, 0xfc14 address), so each gets a Command Complete in the kernel and never reaches the WCN785x.
@@ -1658,8 +1661,8 @@ PowerState|restarting"`) which of the two it was.
   `hal::aidl`): the probe line, initialize with our callback object, its descriptor and version asked from the HAL's
   own thread, initializationComplete, Reset and Read BD_ADDR answered through hciEventReceived before they return,
   ACL (8 bytes and 5000, past the 4 KiB parcel), ISO and SCO echoed, close; a HAL that refuses the `SYST` header
-  (the `VNDR` retry, since 2026-11-29 found by the close before initialize); neither HAL (the line naming both, the
-  HIDL error returned); an AIDL HAL that dies (the state turns failed). Since 2026-11-29: the close before every
+  (the `VNDR` retry, since 2026-11-29 found by the close before initialize); neither HAL (the line naming both, and
+  the HIDL error — or the AIDL one's when HIDL answered `-ENODEV`, no hwbinder at all); an AIDL HAL that dies (the state turns failed). Since 2026-11-29: the close before every
   initialize, in the order of the HAL's calls; a HAL whose first initialize answers `ALREADY_INITIALIZED` (`Stale`:
   close, open again, on, Reset answered, no error line); one that always does (`Busy`: one retry, then failed; two
   opens of the guest's make exactly four initializes, never more). The parcels' bytes against libbinder's layout: `bt::aidl_parcel`'s unit tests. SELinux on
@@ -1672,8 +1675,9 @@ PowerState|restarting"`) which of the two it was.
   `local-mac-address`; `/defaults/vmm-present` 1 either way. What 24A446's `/usr/sbin/bluetoothd` contains (strings,
   read from `os.img` on the PC): `HCI Transport is set to H4BC`, `No valid serial port found (tried cu.bluetooth and
   uart.bluetooth)`, `Bluetooth is running inside a Virtual Machine, so skipping chip initialization` and `... skipping
-  check for Bluetooth available` (`kern.hv_vmm_present`). So with `vmm-present` it should take the H4BC transport on
-  our `/dev/cu.bluetooth` and run no BlueTool firmware step [I: from the strings, not run].
+  check for Bluetooth available` (`kern.hv_vmm_present`). That strings read predates the POSIX transport below:
+  with `H4:POSIX` bluetoothd opens `/dev/btwake` and the `com.apple.uart.sk.bluetooth` control pipe instead, and
+  runs no BlueTool firmware step [I: from the strings, not run].
 - The session of 2026-11-11 14:33 had none of this: xnuhost's default was `bluetooth=virtual`, so the bridge offered
   no HCI channel (`channels 0x33`), the guest said `ONEIOS BT: off: the host serves no Bluetooth controller` and hid
   the nub; xnuhost logged nothing about it. The key store answers `aks_wrap_key`/`aks_unwrap_key` (10/11; the same log
@@ -1682,7 +1686,8 @@ PowerState|restarting"`) which of the two it was.
 - userland: the bluetoothd job is on (it ran); BlueTool's firmware step should be skipped by `vmm-present` (above);
   `BTAudioHALPlugin.driver` kept in HAL and bluetoothd's iAP PTY made non-blocking (iOSPlus10
   `docs/laurel_sprout/bluetooth.md`, last section) are not done: they matter for headsets.
-- SCO audio goes through the HAL as HCI; A2DP is iOS's own stack over ACL. LE Audio (ISO) only with a 1.1 HAL.
+- SCO audio goes through the HAL as HCI; A2DP is iOS's own stack over ACL. LE Audio (ISO) over HIDL needs a 1.1
+  HAL; the AIDL path carries ISO too (send code 5).
 - UniXNU QcaBluetooth is a radio driver for a bare-metal WCN7850: not needed here.
 
 ## 4a. AirDrop (airdrop, 2026-11-22; corrected by quick-share-airdrop, 2026-11-23)

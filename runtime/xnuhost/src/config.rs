@@ -1164,7 +1164,7 @@ fn bad_setting_message(prefix: &str, key: &str) -> String {
 
 use oneios_switches::identity;
 /// What the OneOS switch may stop in session-mode=takeover (takeover-stops=): One UI's zygote's restart list, which
-/// every return restarts already, less what a bridge uses (docs/plan-ios-first-session.md 4, stage 2b). The first six
+/// every return restarts already, less what a bridge uses (docs/plan-ios-first-session.md 4, stage 2b). The first five
 /// are the switch's default; netd and media only when named (a Wi-Fi join and an encode without them are not yet
 /// checked on the phone). The list is the switch catalog's (oneios-switches), which oneios-tool's `conf` checks with.
 pub use oneios_switches::TAKEOVER_STOPPABLE;

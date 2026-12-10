@@ -973,6 +973,9 @@ oneios-tool image addon-merge --stage STAGE --out DIR   # the app, on the phone:
                                             #  `@@ADDON placed: kernel.kc.gpuaddon SHA BYTES; owner-trust.json SHA;
                                             #  manifest.json SHA`; `@@ADDON none: WHY` (exit 0, DIR empty);
                                             #  `@@ADDON error: WHY` (exit 1); usage exit 3
+oneios-tool image sapd-patch [SET|--set SET] [--sapd-dir DIR] [--seed-tree D]
+                                            #  the opt-in storefront-signing service (sapd) and the hakios Mescal inject
+                                            #  library staged into an already-built set (docs/sapd.md)
 oneios-tool image sapd-place --stage STAGE --out DIR --kit KITDIR
                                             #  the app, on the phone: the SAPD service add-on from an out/sapd-shaped
                                             #  KITDIR (sapd-ios, the four Apple asset files, the six dylibs, the signed
@@ -1846,8 +1849,11 @@ the lists' new lines; the fetched members and the fetch's parts in INDIR stay (t
 A `pause` holds the fetch's transfer at once and the build between any two steps.
 
 ```sh
-oneios-tool image build PROFILE --indir DIR --out SET [--work DIR] [--no-fetch] [--source URL|FILE] [--resume] [--no-tweaks] \
-  (--kernel-kc FILE | --no-kernel | --xnu XNU (--kb KB | --repo CHECKOUT) [--kernelcache FILE|-]) [--sums-list F] [--ids-list F] [--keep-work] [-j N]
+oneios-tool image build PROFILE [--repo DIR] --indir DIR --out SET [--work DIR] [--no-fetch] [--source URL|FILE] [--resume] [--no-tweaks] \
+  (--kernel-kc|--kernel FILE | --no-kernel | --xnu XNU (--kb KB | --repo CHECKOUT) [--kernelcache FILE|-]) [--sums-list F] [--ids-list F] [--keep-work] [-j N] \
+  [--pack|--no-pack] [--no-hook|--hook FILE [--os-root DIR] [--systemos-root DIR] [--app-root DIR]] [--seed tar|apfs] \
+  [--vm-backend xnuhost|auto|kvm|gunyah] [--allow-hosted-kernel] [--patch-fairplay [DIR]] [--patch-sapd [DIR]] [--no-fairplay] [--no-sapd] \
+  [--helpers DIR] [--metal-plugin BUNDLE] [--camera-plugin DIR] [--scale 2|3] [--tweaks-config DIR] [--tweak-arg ARG] [--no-camera]
 # with --repo: --indir defaults to inputs/<build>, --out to out/image/<build>, the kernel to out/kernel/<build>/kernel.kc
 # the PC: the v0.1.12 runtime's kernel, the pairing files as kernel/prelink/build.sh takes them, Apple's kernelcache decoded here
 oneios-tool image build 'profiles/ios-27.0.1-iPhone18,2.toml' --indir inputs/24A446 --out out/image/24A446-rust \
@@ -2463,6 +2469,11 @@ oneios-tool phone stage image DIR             # files of an image set at their p
                                               #   each file (manifest.json's size and SHA-256), finish image; each pushed
                                               #   copy removed once received (from YumikoHayamato/OneiOS 1fadd759)
 oneios-tool phone status --watch [SECONDS]    # the same again every 5 s until Ctrl-C
+oneios-tool phone benchmark report LOG ["LABEL START END"...] | run OUT PHASE [PERCENT...] [--boot]
+                                              # the native-display benchmark: report summarizes a saved host log;
+                                              # run executes a bounded 120 Hz workload on the phone (logs stay local)
+oneios-tool phone standby LABEL COUNT         # read-only screen-off case, battery, CPU and suspend metrics as TSV:
+                                              # LABEL (ASCII letters/digits/-/_), COUNT samples 2..120, 5 s between
 oneios-tool phone log [--file NAME] [--tail N] [--follow] [--save PATH | --save-auto] [filters] [--since S] [--analyze]
                                               #   resolves both OneOS (`session/xnuhost.log`, `session/ioslog.log`, `control/display.log`) and Treble (`logs/xnuhost.log`, `logs/ioslog.log`, `logs/treble-init.log`, `logs/display.log`)
 oneios-tool phone ioslog [--tail N] [--follow] [--grep REGEX] [--save PATH | --save-auto] [--since S]
@@ -2492,6 +2503,7 @@ oneios-tool phone return [--timeout 180] [--note TEXT]   # session/return.reques
 oneios-tool phone display-restart [--lib PATH] [--dex PATH] [--timeout 30] [--kill-after 3]
                                               # end the display helper (control/display.pid) and start it as the switch does;
                                               #   waits for `first frame posted` in control/display.log
+oneios-tool phone screenshot --out PATH       # the guest's standard iOS screenshot in native takeover, saved as a new PNG here
 oneios-tool phone touch status                # /sys/class/sec/tsp/enabled: 1 on, 0 off (read only)
 oneios-tool phone touch wake                  # 2,0 then 2,1 to that node, then reads it back
 oneios-tool phone pen status                  # /sys/class/sec/sec_epen/enabled (the S Pen's IC): 1 on, 0 off (read only)
@@ -2499,6 +2511,7 @@ oneios-tool phone pen wake                    # 2,0 then 2,1 to that node, then 
 oneios-tool phone backlight status            # the panel's level, max_brightness, One UI's own value (read only)
 oneios-tool phone inject tap X Y              # a finger tap written into the touch screen's evdev node (percent; x across, y down)
 oneios-tool phone inject swipe X1 Y1 X2 Y2 [--steps 12] [--ms 200]   # a swipe of STEPS moves over MS ms (a page flick by default)
+oneios-tool phone inject power                  # press and release the guest's power key once (takeover only)
 oneios-tool phone backlight set N             # 1..max_brightness (12750); the return writes One UI's own value back
 oneios-tool phone cpu [--trace S] [--out F]   # cores, domains, top and capped clocks, cpusets, xnuhost's threads and uclamps (read only)
 oneios-tool phone hw [--out DIR]              # the hardware map of a new port: fdt.dtb, iomem, interrupts, partitions, treble.txt, kernel.config (read only)
@@ -2532,6 +2545,7 @@ oneios-tool phone pull-log DIR [--boot last|UUID] [--live] [--keep]   # iOS's lo
                                               #   the live stream directly), only the gzipped text crosses adb; then DIR/ioslog.txt,
                                               #   ioslog-health.txt, ioslog-keyboard.txt, ioslog-haptics.txt. 2026-11-22: 615713 entries, 11 MB over
                                               #   adb, 9.4 s (pull-data: 0.8-2.8 GB, about 7.5 min, the session ended first).
+oneios-tool phone pull-kernel DIR             # save the staged kernel and its hash list to a new rollback directory
 oneios-tool phone pull-data OUT [--ioslog]    # data/data.img in chunks, each checked against the phone's sha256, zero runs as holes;
                                               #   run again after a stop and it goes on (OUT.part, OUT.part.progress)
                                               #   [--chunk MIB] [--retries 5] [--backoff 2] [--stall 120] [--verify chunk|end] [--restart]

@@ -2322,7 +2322,7 @@ these phones.
 | Setting | Values | Default | Where |
 |---|---|---|---|
 | `session-mode` | `hosted` (iOS runs beside One UI), `takeover` (Android takeover) | `takeover` on S23/S24/S25/S26 Snapdragon Galaxy flagships; `hosted` elsewhere | the command line (`--set session-mode=hosted\|takeover`), `xnuhost.conf` / `overlay/userland/xnuhost.conf` / `<stage>/config/xnuhost.conf`, or the host device table (`host_device.rs`; CLI and `xnuhost.conf` win over the table) |
-| `takeover-stops` (2026-11-23, takeover-stages; `mediametrics` dropped from `default` 2026-11-28) | `default` (the switch's five: `cameraserver`, `mediaextractor`, `media.tuner`, `perfmond`, `wificond`), `none`, or names of `TAKEOVER_STOPPABLE` (those five, `mediametrics`, `netd`, `media`) separated by commas, each once | `default` | the image set's `xnuhost.conf` (the switch reads the last line there, then in `overlay/userland/xnuhost.conf`); xnuhost checks the word (`config.rs` `takeover_stops_ok`: anything else is a bad setting, so `--host-info --config` refuses it too) and names it in the takeover line; the stops are the switch's ([oneos/interface.md](../oneos/interface.md) 4a) |
+| `takeover-stops` (2026-11-23, takeover-stages; `mediametrics` dropped from `default` 2026-11-28) | `default` (the switch's five: `cameraserver`, `mediaextractor`, `media.tuner`, `perfmond`, `wificond`), `none`, or names of `TAKEOVER_STOPPABLE` (those five, `mediametrics`, `netd`, `media`) separated by commas, each once | `default` | the image set's `xnuhost.conf` (the switch reads the last `takeover-stops=` line across `image/xnuhost.conf`, `image/overlay/userland/xnuhost.conf`, then `<stage>/config/xnuhost.conf` — last file wins); xnuhost checks the word (`config.rs` `takeover_stops_ok`: anything else is a bad setting, so `--host-info --config` refuses it too) and names it in the takeover line; the stops are the switch's ([oneos/interface.md](../oneos/interface.md) 4a) |
 
 What xnuhost does in `takeover` (the Rust runtime, rust-runtime 2026-11-23: `runtime/xnuhost/src/config.rs`
 `Config::finish_with`, `input.rs`, `session.rs` and `session/board.rs`; on `main`'s C runtime `config.c`
@@ -2347,7 +2347,8 @@ What xnuhost does in `takeover` (the Rust runtime, rust-runtime 2026-11-23: `run
   (`session.rs` `end_session`, run once, from the main thread or the stop watch) calls it, and so do the two failed
   starts after the input began (the boot's, the first vCPU's), which the C left to the exit. A grab that the kernel
   refuses ends the start (`input: touch-exclusive: EVIOCGRAB ... refused`), which is a return like any exit.
-- Nothing else of xnuhost changes: the bridges, the CPU placement, the RAM, the display are the session's. The mode's
+- Nothing else of xnuhost changes, save the takeover-only native-cellular gate (docs/cellular.md, "Experimental
+  native radio"): the bridges, the CPU placement, the RAM, the display are the session's. The mode's
   other parts are the fork's (its stops of Android's services, the independent case and battery CPU caps, the chord
   and the in-place return, the restart only where that cannot work: [oneos/interface.md](../oneos/interface.md) 4a); xnuhost
   has nothing of them to put back. The RAM the stops free is in `MemAvailable` when xnuhost starts (the switch waits
@@ -2434,7 +2435,7 @@ than MemTotal less any kernel at all. What is possible:
 |---|---|---|---|
 | A1. The caches, the page pools, zram's free space: `sync`, `drop_caches` 3 (it runs every shrinker: the dma-buf heaps' and KGSL's pools, the slab, zsmalloc's compaction) and each zram device's `compact`, after the stops, before xnuhost | `takeover-reclaim=1` (on; `0` off) | what MemAvailable did not count before; its line measures it: `Android takeover: caches dropped, zram compacted on N device(s) ...; host MemAvailable A -> B MiB, MemFree .., zram's RAM .., dma-buf heap pools ..`. [U] until a boot, 50-300 MiB [guess] | built; nothing to put back |
 | A2. More stops: the kept services that no bridge uses | `takeover-stops=` (names to add to `TAKEOVER_STOPPABLE` after a boot) | the start line's process list names them with their anonymous memory and swap | the list is the next step: the start line (or `phone procs --sort mem`) first |
-| A3. Stage 3: surfaceflinger, the composer and the display helper stopped (`display=drm`) | (not built) | their anonymous memory (the start line names it; 150-300 MiB [guess]) and a lower headroom (their working set is in it) | plan only: [plan-ios-first-session.md](plan-ios-first-session.md) 5b, 3b-3d |
+| A3. Stage 3: surfaceflinger, the composer and the display helper stopped (`display=drm`) | built | their anonymous memory (the start line names it; 150-300 MiB [guess]) and a lower headroom (their working set is in it) | built: under takeover + `display=drm` the switch stops surfaceflinger and the composer too and skips the display helper (`oneios_switch.sh`); the plan is [plan-ios-first-session.md](plan-ios-first-session.md) 5b, 3b-3d |
 | A4. zram's pool | none | the pool shrinks only as the kept services' swapped pages are freed (the stops) and by A1's compaction; a pool cannot be made smaller with pages in it (a `disksize` change needs a reset, which drops them). Writing its pages out needs a `backing_dev` (the start line prints it) | nothing more to build |
 | A5. logd's buffers, CMA, Samsung's RBIN | none | logd: in the process list; CMA pages take the memfd's movable pages, so no loss; RBIN: the start line's `Rbin*` keys say how much there is; no switch of this tree gives it back | measured only |
 | B1. The headroom (1,536 MiB, the host's swap-in floor of 2026-11-23) | `takeover-swappiness=N` (`keep`) | with a low swappiness the host drops page cache before it swaps the kept services, which is what the floor was; then the headroom can go down (Integrate's `ram-session-reserve` for the takeover, from a takeover boot's pressure and swap-in lines): 256-512 MiB [guess] | built, off |
@@ -2909,6 +2910,8 @@ In order. 1-3 are the kernel agent's with this ABI; the rest are split as noted.
 
 ### 2.9d The Android takeover: `session-mode=takeover` (port-opt-in-takeover-session, 2026-11-23)
 
+(Historical copy of 2026-11-23 — superseded by section 2.9d above, which carries the current text.)
+
 The owner (2026-11-23): YMGPwcca/OneOS's Framework-takeover experiment, ported as an option "part of the iOS hosted
 session / Android takeover option we have", for the speed that the iOS-first plan
 ([plan-ios-first-session.md](plan-ios-first-session.md), stages 2-4) gets later. Off by default. **Not run on a phone
@@ -2917,7 +2920,7 @@ yet**; host-tested only (below).
 | Setting | Values | Default | Where |
 |---|---|---|---|
 | `session-mode` | `hosted` (the session as it always was), `takeover` (the opt-in Android takeover) | `hosted` | the command line (`--set session-mode=takeover`, which the OneOS switch adds in this mode only), or the image set's `xnuhost.conf` / `overlay/userland/xnuhost.conf` (the command line wins) |
-| `takeover-stops` (2026-11-23, takeover-stages) | `default` (the switch's six: `cameraserver`, `mediaextractor`, `mediametrics`, `media.tuner`, `perfmond`, `wificond`), `none`, or names of `TAKEOVER_STOPPABLE` (those six, `netd`, `media`) separated by commas, each once | `default` | the image set's `xnuhost.conf` (the switch reads the last line there, then in `overlay/userland/xnuhost.conf`); xnuhost checks the word (`config.rs` `takeover_stops_ok`: anything else is a bad setting, so `--host-info --config` refuses it too) and names it in the takeover line; the stops are the switch's ([oneos/interface.md](../oneos/interface.md) 4a) |
+| `takeover-stops` (2026-11-23, takeover-stages) | `default` (the switch's six: `cameraserver`, `mediaextractor`, `mediametrics`, `media.tuner`, `perfmond`, `wificond`), `none`, or names of `TAKEOVER_STOPPABLE` (those six, `netd`, `media`) separated by commas, each once | `default` | the image set's `xnuhost.conf` (the switch reads the last `takeover-stops=` line across `image/xnuhost.conf`, `image/overlay/userland/xnuhost.conf`, then `<stage>/config/xnuhost.conf` — last file wins); xnuhost checks the word (`config.rs` `takeover_stops_ok`: anything else is a bad setting, so `--host-info --config` refuses it too) and names it in the takeover line; the stops are the switch's ([oneos/interface.md](../oneos/interface.md) 4a) |
 
 What xnuhost does in `takeover` (the Rust runtime, rust-runtime 2026-11-23: `runtime/xnuhost/src/config.rs`
 `Config::finish_with`, `input.rs`, `session.rs` and `session/board.rs`; on `main`'s C runtime `config.c`
@@ -2940,7 +2943,8 @@ What xnuhost does in `takeover` (the Rust runtime, rust-runtime 2026-11-23: `run
   (`session.rs` `end_session`, run once, from the main thread or the stop watch) calls it, and so do the two failed
   starts after the input began (the boot's, the first vCPU's), which the C left to the exit. A grab that the kernel
   refuses ends the start (`input: touch-exclusive: EVIOCGRAB ... refused`), which is a return like any exit.
-- Nothing else of xnuhost changes: the bridges, the CPU placement, the RAM, the display are the session's. The mode's
+- Nothing else of xnuhost changes, save the takeover-only native-cellular gate (docs/cellular.md, "Experimental
+  native radio"): the bridges, the CPU placement, the RAM, the display are the session's. The mode's
   other parts are the fork's (its stops of Android's services, the CPU cap from the cell at 50 C, the chord and the
   in-place return, the restart only where that cannot work: [oneos/interface.md](../oneos/interface.md) 4a); xnuhost
   has nothing of them to put back. The RAM the stops free is in `MemAvailable` when xnuhost starts (the switch waits
@@ -3012,7 +3016,7 @@ than MemTotal less any kernel at all. What is possible:
 |---|---|---|---|
 | A1. The caches, the page pools, zram's free space: `sync`, `drop_caches` 3 (it runs every shrinker: the dma-buf heaps' and KGSL's pools, the slab, zsmalloc's compaction) and each zram device's `compact`, after the stops, before xnuhost | `takeover-reclaim=1` (on; `0` off) | what MemAvailable did not count before; its line measures it: `Android takeover: caches dropped, zram compacted on N device(s) ...; host MemAvailable A -> B MiB, MemFree .., zram's RAM .., dma-buf heap pools ..`. [U] until a boot, 50-300 MiB [guess] | built; nothing to put back |
 | A2. More stops: the kept services that no bridge uses | `takeover-stops=` (names to add to `TAKEOVER_STOPPABLE` after a boot) | the start line's process list names them with their anonymous memory and swap | the list is the next step: the start line (or `phone procs --sort mem`) first |
-| A3. Stage 3: surfaceflinger, the composer and the display helper stopped (`display=drm`) | (not built) | their anonymous memory (the start line names it; 150-300 MiB [guess]) and a lower headroom (their working set is in it) | plan only: [plan-ios-first-session.md](plan-ios-first-session.md) 5b, 3b-3d |
+| A3. Stage 3: surfaceflinger, the composer and the display helper stopped (`display=drm`) | built | their anonymous memory (the start line names it; 150-300 MiB [guess]) and a lower headroom (their working set is in it) | built: under takeover + `display=drm` the switch stops surfaceflinger and the composer too and skips the display helper (`oneios_switch.sh`); the plan is [plan-ios-first-session.md](plan-ios-first-session.md) 5b, 3b-3d |
 | A4. zram's pool | none | the pool shrinks only as the kept services' swapped pages are freed (the stops) and by A1's compaction; a pool cannot be made smaller with pages in it (a `disksize` change needs a reset, which drops them). Writing its pages out needs a `backing_dev` (the start line prints it) | nothing more to build |
 | A5. logd's buffers, CMA, Samsung's RBIN | none | logd: in the process list; CMA pages take the memfd's movable pages, so no loss; RBIN: the start line's `Rbin*` keys say how much there is; no switch of this tree gives it back | measured only |
 | B1. The headroom (1,536 MiB, the host's swap-in floor of 2026-11-23) | `takeover-swappiness=N` (`keep`) | with a low swappiness the host drops page cache before it swaps the kept services, which is what the floor was; then the headroom can go down (Integrate's `ram-session-reserve` for the takeover, from a takeover boot's pressure and swap-in lines): 256-512 MiB [guess] | built, off |

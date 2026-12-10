@@ -845,7 +845,8 @@ The plug-in's own allow-list (the Metal stage) still applies beside this filter:
 - 0039's list file is named after the accelerator's `MetalPluginName`.
 - One line says whether `/System/Library/Extensions/OneiOSRadeonMetal.bundle/Info.plist` is visible through 0031's
   union. 0031's stage-5 check looks for `NativeAdrenoMetal.bundle` and the sealed `AGXMetalG18P.bundle`, which the
-  iPhone X image does not have, so on 20F66 its line says stage 3: mounted.
+  iPhone X image does not have, so on 20F66 0031 alone stops at stage 3; the fork's `0131` probe replaces the sealed name with
+  `AGXMetalA11.bundle` under `oneios-legacy-registered-ports=1` (the bundle the iPhone X image has), so the check can reach stage 5 there.
 
 In `kern_descrip.c`, 0031's dyld lines also name `OneiOSRadeon*` files.
 
@@ -922,8 +923,9 @@ The safe refusals:
 
 Everything below is built and host-tested; **nothing of it has run on an A56** (no A56 here, no qemu boot).
 
-**What ships.** The release's runtime carries the two A56 bundles beside the Adreno plug-in (`lib/guest/`,
-`runtime.json` `metal_a56`, staged by `build_package.rs` `metal_a56()`; release.sh builds them via
+**What ships.** The release's runtime carries the two A56 bundles beside the Adreno plug-in (`lib/guest/`, staged by
+`build_package.rs`'s `metal_a56()` under `METAL_AMD_DIR`; `runtime.json`'s `metal_a56` entry is written by
+`oneios-package`'s pack from the staged bundles; release.sh builds them via
 `oneios-tool build guest radeon`, or `--metal-amd-dir out/metal-amd`), and its
 `bin/oneios-tool` has `image a56-gpu-place`. The app (OneOS fork, `oneios` with `99a7b0e`, "oneios-a56-gpu-place")
 places them at Update the kernel.
@@ -931,7 +933,7 @@ places them at Update the kernel.
 **The taps** (the OneOS app, OneiOS page, on the A56 with the iOS 16.5 image it already has):
 1. **Get the runtime** (the new release): stages it, with `lib/guest/OneiOS*.bundle` and the new `bin/oneios-tool`.
 2. **Update the kernel**: builds kernel.kc on the phone from the release kernel the runtime names (for the GL half,
-   `xnu-...-5966e71ce2aa`, pinned since 2026-11-25; an older runtime names `181d8bf2d60a`: the Metal half only), then **Activate**.
+   `xnu-...-7343d382388a`, pinned since 2026-11-25 — the pin in `kernel/release-kernel.txt`, since updated from `5966e71ce2aa`; an older runtime names `181d8bf2d60a`: the Metal half only), then **Activate**.
    The activation runs `bin/oneios-tool image a56-gpu-place` on the 20F66 set and moves in `image/kernel.kc.gpuaddon`,
    the merged `overlay/userland/owner-trust.json` and `manifest.json`, with `image.sha256` and `image.ids` rewritten;
    the page then says "The A56's GPU addon (Metal and OpenGL ES for iOS 16.5) is in place too: ...". An iOS 27 set
@@ -942,10 +944,10 @@ places them at Update the kernel.
 3. **Switch to iOS 16.5**: xnuhost finds the addon, runs its amdgpu self-test, and turns the GPU path on.
 
 **On and off.** On: the addon in the set and `gpu=auto` (the `galaxy-a56` row's default) with the self-test passing;
-OpenGL ES for backboardd also needs the kernel to read `oneios-gpu-amd-gl` (`5966e71ce2aa` on). Off: `gpu=2d` in the
+OpenGL ES for backboardd also needs the kernel to read `oneios-gpu-amd-gl` (`7343d382388a` on). Off: `gpu=2d` in the
 image's `overlay/userland/xnuhost.conf` (2D, laid out as before); `boot-args-add=oneios-gpu-amd-gl=0` keeps backboardd
 on the CPU while apps keep Metal; Update the kernel's **Restore** puts back the set's previous owner-trust.json and
-addon (none before the first placing). A failed placing leaves the set as it was, the kernel activated, the session 2D.
+addon (none before the first placing). A failed placing before the moves leaves the set as it was (the kernel activated, the session 2D); a failure mid-move can leave it half-placed.
 
 **The proof, in order** (`a56 gpu: ...` in the update's receipt, then `xnuhost.log` with `oneios-tool log summary`,
 then iOS's log with `phone pull-log`):
@@ -1018,7 +1020,7 @@ on the 20F66 set's manifest and owner-trust, the app's parse, `gpuctl addon`) pa
 
 **Next, in order:**
 1. Done: v0.1.26, `scripts/release/release.sh 0.1.26 --metal-amd-dir out/metal-amd` (exit 0, 2026-11-25; [releases.md](releases.md)).
-2. A boot on an A56 (section 6's taps and proof lines).
+2. A boot on an A56 (section 6's taps and proof lines) — done 2026-11-29, recorded in section 7.
 3. Not done by owner's choice of this session: the licence rule change relayed on 2026-11-25 (code from repos with no
    stated licence) was refused by the permission check; the owner sets it in docs/references.md section 5 directly.
 
@@ -1060,12 +1062,12 @@ exposed why guest `radeonsi` screen creation failed:
    `gpu3d_amdgpu.rs` to report `Samsung Xclipse 540 (73a0)` for `FAMILY_XCLIPSE` and log `ext_rev` and `gfx M.N` on
    probe.
 4. **Lasting `stderr` diagnostic capture (`0005-oneios-radeonsi-screen.patch`, `air_metal.c`, `gl_core.c`):**
-   `oneios_radeonsi_screen_create` now captures Mesa's `stderr` during `radeonsi_screen_create` via a non-blocking
-   pipe whose write end is swapped in as the `stderr` `FILE*` for the call (`fdopen`, `setvbuf` unbuffered, then
-   `fclose`), not by `dup2`ing it onto fd 2: backboardd's profile's `syscall-unix` mask denies `dup2` (90) and a
-   violation is a SIGKILL (`OS_REASON_SANDBOX` 25 code 0xdd), which is what the A55's 2026-12-08 boot died of 4 ms
-   after the GATE line; it re-emits the text to `stderr`, forwards every non-vdrm line to `os_log`/`mesa_log`, and
-   returns the most specific `amdgpu:`/`radeonsi:` line in `why` (and therefore in `oneios-gpu-text` in `xnuhost.log`).
+   `oneios_radeonsi_screen_create` captures Mesa's `stderr` during `radeonsi_screen_create` (the capture is in the
+   `#ifndef HAVE_VDRM_DARWIN` build only — the Linux host-test path — and dup2s a non-blocking pipe onto fd 2,
+   then re-emits the text to `stderr` and forwards every non-vdrm line to `os_log`/`mesa_log`. On the Darwin build
+   `why` is `vdrm_darwin_last_error()` when set, else the generic 'screen initialization failed'. The guest-side point
+   stands: backboardd's profile's `syscall-unix` mask denies `dup2` (90) and a violation is a SIGKILL
+   (`OS_REASON_SANDBOX` 25 code 0xdd), which is what the A55's 2026-12-08 boot died of 4 ms after the GATE line.
 5. **Clean `nil` return on screen failure (`plugin/redwoodmetal.m`):** `OneiOSRadeonMetalDevice -initWithAcceleratorPort:`
    now releases itself and returns `nil` when `libOneiOSRadeonAir.dylib` or the `radeonsi` screen cannot be opened, so
    processes like `chronod` gracefully take their no-Metal path instead of crashing on a `(noGPUscreen)` stub.
