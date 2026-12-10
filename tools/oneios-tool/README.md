@@ -8,7 +8,7 @@ Builds emit phase changes, completed units, measured units per second, and a pha
 The guest builder uses
 metal2vulkan-rt by default. `--no-metal-rt` explicitly selects the legacy backend. Build commands skip test suites
 by default and still validate the artifacts they produce. `build image` and `image build` accept
-`--patch-fairplay DIR` and `--patch-sapd DIR` to include local materials in the new Data seed and overlay.
+`--patch-fairplay [DIR]` and `--patch-sapd [DIR]` to include local materials in the new Data seed and overlay.
 The sapd option enables the boot service without editing the OS launchd cache; on the addon path the store/AMS
 daemons load the Mescal hook from hosted patch 0124 (exec-time `DYLD_INSERT_LIBRARIES`, gated on the sapd
 enabled marker), not from the launchd cache. See docs/sapd.md.
@@ -58,6 +58,19 @@ runtime package; this does not change standard release defaults.
 cargo build --release --manifest-path tools/oneios-tool/Cargo.toml     # -> tools/oneios-tool/target/release/oneios-tool
 cargo test  --release --manifest-path tools/oneios-tool/Cargo.toml     # unit tests: synthetic data only, no Apple file
 tools/oneios-tool/tests/compare-all.sh [PART...]                       # every comparison below whose inputs are named (its header)
+```
+
+The standalone build subcommands (each also reachable through `build all`):
+
+```sh
+oneios-tool build fetch PROFILE [--indir DIR] [--list FILE] [--only NAME] [--source URL|FILE] [--keep-aea] [-j N]
+oneios-tool build kernel [--profile PROFILE] [--out NAME] [--crypto original|source] [--reference] [--no-prelink] [--kernel FILE]
+oneios-tool build runtime [--with-gunyah] STAGE | display OUT | gunyah [OUT] | --test
+oneios-tool build guest <all|metal|radeon|camera|compat|addon|metal-rt|sapd|fairplay> [--build DIR] [--out DIR] [--no-metal-rt] [per-action flags: --help]
+oneios-tool build image ... (same flags as `image build` below)
+oneios-tool build package [--with-gunyah] [all] VERSION | runtime [--with-gunyah] STAGE | phone-tool VERSION STAGE | catalogs STAGE
+oneios-tool build helpers [core|all|zsh|dropbear|host] [OUT_DIR] | --host [OUT_DIR]
+oneios-tool build kit VERSION [--out DIR] [--work DIR] [--sapd DIR] [--helpers DIR] [--jobs N]
 ```
 
 Rust 1.95 or newer (apk-info-zip 1.1.1 needs 1.95, macos-unifiedlogs 1.88; built with 1.98.0, and 1.99.1 on the Mac). Linux x86_64 (2026-11-12): clean build 1 min 20 s
@@ -1849,7 +1862,7 @@ the lists' new lines; the fetched members and the fetch's parts in INDIR stay (t
 A `pause` holds the fetch's transfer at once and the build between any two steps.
 
 ```sh
-oneios-tool image build PROFILE [--repo DIR] --indir DIR --out SET [--work DIR] [--no-fetch] [--source URL|FILE] [--resume] [--no-tweaks] \
+oneios-tool image build PROFILE [--repo DIR] [--indir DIR] [--out SET] [--work DIR] [--no-fetch] [--source URL|FILE] [--resume] [--no-tweaks] \
   (--kernel-kc|--kernel FILE | --no-kernel | --xnu XNU (--kb KB | --repo CHECKOUT) [--kernelcache FILE|-]) [--sums-list F] [--ids-list F] [--keep-work] [-j N] \
   [--pack|--no-pack] [--no-hook|--hook FILE [--os-root DIR] [--systemos-root DIR] [--app-root DIR]] [--seed tar|apfs] \
   [--vm-backend xnuhost|auto|kvm|gunyah] [--allow-hosted-kernel] [--patch-fairplay [DIR]] [--patch-sapd [DIR]] [--no-fairplay] [--no-sapd] \
