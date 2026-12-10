@@ -3,7 +3,7 @@
 Everything builds on a Linux x86_64 PC, iOS user-space code included (section 9); no Mac is needed. The runtime
 (section 4: xnuhost, the helpers, the phone tools, the package) also builds on a Mac, and its host tests run from
 the Mac in an arm64 Linux container. Long steps run in tmux with `scripts/bg.sh NAME CMD...` (log in `logs/NAME.log`, exit
-code in `logs/NAME.exit`, state with `scripts/bg.sh -s NAME`). tmux does not pass environment variables: put them
+code in `logs/NAME.exit`, state with `scripts/bg.sh -s NAME`). tmux does not pass environment variables (bg.sh forwards only `HOSTED_OUT`/`HOSTED_PATCH`/`HOSTED_SERIES`): put others
 inside the command (`scripts/bg.sh x env VAR=1 cmd`).
 
 Nothing of Apple's is ever committed or released: the IPSW parts, the image set and `kernel.kc` stay in `inputs/`
@@ -23,8 +23,8 @@ T=tools/oneios-tool/target/release/oneios-tool
 $T build all --profile 24B156
 ```
 
-`build all` fetches once, runs the kernel, guest, and core-helper lanes concurrently with the full available CPU
-allowance, packages the Android runtime once, then builds and packs the image. It reuses verified artifacts and
+`build all` fetches once, runs the input lanes (kernel, guest, helpers) concurrently with the full available CPU
+allowance, then packages the Android runtime and kit in a second wave, then builds and packs the image. It reuses verified artifacts and
 existing build caches. Camera, sapd, FairPlay, helpers, and Metal RT are on by default; test suites stay skipped.
 The package version defaults to the local-only `0.0.0-dev`. Useful standalone stages and opt-outs:
 
@@ -91,13 +91,13 @@ OS launchd cache intact and does not migrate an existing Data store.
 |---|---|---|
 | zstd, tmux, git, curl, patch | everything | `patch`: `runtime/xnuhost/drm2kgsl/build.rs` applies `runtime/xnuhost/drm2kgsl/patches` to a copy of drm2kgsl |
 | python3 | the kernel build only, for other projects' pinned scripts it runs (UniXNU's driver and its scripts, Droid-VM's `build-droidvm-gpu.py`, xnu-linux-toolchain's `iig`), and the Metal plug-in's (section 9). Nothing of this project is Python since 2026-11-21 | the host's |
-| Rust 1.88+ (`cargo`; rustup) with `rustfmt` and `clippy` | the runtime (section 4: the Cargo workspace `runtime/Cargo.toml`, [runtime/RUST.md](../runtime/RUST.md)); `tools/oneios-tool`: the kernel's board archives and build record (section 2), the kernel collection's build (section 3), the image tools and the phone workflow (section 10) | the build scripts run `cargo build --release --manifest-path tools/oneios-tool/Cargo.toml --target-dir tools/oneios-tool/target` (whatever `CARGO_TARGET_DIR` says) when the binary is missing or older than its sources (`scripts/lib/oneios-tool.sh`); `ONEIOS_TOOL=PATH` names a built one. Built with 1.98.0; needs a C compiler (`sha2`'s `asm`). The runtime and `oneios-tool build package` (which also builds oneios-tool for the phone) need `rustup target add aarch64-linux-android aarch64-unknown-none` (the phone's programs; the bare-metal task stub and test kernel) and `rustup component add rustfmt clippy` (the host tests' `lint` part); CI installs the same (`.github/scripts/setup-build.sh`) |
+| Rust 1.88+ for the runtime, 1.95+ for `oneios-tool` (`cargo`; rustup) with `rustfmt` and `clippy` | the runtime (section 4: the Cargo workspace `runtime/Cargo.toml`, [runtime/RUST.md](../runtime/RUST.md)); `tools/oneios-tool`: the kernel's board archives and build record (section 2), the kernel collection's build (section 3), the image tools and the phone workflow (section 10) | the build scripts run `cargo build --release --manifest-path tools/oneios-tool/Cargo.toml --target-dir tools/oneios-tool/target` (whatever `CARGO_TARGET_DIR` says) when the binary is missing or older than its sources (`scripts/lib/oneios-tool.sh`); `ONEIOS_TOOL=PATH` names a built one. Built with 1.98.0; needs a C compiler (`sha2`'s `asm`). The runtime and `oneios-tool build package` (which also builds oneios-tool for the phone) need `rustup target add aarch64-linux-android aarch64-unknown-none` (the phone's programs; the bare-metal task stub and test kernel) and `rustup component add rustfmt clippy` (the host tests' `lint` part); CI installs the same (`.github/scripts/setup-build.sh`) |
 | clang (stock, recent) | the kernel; the host tests' build of drm2kgsl's C (`runtime/xnuhost/drm2kgsl/build.rs` takes `$CC`, else `cc`) | the kernel build uses stock clang plus xnu-linux-toolchain's ld64 (set up by the kernel scripts, no root) |
 | libdispatch with BlocksRuntime (Linux only) | the kernel's toolchain (cctools' ld64) | Arch: `libdispatch` (6.2.2 on the PC of 2026-11-12: `/usr/include/dispatch`, `/usr/lib/libdispatch.so`, `libBlocksRuntime.so`); Debian/Ubuntu: `libdispatch-dev libblocksruntime-dev`. Without it `kernel/linux/setup-toolchain.sh` stops and no kernel builds. Also git, cmake, make, flex, bison, autoconf, automake, pkg-config ([kernel/README.md](../kernel/README.md)) |
 | Android NDK 28.2 | xnuhost, the helpers, the phone tools | `$HOME/Android/Sdk/ndk/28.2.13676358` (Linux), `$HOME/Library/Android/sdk/ndk/28.2.13676358` (macOS), or `$NDK` / `$ANDROID_NDK_ROOT` / `$ANDROID_NDK_HOME` (the runtime scripts' order: `$NDK`, else `$ANDROID_NDK_ROOT`, else `$ANDROID_NDK_HOME`; `build package` itself reads `ANDROID_NDK_ROOT`, then `NDK`, then `ANDROID_SDK_ROOT`, then the default path) |
 | Android SDK build-tools (`d8`) and a JDK (`javac`) | the display helper's dex | the newest `build-tools/*/d8` beside the NDK's SDK; on a Mac the Homebrew JDK 17 (`brew install openjdk@17`), elsewhere `javac` from `PATH` |
 | Apple's `container` 1.7.1 (Mac only) | the runtime's host tests from a Mac | `brew install container`, then `container system start`; `runtime/host-tests.sh`, section 4 |
-| apfs-fuse (Linux only) | reading the volumes for the Data seed and the hook | github.com/sgan81/apfs-fuse; read-only, no root. On macOS `hdiutil` does it, no root (section 1) |
+| (no apfs-fuse/hdiutil needed by default) | the image build reads volumes with its own APFS reader; apfs-fuse/`hdiutil` mounts only for an external hook or custom roots | on macOS `hdiutil` attaches read-only for those paths (section 1) |
 | qemu-user (`qemu-aarch64`) | booting xnuhost and the kernel on the PC; the test kernel's boots of the host tests (`runtime/xnuhost/check-arm64.sh`) | not needed on an arm64 Linux host |
 | mksh, dash (optional) | testing the phone scripts the way Android runs them | |
 | gh | releases | |
@@ -228,7 +228,7 @@ longer write Python's bytes (serde_json, the `tar` and `plist` crates): the same
 `5406d527...` (the same entries; [image-format.md](image-format.md) section 5), `kernel.kc` `276aadac...` as before.
 
 **On macOS** the commands are the same and need no `sudo`. The fetch decrypts with `oneios-tool image aea-decrypt` (the macOS `ipsw` release until 2026-11-21). The
-image build attaches the three images with `hdiutil` (read-only, owners ignored) and reads the owners of
+image build reads the images with its own APFS reader (`hdiutil` attaches only for an external hook or custom roots) and reads the owners of
 `/private/var` from the OS image's own APFS records (image-format.md section 8). Tools: Homebrew's `zstd`, and
 `uv pip install --python "$(command -v python3)" pyyaml mako meson` for section 9. Run on the Mac on 2026-11-12:
 the fetch took 62 minutes (10.6 GiB at about 3 MB/s, then both decryptions), the image build 2 minutes with the
@@ -326,12 +326,7 @@ scripts/bg.sh kernel-hosted env HOSTED_OUT=me kernel/build-hosted.sh
   changes): `XNU_FILESET_REFERENCE=1` in the build's command. It lands next to the kernel as
   `out/kernel/current-hosted-me/reference.macho` (see [kernel/prelink/README.md](../kernel/prelink/README.md)).
 - The build also makes the hosted board's archives from `kernel/patches/oneios-hosted/`, each by `oneios-tool kernel gen NAME`
-  (section 10; the script builds the tool first when it is missing or stale, so the kernel build needs Rust): the disks (`storage`), the
-  virtio GPU (`gpu`), software AES (`aes`), the speaker and microphone (`audio`: UniXNU-droidvm's virtio-snd and
-  IOAudio2Devices from `external/UniXNU-droidvm`), the video encoder (`codec`: UniXNU-droidvm's virtio-media transport
-  and VideoToolbox paravirtualization driver, from the same checkout) and the display (`display`: needs `external/NativeMobileDisplay` and
-  `external/UniXNU-droidvm` from `scripts/setup/get-references.sh`; its input for another kernelcache is remade with
-  `oneios-tool kernel port-legacy-display`).
+  (section 10; the script builds the tool first when it is missing or stale, so the kernel build needs Rust): twelve archives: `storage`, `board`, `aes`, `keystore`, `fairplay`, `net`, `hid`, `audio`, `codec`, `baseband`, `gpu`, `display` (audio/codec/display pull from `external/UniXNU-droidvm` / `external/NativeMobileDisplay` via `scripts/setup/get-references.sh`; the display's input for another kernelcache is remade with `oneios-tool kernel port-legacy-display`).
 - The VM kernel (non-hosted, native-EL1 virtio XNU, `oneios_defconfig` without `CONFIG_XNU_HOSTED=y`, not used by
   `xnuhost`): `scripts/bg.sh kernel kernel/build-linux.sh` (or `kernel/build-macos.sh` on a Mac), or the isolated
   native VM wrapper for unlocked `/dev/kvm` (primary) and `/dev/gunyah` (Snapdragon workaround) hosts:
@@ -386,19 +381,19 @@ licences").
 
 ```sh
 scripts/bg.sh prelink env KERNEL=out/kernel/current-hosted-me/xnu.macho REFERENCE=out/kernel/current-hosted-me/reference.macho kernel/prelink/build.sh
-# -> out/kernel/24A446/kernel.kc (about 94 MB), kernel.kc.hashes, kernel.kc.build.json, kernel.kc.prelink.json,
+# -> out/kernel/$BUILD/kernel.kc (default BUILD=24B156; about 94 MB), kernel.kc.hashes, kernel.kc.build.json, kernel.kc.prelink.json,
 #    kernel.kc.binds.json
 ```
 
 Linux and macOS. The steps are `oneios-tool prelink` (section 10); the script builds the binary when it is missing or
 older than its sources, so Rust is a prerequisite (section 0). No `python3` or `llvm-nm` is needed; LLVM's `llvm-mc`
-only with `X18=1` (on a Mac Homebrew's keg-only `llvm`, which the script puts on `PATH`). The input is `out/kernel-inputs/24A446/kernelcache.macho` (section 1:
+only with `X18=1` (on a Mac Homebrew's keg-only `llvm`, which the script puts on `PATH`). The input is `out/kernel-inputs/$BUILD/kernelcache.macho` (default `24B156`; section 1:
 `scripts/image/kernel-inputs.sh`). It also writes `kernel.kc.hashes` (the 1 MiB chunk list of
 [image-format.md](image-format.md)). On the M4: 46 s cold, 19 s with the pairing reused; 94,109,696 bytes, 92
 original functions on the stub and 9 data unpaired (with the reference).
 
 **The build fails** when the audit step (`oneios-tool prelink audit`) finds a kext import that is not bound as
-`kernel/prelink/pairs-24A446.json` says, or that is on the stub without a reason in `kernel/prelink/stubs-24A446.json`
+`kernel/prelink/pairs-$BUILD.json` says, or that is on the stub without a reason in `kernel/prelink/stubs-$BUILD.json`
 (it prints each one). A kernel that renames or drops a listed function, or a new root kext, needs its pairs reviewed
 into those lists first (kernel/prelink/README.md, "Known-good pairs").
 
@@ -462,7 +457,7 @@ and `runtime/package/test.sh` checks the packing and the refusals. Without it th
 (`crt-static`; target dir `runtime/target/android-static`: `xnuhost` and `gpuctl` of the `xnuhost` crate; `bridgectl`,
 `wifictl`, `brightctl`, `batteryctl`, `thermalctl`, `sensorctl`, `simctl` of `onebridges`; `cellctl` of `onecell`) and the dynamic ones that call Android's libraries
 (`runtime/target/android`: `oneios-audio` of `onebridges`, `oneios-camera` and `camctl` of `onecamera`,
-`oneios-encoder` and `encctl` of `oneencoder`), then `oneios-tool build runtime display` (`oneios-display`,
+`oneios-encoder` and `encctl` of `oneencoder`, `oneios-drm-blit`), then `oneios-tool build runtime display` (`oneios-display`,
 `displayctl`, `liboneios-display.so`, `oneios-display.dex`) and copies `runtime/bridges/net/oneios-net.sh`; every
 program is stripped with the NDK's `llvm-strip` into `STAGE/bin`. The two target dirs keep the two builds from
 rebuilding each other. `xnuhost`'s Rust build script builds the task stub and links its
@@ -501,7 +496,7 @@ the file beside it is the same; `.github/scripts/check-phone-tool.sh VERSION` do
 `external/virglrenderer` (`scripts/setup/get-references.sh virglrenderer`) must be there before a build that goes to
 the phone: without it xnuhost and gpuctl build with the 2D GPU only and say so at run time ([releases.md](releases.md)).
 Since 2026-11-22 `runtime/build.sh STAGE` (and so `oneios-tool build package`) **refuses** to build a stage without it (`build:
-no GPU renderer: .../external/virglrenderer/src/drm/drm2kgsl is missing`, exit 1; when `external` is a link whose target
+no GPU renderer: ... is missing` (it checks `drm2kgsl_renderer.c`), exit 1; when `external` is a link whose target
 is gone it says so); `XNUHOST_2D_ONLY=1` builds the 2D-only xnuhost on purpose, `VIRGL=DIR` names another checkout.
 Ported from `YumikoHayamato/OneiOS` (b7efdea): there `external` was a link into a tmpfs that a reboot emptied, a
 runtime came out 2D-only without a word, and an S25 Ultra session drew iOS on the CPU. Without the checkout
@@ -519,6 +514,8 @@ checks still run there.
 | `workspace` | `cd runtime && cargo test --workspace --locked`: every crate's tests. drm2kgsl's and the stand-in KGSL scenarios when `external/virglrenderer` is there (the memory ones need `/dev/udmabuf`); the binder tests on a binderfs in a user namespace (`runtime/bridges/hal/binderfs.rs`; they print "skipped" where the kernel has none); the encoder's stand-in streams decoded by `ffmpeg` when it is there |
 | `lint` | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `lint-android` | only with the NDK: `cargo clippy --workspace --all-targets --locked --target aarch64-linux-android -- -D warnings` |
+| `thermal-cap` | the thermal cap policy tests |
+| `display-link-policy` | the display link policy tests |
 | `boot` | only with `QEMU=1` (skipped by default since 2026-11-24: the phone is the test, CLAUDE.md): `env -u QEMU runtime/xnuhost/check-arm64.sh smoke check` (when the NDK is there; `QEMU` there is a qemu binary and is used only when executable, so `QEMU=1` never reaches it as one): the vCPU machinery alone, then the static Android xnuhost booting the Rust test kernel three times, under qemu-aarch64 on an x86_64 PC, as it is on an arm64 host |
 | `port` | `sh scripts/port/test-verify-host.sh` (the read-only phone preflight against stand-in phones) |
 | `net-script` | `sh runtime/bridges/net/test-oneios-net.sh`: the tap's net script against stand-in `ip`/`iptables` (up builds only our selector's rules; down removes only ours) |
@@ -528,8 +525,8 @@ checks still run there.
 
 A part that ends with exit 0 but skipped something shows the first "skipped" line. The exit code is 1 when a part
 failed. `runtime/tests/host.sh` is the shorter set CI runs (CI runs every executable `*/tests/host.sh`): the
-`workspace` and `lint` parts and `check-arm64.sh smoke check` when the NDK and `qemu-aarch64` are there (skipped with a
-line otherwise). Other host tests: `userland/tests/host.sh` (the guest helpers' C, built for this machine).
+`return-chord`, `workspace` (incl. eUICC fixture) and `lint` parts, Android clippy when the NDK is there, and
+`check-arm64.sh smoke check` when the NDK and `qemu-aarch64` are there (skipped with a line otherwise). Other host tests: `userland/tests/host.sh` (the guest helpers' C, built for this machine).
 `scripts/image/tests/run.sh` (the Python image tool's tests) was deleted with that tool on 2026-11-21.
 
 ### Shared objects: the link rule and the NEEDED check
@@ -760,7 +757,7 @@ tests.
 
 The Android binary runs on the PC under qemu's user-mode emulator; its system calls go to the PC's Linux kernel.
 The iOS boots recorded in this section were of the C xnuhost; the Rust xnuhost has booted the test kernel under qemu
-(section 4, `check-arm64.sh`), and no iOS boot of it, on the PC or the phone, is recorded yet.
+(section 4, `check-arm64.sh`), and the Rust phone boot of 2026-11-23 is recorded above (line 420).
 
 ```sh
 mkdir -p out/run/data out/run/session
@@ -785,7 +782,7 @@ sched_preemption_disable_debug_mode=0 wdt=-1 sheng-smp=1 oneios-data-wait=3000" 
   splits the give-back's time (`give-back time T ms: lock waits ..., host calls ...; on a CPU U ms; per MiB ...`);
   `oneios-free-report-run=1 oneios-free-report-batch=64` gives back the way 0058 did, and
   `oneios-free-report-stress=1 oneios-free-report-hysteresis=1` makes a PC boot give back all the time (how 0066 was
-  measured). xnuhost's second `memory:` line says how much of the guest's RAM the PC itself swapped out. Since fix-ram-locked (2026-11-15) the RAM is held fixed and locked by default ([booter.md](booter.md) 2.2, "Fixed RAM": prefaulted on a thread, `mlock`ed, no give-back); on this PC the `mlock` fails at the first step with ENOMEM (RLIMIT_MEMLOCK 8 MiB, not root), so nothing is prefaulted and the RAM is faulted in as iOS uses it, which the log says (`not locked (mlock: Out of memory), so not prefaulted`); free pages are still not given back. `--set ram-giveback=1` is 0058's way (free pages given back, as before 2026-11-15).
+  measured). xnuhost's second `memory:` line says how much of the guest's RAM the PC itself swapped out. Since fix-ram-locked (2026-11-15) the RAM is held fixed and locked by default ([booter.md](booter.md) 2.2, "Fixed RAM": prefaulted on a thread, `mlock`ed, no give-back); on this PC the `mlock` fails at the first step with ENOMEM (RLIMIT_MEMLOCK 8 MiB, not root), so nothing is prefaulted and the RAM is faulted in as iOS uses it, which the log says (actual wording in `session/memory.rs`); free pages are still not given back. `--set ram-giveback=1` is 0058's way (free pages given back, as before 2026-11-15).
 - `oneios-data-wait=3000`: under qemu the first boot spends minutes re-deriving the shared cache's 4 KiB code
   hashes (emulated SHA); the committed default (300 s) is for the phone.
 - `hosted_mapcheck=1` (boot argument, debugging only): the kernel records every page it maps into and unmaps
