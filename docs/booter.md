@@ -279,12 +279,12 @@ A port of DarwinBoot with no firmware under it (C until 2026-11-23, now the crat
   `_tier2` 15, `_tier3` 20 and `kern.io_throttle_window_tier3` 100 ms; the hosted disks answer DKIOCISSOLIDSTATE 0, so
   XNU had used its rotating-disk table, 40/85/200 ms periods in 25/100/500 ms windows, `docs/userland.md` 11),
   `/options`, `/product` (copied from the identity tree, minus exclaves; APPLE2 and MTL2,2 of `graphics-featureset-fallbacks`
-  only with `astc=0`, `Machine::astc`, 2026-11-25; `artwork-scale-factor` is the UI scale), `/buttons`, `/bluetooth`, `/arm-io` with the GICv3, `wlan`, `uart0` and one node per virtio window
+  kept only with `astc=1` (`Machine::astc`, 2026-11-25); `artwork-scale-factor` is the UI scale), `/buttons`, `/bluetooth`, `/arm-io` with the GICv3, `wlan`, `uart0` and one node per virtio window
   under the names and `compatible` strings UniXNU's drivers match; `/chosen/xnuhost` for a hosted kernel.
   **The cameras (2026-11-22, `Machine::cameras`, only with an `oneios,camera` device):** `/arm-io/isp` with
   `camera-rear` = 1 when the camera helper lists a back camera (wide, ultra-wide or a telephoto) and `camera-front` = 1
   when it lists the front one (u32, the iPhone18,2's values; no `compatible`, no `device_type`: no driver matches it),
-  an empty `/product/camera`, and `/product unique-model` = `Machine::unique_model` (xnuhost's `camera-model=`;
+  `/product/camera` (`flash` = 1 when a rear camera is listed; empty with front only), and `/product unique-model` = `Machine::unique_model` (xnuhost's `camera-model=`;
   None: an identity tree's own value, else `machine::CAMERA_MODEL` "ONEIOSV54AP"; the C's `xl_machine.unique_model` and
   `XL_CAMERA_MODEL`; "V54AP" from 2026-11-22 to
   2026-11-23, which stopped all audio: [hardware.md](hardware.md) 7). What 24A446's libMobileGestalt reads them for: `rear-facing-camera` = isp `camera-rear`,
@@ -394,8 +394,10 @@ multiple of 2 MiB away from the link base, which is the slide the kernel finds w
   (`0x08000000..0x0b000000`), so a device register's physical address is also its pointer and every access
   traps.
 - **What follows the RAM's size** (checked for `ram=auto` by the test kernel, `check-arm64.sh check`'s second boot): the
-  window is the RAM less the boot framebuffer and the GPU's pool (8 MiB, the renderer's response buffers; fixed: the
-  GPU's blobs are guest pages, udmabufs of the window, and grow with it); `boot_args.memSize`, `/chosen dram-size` and
+  window is the RAM less the boot framebuffer, the GPU's pool (8 MiB when 3D runs, 0 in 2D/early-2D; the
+  renderer's response buffers; fixed: the
+  GPU's blobs are guest pages, udmabufs of the window, and grow with it) and the media pool when the encoder is
+  on; `boot_args.memSize`, `/chosen dram-size` and
   `xh_info.ram_size` all name the window; `kern.maxvnodes` in `/defaults` is the window / 64 KiB + 1024. The kernel's
   own range below starts at the next GiB after the RAM, so a larger guest leaves it less: 102 GiB with 9.5 GiB of RAM
   (107 GiB with 4 GiB). XNU sizes its zone map and its kernel ranges from `memSize` inside that range. Run on the PC (2026-11-12, the
@@ -988,7 +990,8 @@ it is `runtime/abi/src/stub.rs`, shared by the stub and xnuhost.
   `droidvm-timebase-hz=24000000` (unless already set or `=0`), scales HID timestamps (`guest_counter()` /
   `guest_timebase_hz()`), and handles `MACH_ARM_TRAP_ABSTIME` (`-3`) and `MACH_ARM_TRAP_CONTTIME` (`-4`) inside the
   seccomp `SIGSYS` stub fast-path (`XsConfig.timebase_num/den`, exact 5/4 rational scaling matching XNU's
-  `droidvm_virtual_timebase()`), logging `timebase: 19200000 Hz host -> 24000000 Hz guest (5/4)` at boot.
+  `droidvm_virtual_timebase()`), logging `timebase: 19200000 Hz host -> 24000000 Hz guest (5/4;
+  droidvm-timebase-hz=24000000, stub fast-path on)` at boot.
   Apple's `libsystem_kernel` loads the trap number with a 32-bit `movn w16, #2/#3` (x16 = `0xffff_fffd`), and XNU's
   `handle_svc` reads it as `(int32_t)x16`; the stub's old 64-bit compare never matched, so the fast path never fired.
   The stub now compares `(int32_t)x16` **on non-PAC hosts only** (`non_pac_emu != 0`, e.g. the Mi A3; owner's call
@@ -1203,7 +1206,8 @@ store of a word in the shared trap page and, when the other side sleeps, a futex
   `47–64%` → `12–25%`, active scroll `45–49 fps` with `p50 10.5 ms`, touch read avg `48–86 µs`, Wi-Fi ring-full drops
   `4` → `0`) and all matching asymmetric-prime Qualcomm flagship rows (`galaxy-s23`, `galaxy-s25`, `galaxy-s25-plus`,
   `galaxy-s25-ultra`, `galaxy-s26`, `galaxy-s26-ultra`), while `galaxy-s26-exynos` enables `ONEIOS_CPU_FAST_FIRST=1`
-  (no Qualcomm `core_ctl` on Exynos), and `galaxy-s25-ultra` also keeps `ONEIOS_CPU_ALL_P=1`. Explicit opt-out via
+  (no Qualcomm `core_ctl` on Exynos), and `galaxy-s25`, `galaxy-s25-plus` and `galaxy-s25-ultra` also keep
+  `ONEIOS_CPU_ALL_P=1`. Explicit opt-out via
   `cpu-fast-first=0` / `cpu-pin-core-ctl=0` or `ONEIOS_CPU_FAST_FIRST=0` / `ONEIOS_CPU_PIN_CORE_CTL=0` overrides the
   device default cleanly.
 - **Wakes only for a sleeper.** Each side says when it sleeps (`host_sleeping`, `task_sleeping` in the trap page) and
@@ -1764,7 +1768,7 @@ hash uses the CPU's SHA-256 instructions when `AT_HWCAP` has `HWCAP_SHA2` (`is_a
 measured on the phone.
 
 The bridges are linked in (the crates `onebridges`, `onecamera`, `oneencoder`; `src/session/bridges.rs` sets them up) and come after the GPU in the window order: `bridge`, `net`,
-`virtio-snd`. They are on in a takeover session and off in `--mode bench` (`--set bridges=0|1`). With them,
+`virtio-snd`, then camera and media when present. They are on in a takeover session and off in `--mode bench` (`--set bridges=0|1`). With them,
 `/cpus` gets the host's cluster types (E vCPUs first), each vCPU thread is put on one host CPU of its cluster
 (`cpu-pin=1`, section 2.6a; `cpu-pin=0`: any CPU of its cluster), and so is the iOS thread a vCPU runs (when the vCPU
 changes). The speaker's output latency (since 2026-11-15, fix-audio-latency): once virtio-snd has the AAudio helper,
@@ -1835,8 +1839,9 @@ made-up radio for a boot with no phone (it also works with the bridges off): two
 WPA2" (passphrase `password`), that the guest can scan and join, and no frames (`runtime/bridges/wifi/sim.rs`).
 A bridge whose Linux side is missing logs one line and is left out. At a stop the motor is stopped, the Wi-Fi
 bridge leaves its network and gives wlan0's settings back (`wlan::close`), and with `wifi=tap`
-`bin/oneios-net.sh down` removes the tap's rules. Every virtio node carries its SPI as `interrupts` and as
-`droidvm,intid` (the name UniXNU-droidvm's transports read).
+`bin/oneios-net.sh down` removes the tap's rules. Every virtio node carries its SPI (32 + its index) as
+`droidvm,intid` only — never `interrupts` (the tree has no interrupt-controller node, and IOKit's interrupt walk
+would climb parents forever looking for one); the name UniXNU-droidvm's transports read.
 
 Where UniXNU's RamBlock keeps the Data seed in RAM and changed pages in a store window, xnuhost has
 Linux's page cache and a sparse file: the store is a raw image.
