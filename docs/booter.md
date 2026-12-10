@@ -281,11 +281,10 @@ A port of DarwinBoot with no firmware under it (C until 2026-11-23, now the crat
   `/options`, `/product` (copied from the identity tree, minus exclaves; APPLE2 and MTL2,2 of `graphics-featureset-fallbacks`
   kept only with `astc=1` (`Machine::astc`, 2026-11-25); `artwork-scale-factor` is the UI scale), `/buttons`, `/bluetooth`, `/arm-io` with the GICv3, `wlan`, `uart0` and one node per virtio window
   under the names and `compatible` strings UniXNU's drivers match; `/chosen/xnuhost` for a hosted kernel.
-  **The cameras (2026-11-22, `Machine::cameras`, only with an `oneios,camera` device):** `/arm-io/isp` with
+  **The cameras (2026-11-22, `Machine::cameras`, only with the camera helper spawned; the gate is the helper, not a successful `oneios,camera` slot):** `/arm-io/isp` with
   `camera-rear` = 1 when the camera helper lists a back camera (wide, ultra-wide or a telephoto) and `camera-front` = 1
   when it lists the front one (u32, the iPhone18,2's values; no `compatible`, no `device_type`: no driver matches it),
-  `/product/camera` (`flash` = 1 when a rear camera is listed; empty with front only), and `/product unique-model` = `Machine::unique_model` (xnuhost's `camera-model=`;
-  None: an identity tree's own value, else `machine::CAMERA_MODEL` "ONEIOSV54AP"; the C's `xl_machine.unique_model` and
+  `/product/camera` (`flash` = 1 when a rear camera is listed; empty with front only), and `/product unique-model` = `Machine::unique_model` (xnuhost always sets it from `camera-model=`, default `machine::CAMERA_MODEL` "ONEIOSV54AP"; the identity-tree/`None` path is unreachable in camera boots; the C's `xl_machine.unique_model` and
   `XL_CAMERA_MODEL`; "V54AP" from 2026-11-22 to
   2026-11-23, which stopped all audio: [hardware.md](hardware.md) 7). What 24A446's libMobileGestalt reads them for: `rear-facing-camera` = isp `camera-rear`,
   `front-facing-camera` = isp `camera-front`, `still-camera` (Camera.app's `SBAppTags`; SpringBoard shows the app
@@ -391,10 +390,10 @@ multiple of 2 MiB away from the link base, which is the slide the kernel finds w
   loop shows it until the guest presents a frame of its own (not later: from then on the frames are the guest's). The guest's display driver maps it too (`kernel_map` takes any page of
   the RAM file; kernel `0020`) and presents it itself through the virtio GPU.
 - The board's device windows are a `PROT_NONE` reservation at their physical addresses
-  (`0x08000000..0x0b000000`), so a device register's physical address is also its pointer and every access
-  traps.
+  (`0x08000000..0x0b000000`) when those addresses are free in this process, so a device register's physical address is also its pointer and every access
+  traps; when the physical reservation fails, the reservation lands elsewhere and the `io_map` host call / `xh_info.io_virt` say where (`mem.rs`).
 - **What follows the RAM's size** (checked for `ram=auto` by the test kernel, `check-arm64.sh check`'s second boot): the
-  window is the RAM less the boot framebuffer, the GPU's pool (8 MiB when 3D runs, 0 in 2D/early-2D; the
+  window is the RAM less the boot framebuffer, the GPU's pool (8 MiB when the config selects the 3D pool — decided before the renderer answers, 0 in 2D/early-2D; the
   renderer's response buffers; fixed: the
   GPU's blobs are guest pages, udmabufs of the window, and grow with it) and the media pool when the encoder is
   on; `boot_args.memSize`, `/chosen dram-size` and
@@ -2804,7 +2803,7 @@ The Rust runtime (2026-11-23, branch `rust-runtime`; every C test was ported wit
 
 | Test | Where it runs | Result |
 | --- | --- | --- |
-| `cd runtime && cargo test -p xnuloader` (`runtime/loader/tests/loader.rs`) | PC | every case of the C `test_loader.c` (193 checks) in 11 tests, plus the Makefile's `xnuloader-inspect` checks and a `mkkernel` run, pass; against the C loader on two refused kernelcaches the output and exit codes were byte-identical |
+| `cd runtime && cargo test -p xnuloader` (`runtime/loader/tests/loader.rs`) | PC | every case of the C `test_loader.c` in 22 tests (15 in `tests/loader.rs`, 7 in `machine.rs`; 193 checks at the dated record), plus the Makefile's `xnuloader-inspect` checks and a `mkkernel` run, pass; against the C loader on two refused kernelcaches the output and exit codes were byte-identical |
 | `cd runtime && cargo test -p xnuhost` (unit tests beside each module: `src/*/tests.rs`, `#[cfg(test)]`) | PC (x86_64; `cpu.rs` and `task.rs` with their stand-ins) | 73 pass (commit `8c56fa5`); the 3D renderer's stand-in-KGSL scenarios need `external/virglrenderer` and the memory ones `/dev/udmabuf` |
 | `cd runtime && cargo test -p xnuhost-abi` (`runtime/abi/tests/headers.rs`) | PC | the Rust mirrors of `hostcall.h`, `free_report.h`, `free_report_runs.h` agree with the C headers (every constant, size and offset), and the kernel's copies are the same files |
 | `runtime/xnuhost/check-arm64.sh smoke check` | the static Android xnuhost under `qemu-aarch64` (natively on arm64 Linux) | `smoke`: the vCPU machinery alone passes; `check`: the Rust test kernel's five boots pass (`TESTKERNEL: all passed` with 3 vCPUs and 256 MiB, `ram=auto` 1024 MiB held (1280 where the lock can work), the restart loop's exit 3 after 9 starts, a SIGUSR1 from outside in `testkernel-hold`: the `xnuhost !! fatal signal 10 (SIGUSR1)` line and status 138, not SIGABRT, which qemu-aarch64 11 takes itself; and the task trim with `task-trim-idle=1` and `testkernel-trim`: after 4 s idle the task faults at its pc and then at its data page, filled it reads the page as the kernel left it, and xnuhost says `tasks: trim: the first`) |
