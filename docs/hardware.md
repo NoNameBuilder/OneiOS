@@ -3715,7 +3715,7 @@ Apple's own plug-in loader.** The kernel publishes `AppleH9CamIn`; for that clas
 `/System/Library/MediaCapture/H9ISP.mediacapture` and makes every device with its `H9ISPCaptureDeviceCreate`; that
 file is our plug-in, shown there by hosted 0056 over the seed's folder (since 0090 the boot addon carries it, no
 new seed); it reads frames through AppleH9CamIn's user
-client, which `cameracaptured`'s sandbox allows. Two CMCapture methods are replaced in the plug-in (the
+client, which `cameracaptured`'s sandbox allows. Five groups of CMCapture methods are replaced in the plug-in (the SmartStyle getters, format-failure naming, pocket-detection off, responsive-shutter off, output-colour learning in `OneiOSCamera.c` — at the 2026-11-12 writing only the
 SmartStyle getters, `OneiOSCamera.c`); the rest of CMCapture is Apple's. Details and the log lines the
 next session must show: `userland/camera/README.md`. The host side's first phone run (camctl, NDK back end, 2026-11-11):
 the cameras are listed and one opens, no frame arrived; the cause is fixed in the code and the fix has not run on
@@ -3853,7 +3853,7 @@ entry: false); 9ae1f0c's `unique-model` "V54AP" gave "V54", found in `V53-V54`.
 **Fix (built and host-tested on the laptop, not run on the phone):**
 - The loader's `/product unique-model` with the cameras is `CAMERA_MODEL` "ONEIOSV54AP" since 2026-12-10
   (`runtime/loader/src/machine.rs`,
-  `Machine::unique_model` for `camera-model=`; the C's `XL_CAMERA_MODEL` in `machine.c`), in no entry of either table, so AVGestalt answers every key as with no name and
+  `Machine::unique_model` for `camera-model=`; `CAMERA_MODEL` in `machine.rs` (the C's XL_CAMERA_MODEL/machine.c are gone — Rust only)), in no entry of either table, so AVGestalt answers every key as with no name and
   VirtualAudio builds no webcam subport. Before 2026-12-10 it was "OneiOSAP", which has no digit and made
   `CommCenter` abort on 24B156 ("The model name and CommCenter" below). xnuhost's **`camera-model=NAME`** (`xnuhost.conf` or `--set`; 3-15 letters and
   digits ending in "AP"; `docs/booter.md`) chooses another: `camera-model=V54AP` is the name of 9ae1f0c, for an A/B
@@ -3881,7 +3881,7 @@ entry: false); 9ae1f0c's `unique-model` "V54AP" gave "V54", found in `V53-V54`.
   "ONEIOSV54AP" by default (it was "OneiOSAP" until 2026-12-10), `camera-model=V54AP` with its 6 bytes and another identity, back to the default identity;
   `machine_identity_tree`: an identity's own name kept, `camera-model=` over it). xnuhost's `camera-model=` setting
   feeds `Machine::unique_model` (`runtime/xnuhost/src/session/bridges.rs` `camera_identity`, with the camera-vm=
-  part: `config::boot_args_hide_vmm_add`; the C's `config.c` and `main.c`); `cargo test -p xnuhost config::` (`image_set_settings`:
+  part: `config::boot_args_hide_vmm_add`; the Rust `config::camera_model_ok` and `session/bridges.rs`'s `camera_identity` (the C's config.c/main.c are gone)); `cargo test -p xnuhost config::` (`image_set_settings`:
   `camera-model=` and `camera-vm=` from the image set's `xnuhost.conf`, the command line winning;
   `boot_argument_helpers`: every case of the C's owner-hide-vmm add and the camera-model names refused). Not run
   on the phone.
@@ -4001,11 +4001,11 @@ with no error.
 
 | Part | Where | State |
 |---|---|---|
-| Helper process `bin/oneios-camera`: opens a camera, NV12 frames with the sensor's time into a memfd ring | `runtime/bridges/camera` | built for Android; 131 host checks with a test picture; on the phone: the list and the open work, no frame yet (above) |
+| Helper process `bin/oneios-camera`: opens a camera, NV12 frames with the sensor's time into a memfd ring | `runtime/bridges/camera` | built for Android; host checks with a test picture; on the phone: the list and the open work, no frame yet (above) |
 | xnuhost: the helper's socket and ring, the `oneios,camera` virtio device (`/arm-io/camera`, `DeviceKind::Camera`) | `runtime/bridges/camera` (the crate `onecamera`, linked statically), `runtime/xnuhost/src/session/bridges.rs` | linked into xnuhost; the device tested on xnuhost's transport against a guest of plain memory |
-| Kernel: the transport and `/dev/oneios-camera` (the `NCFRAME1` layout of iOSPlus10's and HakiOS's node, NV12); `AppleH9CamIn` and its user client (the same session) | `drivers/camera` | compiles with the kernel's records, in the `HOSTED_OUT=cam` kernel; 37 host checks of the pure parts; on the phone (2026-11-12) the transport came up with 3 cameras; the service not run |
+| Kernel: the transport and `/dev/oneios-camera` (the `NCFRAME1` layout of iOSPlus10's and HakiOS's node, NV12); `AppleH9CamIn` and its user client (the same session) | `drivers/camera` | compiles with the kernel's records, in the `HOSTED_OUT=cam` kernel; 45 host checks of the pure parts (`drivers/camera/README.md`); on the phone (2026-11-12) the transport came up with 3 cameras; the service not run |
 | Kernel: the plug-in's folder over `/System/Library/MediaCapture` | `kernel/patches/oneios-hosted/0056-camera-plugin-mount.patch` | on the phone (2026-11-22): mounted, `stage 5, status 0` |
-| Plug-in `H9ISP.mediacapture`: `H9ISPCaptureDeviceCreate`, a FigCaptureDevice with the back and front streams, formats from the device's own `AVCaptureSession.plist`, frames scaled into the graph's pools | `userland/camera` | built with Xcode (arm64e, `macho-check.py` PASS); on the Mac macOS's own `BWFigCaptureDeviceVendor` makes a device with it and a frame reaches an output's handler (35 checks); in iOS (the phone, 2026-11-22): cameracaptured loads it and it makes the device with both streams, then CMCapture made no source (no model name, fixed above); 2026-11-23: the back stream dropped in a VM and the front port wrong (fixed above, not run); placed by hosted 0090's boot addon (no new seed) |
+| Plug-in `H9ISP.mediacapture`: `H9ISPCaptureDeviceCreate`, a FigCaptureDevice with the back and front streams, formats from the device's own `AVCaptureSession.plist`, frames scaled into the graph's pools | `userland/camera` | built by `oneios-tool build guest camera` (arm64e; `userland/camera/build.sh` is its compatibility launcher now, and `macho-check.py` is retired to the Rust `oneios-tool ios macho-check`); on the Mac macOS's own `BWFigCaptureDeviceVendor` makes a device with it and a frame reaches an output's handler (35 checks); in iOS (the phone, 2026-11-22): cameracaptured loads it and it makes the device with both streams, then CMCapture made no source (no model name, fixed above); 2026-11-23: the back stream dropped in a VM and the front port wrong (fixed above, not run); placed by hosted 0090's boot addon (no new seed) |
 
 - **Route on the host** [F AOSP android15-release for the reason, I for Samsung's build]: the provider HAL directly
   when system_server is gone, Camera2 NDK through cameraserver while One UI runs (`auto`). cameraserver refuses every
@@ -4072,8 +4072,7 @@ compile deadline on a phone with every core at its top clock. What changed:
 - Checked, no change needed: the names the plug-in takes (`VideoOutputConfigurations`, `VideoOutputsEnabled`,
   `VideoOutputHandlers`, `PixelBufferHandler`, `BufferPool`, the outputs `PrimaryScaler`, `SecondaryScaler`,
   `StillImage`) are in 24A446's CMCaptureCore as they were in iOS 16 (`oneios-tool sym cstr`); iOS 27 adds outputs
-  (`IntermediateTap`, `FrontEndPyramidScale0`, `StillImageRaw`, ...), which the plug-in names once as `stream: an output
-  not here:`.
+  (`IntermediateTap`, `FrontEndPyramidScale0`, `StillImageRaw`, ...), which the plug-in names once as `stream: an output not here:` (since extended: `SupportedOutputs` also publishes `IntermediateTap`, `StillImageIntermediateTap`, `StillImageRaw`, `Raw`, `StillImageQuadra`, `HueMap`, `FrontEndPyramidScale0/1`, `SecureSurfaces`, `Depth`, `Metadata`).
 
 Proof lines (`phone pull-log`, iOS's log, with the Camera app open): no `Compile(Budget(Time))` for cameracaptured;
 `ONEIOS CAMERA: ios: cameracaptured[N]: stream: posted StreamStarting`, `stream Back Camera: the graph starts the
@@ -4094,14 +4093,13 @@ In `out/session-logs/2026-12-02/s24u-batch6-120hz/ioslog/ioslog.txt` and `out/se
   the stream's `ModuleInfo` dictionary. `userland/camera/OneiOSCaptureDevice.c` returned only `sensorID` in `ModuleInfo`,
   aborting `FigCaptureSourceActivate` (`err=-12783`) before `stream_start()` and driving `CAMCaptureEngine` into an
   infinite ~30 ms session-recovery retry loop.
-  **Fix:** `OneiOSCaptureDevice.c` now populates `ModuleLensID`, `ModuleActuatorID`, `ModuleIntegratorID`, `ModuleFocusID`,
-  and `ModuleIRFilterID` (`0`) in `ModuleInfo` (allowing `FigMotionGetGravityFactor` to fall back to the default
+  **Fix:** `OneiOSCaptureDevice.c` now populates `ModuleLensID`, `ModuleActuatorID`, `ModuleIntegratorID` (the stream's `sensor_id`), `ModuleFocusID` (`1`), and `ModuleIRFilterID` (`0`) in `ModuleInfo` (allowing `FigMotionGetGravityFactor` to fall back to the default
   `FocalLengthCharacterization` entry) and lists `ModelID`, `LocalizedName`, and `Manufacturer` in `SupportedPropertiesDictionary`.
 - **Root cause #2 (host HAL backend, audited for first `OC_CMD_START` on S24 Ultra AIDL v2):**
   1. `runtime/bridges/camera/meta.rs` treated any presence of `ANDROID_INFO_SUPPORTED_BUFFER_MANAGEMENT_VERSION` (`0x150002`)
      as camera-wide HAL buffer management, even for `SESSION_CONFIGURABLE` (`1`, AIDL v2+), where `HalStream.enableHalBufferManager`
      decides per stream. **Fix:** only `HIDL_DEVICE_3_5` (`0`) sets `CamInfo::hal_buffers = true`.
-  2. `runtime/bridges/camera/backend_hal/ffi.rs` passed `HalStream.overrideFormat` directly to `AHardwareBuffer_allocate`
+  2. the HAL back end passed `HalStream.overrideFormat` directly to `AHardwareBuffer_allocate` (`resolve_alloc_format()` now lives in `backend_hal.rs`, used from `ffi.rs`)
      (failing if `0` or a vendor override format) and silently dropped frames on `AHardwareBuffer_lockPlanes` or plane
      stride mismatches. **Fix:** `resolve_alloc_format()` defaults `<= 0` to `YCbCr_420_888`, `AHardwareBuffer_allocate`
      falls back to `YCbCr_420_888` / `CAMERA_OUTPUT | CPU_READ_OFTEN` with diagnostic error logging, and `buffer_done`
@@ -4195,7 +4193,7 @@ runtime 0.1.57, iOS 27.2.1 `24B156`) still shows **no camera ever starting**: 10
   (FES-sized, `'420f'`); the set path now keeps the graphs' `PixelBufferHandler` blocks of the passive outputs
   (`Depth`, `StillImageIntermediateTap`, `Metadata`) in `extra_handlers` instead of dropping them; and at stream create
   the `VideoOutputConfigurations`/`VideoOutputsEnabled` read-back seeds the passive outputs as known, disabled entries
-  with default configurations sized from the stream's largest format. The passive outputs carry no frames of ours
+  with default configurations sized from the active format (`active_format_dims()`: the active format index or format 0, fallback 1920x1080 — not the largest format). The passive outputs carry no frames of ours
   (mirroring `Metadata`), which is what negotiation requires; a wrong synthesized depth map would be worse than none.
 - **What a passing phone boot shows:** iOS log has no `BWMultiStreamCameraSourceNode.m:1777/1781` / no
   `resetSessionRunningStateOnFatalError: Error (-12780)`; `transitionToSessionStatus` shows
@@ -4204,7 +4202,7 @@ runtime 0.1.57, iOS 27.2.1 `24B156`) still shows **no camera ever starting**: 10
   build: `e3bc9399a80f4c8b415acc45966e88149c2d767e` (`out/userland/camera-fix/`, staged with
   `oneios-tool phone addon out/userland/camera-fix/H9ISP.gpuaddon`).
 - **Host tests:** `userland/camera/tests/host.sh` (reader 28 checks, formats/scalers/pool 126 checks, 0 failed; the Mac
-  device test skipped on Linux); `userland/camera/build.sh` compiles the plug-in with `-Werror` (iOS 27 SDK, arm64e).
+  device test skipped on Linux); `userland/camera/build.sh` is now `oneios-tool build guest camera`'s compatibility launcher (at writing it compiled the plug-in with `-Werror`, iOS 27 SDK, arm64e; the flags live in the Rust builder now).
 
 ### Boot12 black viewfinder + 160% CPU spin (`BWMultiStreamCameraSourceNode.m:1781` `-12780` & `FigMotionProcessingUtilities.c:1860` `-12783`, 2026-12-06; built + host-tested, not yet phone-booted)
 
@@ -4239,9 +4237,9 @@ CPU and `Camera[427]` at 51–56% CPU.
   - Advertise `"StillImageRaw"`, `"Raw"`, and `"StillImageQuadra"` in `SupportedOutputs` for every stream format (both
     Back and Front) with Bayer raw pixel formats (`'bgg4'`, `'rgg4'`, `'gbr4'`, `'grb4'`, `'bgp2'`, `'bp16'`, `'420f'`,
     `'420v'`, deliberately omitting `'btp2'` ProRes RAW), plus `"HueMap"` (`'L008'` + YUV/BGRA), `"FrontEndPyramidScale0"`,
-    `"FrontEndPyramidScale1"`, and `"SecureSurfaces"`, and set `"SensorRawPixelFormat"` = `'bgg4'` on each format dict.
+    `"FrontEndPyramidScale1"`, and `"SecureSurfaces"`, and set `"SensorRawPixelFormat"` = `'bgg4'` on each format dict (since changed: `PF_SENSOR_RAW` is now `'bvc8'`).
   - Add `"SensorRawOutputBufferPoolRequirements"` (returning all 6 required CoreVideo keys sized from the active format
-    with `'bgg4'` + empty `IOSurfaceProperties`) and read/write support for `"SensorRawOutputBufferPool"`,
+    with `'bvc8'` (`PF_SENSOR_RAW`; was `'bgg4'` at writing) + empty `IOSurfaceProperties`) and read/write support for `"SensorRawOutputBufferPool"`,
     `"SensorRawOutputBufferPools"`, `"SensorRawOutputRetainedBufferCount"`, `"SensorRawOutputRetainedBufferCounts"`, and
     `"MaximumFrameRateForSensorRawOutputBufferPoolRequirements"` to `stream_props` and `stream_copy_property`/`stream_set_property`.
   - Keep all passive outputs (`StillImageRaw`, `Raw`, `StillImageQuadra`, `HueMap`, `FrontEndPyramidScale0/1`,
@@ -4304,7 +4302,7 @@ single remaining graph-build blocker (188/188 failures):
 ### Boot 15: the still-image graph's -16401 (SceneClassifierVersion, then format resolution; 2026-12-06)
 
 - Boot 15b: every graph build failed -16401 (`BWGraph.m:1395`) after the stream refused `SceneClassifierVersion`
-  (-12787). The stream now lists it (23899595); booted in Boot 15d: that failure is gone, the -16401 is not (116 times
+  (-12787). The stream now lists it (the `23899595` was the value asked for — the property is a pass-through storing what CMCapture sets, default 0); booted in Boot 15d: that failure is gone, the -16401 is not (116 times
   in one Camera session, viewfinder closed).
 - Traced with `oneios-tool sym imm`/`stub`/`callers` (new, tools/oneios-tool/README.md) to `-[BWGraph
   commitConfigurationWithID:error:]` -> `_resolveFormats:` -> a `-[BWNodeConnection resolveCommonBufferFormat]` with no
@@ -4332,7 +4330,7 @@ single remaining graph-build blocker (188/188 failures):
   `userland/camera/README.md`, "What the next session's logs must show"): whether the graph builds and starts the
   stream, whether cameracaptured still crashes (boot with `sheng-exc-name=newfs_apfs,cameracaptured`: the kernel then
   logs its exceptions' pc, lr, far and return addresses for `oneios-tool sym`), and which
-  properties it asks for that are not answered (`WhiteBalanceGain` was asked and is not listed).
+  properties it asks for that are not answered (`WhiteBalanceGain` was asked and is not listed — since listed and answered 1.0 per channel, see above).
 - [U] on the phone: the capture again with the fix, the telephotos, the diagnostic run if no frame arrives
   (`runtime/bridges/camera/README.md`, "On the phone" and "When no frame arrives"), and "In a
   session" (the HAL back end with system_server stopped; whether Samsung's HAL takes a plain YCbCr_420_888 stream
@@ -4826,17 +4824,15 @@ Device profiles (the fork's) come later: `oneos/interface.md`, "The hardware bac
 |---|---|---|
 | `hw-backend` | `samsung` (default), `treble`, `auto` | every bridge (`auto`: `samsung` on known/Samsung hosts, `treble` on non-Samsung Android phones) |
 | `hw-backend-<bridge>` | `samsung`, `treble`, `auto` | one bridge, over `hw-backend`: `backlight`, `battery`, `thermal`, `haptics`, `touch`, `keys`, `audio`, `camera`, `wifi`, `bluetooth`, `display`, `encoder` |
-| `hw-backend-fallback` | `0` (default), `1` | a treble bridge whose interface is missing uses its fallback form (1) or stays off (0) |
+| `hw-backend-fallback` | `0` (default), `1` (also `yes`/`true`/`no`/`false`) | a treble bridge whose interface is missing uses its fallback form (1) or stays off (0) |
 
-Under them since 2026-11-21: the host phone's table entry (section 7h) may hold `hw-backend*` defaults; one does
-(`profiles/host-xiaomi-mi-a3-sm6125.toml`: `hw_backend = "treble"` with fallback), and an unknown phone defaults
-haptics to treble with fallback (`config.rs`); the Galaxy rows stay samsung everywhere unless a setting says
-otherwise.
+Under them since 2026-11-21: the host phone's table entry (section 7h) may hold `hw-backend*` defaults; one does in text only (`profiles/host-xiaomi-mi-a3-sm6125.toml` says `hw_backend = "treble"` with fallback but also 'no code reads it' — the operative row is in `host_device.rs`), and an unknown phone defaults
+haptics to treble with fallback (`config.rs`); the Galaxy rows stay samsung unless a setting says otherwise (some Galaxy rows set treble for haptics/battery — section 7h).
 In xnuhost.conf (the image set's or the overlay's), with `--set KEY=VALUE`, or as `--hw-backend treble`,
 `--hw-backend-battery treble`; the command line wins per setting. The ctl tools (`brightctl`, `batteryctl`,
 `thermalctl`, `bridgectl`) read `ONEIOS_HW_BACKEND`, `ONEIOS_HW_BACKEND_<BRIDGE>` and `ONEIOS_HW_FALLBACK`.
 
-**The log** names each bridge's backend and why, one line each: `hw: battery: backend treble (hw-backend=treble)`,
+**The log** names a bridge's backend and why where the bridge asks `hw::select`, one line each (audio, bluetooth and display never ask — display reads `backend()` with no log; touch and keys share one line): `hw: battery: backend treble (hw-backend=treble)`,
 `hw: thermal: backend samsung (the default)`, `hw: touch: backend samsung (the default); keys: backend samsung (the
 default): the same lookup in both ...`. A treble interface that is missing is one line:
 `hw: battery: treble: missing: android.hardware.health.IHealth/default (no service: ...); the bridge stays off
@@ -4844,9 +4840,7 @@ default): the same lookup in both ...`. A treble interface that is missing is on
 
 **The way back applies to both.** No treble path grabs an input device (the side keys are found by their capabilities
 and read only), starts a realtime thread, leaves xnuhost's cgroup, writes under `/sys/power` or restarts anything.
-Treble lookups never walk a directory of sysfs or /proc: a HAL is asked for by name from servicemanager
-(`IServiceManager.getService`, handle 0 of `/dev/binder`), a sysfs class device by a named path, an evdev device as
-`/dev/input/eventN` for N = 0..31 probed by its ioctl capabilities. The binder client is the Wi-Fi supplicant's
+Treble lookups ask by name where they can (a HAL from servicemanager (`IServiceManager.getService`, handle 0 of `/dev/binder`), a sysfs class device by named path, an evdev device as `/dev/input/eventN` for N = 0..31 probed by ioctl capabilities); a few do walk directories: `power_supply` (battery), thermal zones, and the camera VINTF fragment dir. The binder client is the Wi-Fi supplicant's
 (`runtime/bridges/hal/binder.rs`, `aidl.rs`): no Android library.
 
 ### The audit table
@@ -4859,15 +4853,15 @@ who or what it waits for).
 | Path | Where | Samsung form (default) | Treble form | How treble finds it (no walk) | Status |
 |---|---|---|---|---|---|
 | Backend choice | `bridges/hw/`, `xnuhost/src/config.rs` | - | - | settings above | **done** (this PR) |
-| Panel backlight | `bridges/brightness/` | `/sys/class/backlight/panel`, then `panel0-backlight`, then the class folder listed; Samsung's doubled ranges (510, 51000) halved | the standard backlight class: the first of `panel0-backlight`, `panel1-backlight`, `backlight`, `lcd-backlight`, `panel` with a `max_brightness`; the whole range (`ONEIOS_BRIGHT_MAX` caps it) | named paths only | **done** (this PR: test_brightness, hw-backend.sh) |
+| Panel backlight | `bridges/brightness/` | `/sys/class/backlight/panel`, then `panel0-backlight`, then the class folder listed; Samsung's doubled ranges (510, 51000) halved | the standard backlight class: the first of `panel0-backlight`, `panel1-backlight`, `backlight`, `lcd-backlight`, `panel`, `mt6370_pmu_bled`, `sprd_backlight`, `qcom-wled`, `soc:qcom,dsi-display-primary`, `amdgpu_bl0` with a `max_brightness` (`leds/lcd-backlight` last); the whole range (`ONEIOS_BRIGHT_MAX` caps it) | named paths only | **done** (this PR: test_brightness, hw-backend.sh) |
 | Touch IC power | `bridges/brightness/` | `/sys/class/sec/tsp*/enabled` whose `input/name` is `sec_touchscreen` (folder listed), `2,0`/`2,1` and `1,0`/`1,1`; with xnuhost's pen (`ONEIOS_PEN_IC=1`) also the S Pen's `/sys/class/sec/sec_epen/enabled` in the same writes | none: no vendor-neutral node; the panel driver's own notifier handles it [I]; one line, left alone | - | **done** (treble: nothing written) |
 | Ambient light | `bridges/brightness/` | evdev `als_rear` by name (`/dev/input` listed), its `/sys/class/input/eventN/device/enable` | the sensors HAL (AIDL `android.hardware.sensors.ISensors/default`): events come through an FMQ, not written yet; missing line, `hw-backend-fallback=1` uses the samsung lookup | - | next |
 | Battery | `bridges/battery/` | `/sys/class/power_supply/battery/*`, `usb,ac,wireless,pogo/online`; 5000 mAh default | the health HAL: `android.hardware.health.IHealth/default`, `getHealthInfo()` | servicemanager by name | **done** (`battery::tests`, `tests/hal_binder.rs`, hw-backend.sh) |
-| Thermal sensors | `bridges/thermal/` (`Sensors::find`, `Sensors::read`) | `/sys/class/thermal/thermal_zone*` (folder listed; types `cpu-*`, `cpuss-*`, `gpuss-*`, `ddr`, `xo-therm`), `/sys/class/sec/sec-ap-thermistor/temperature`, `power_supply/battery/{temp,lrp}` | the thermal HAL: `android.hardware.thermal.IThermal/default`, `getTemperatures()`: CPU, GPU, BATTERY, SKIN | servicemanager by name | **done** (test_thermal, test_hal_binder, hw-backend.sh) |
+| Thermal sensors | `bridges/thermal/` (`Sensors::find`, `Sensors::read`) | `/sys/class/thermal/thermal_zone*` (folder listed; types `cpu-*`, `cpuss-*`, `gpuss-*`, `ddr`, `xo-therm`), `/sys/class/sec/sec-ap-thermistor/temperature`, `power_supply/battery/{temp,lrp}` | the thermal HAL: `android.hardware.thermal.IThermal/default`, `getTemperatures()`: CPU, GPU, BATTERY, SKIN (since supplemented by sysfs thermal zones, which it falls back to — `thermal/session.rs`) | servicemanager by name | **done** (test_thermal, test_hal_binder, hw-backend.sh) |
 | Thermal load line | `bridges/thermal/load.rs` (`HostLoad::read`) | `/proc/stat`, `/proc/vmstat`, `/proc/self/stat`, `power_supply/battery/{current_now,status}` | the same (standard Linux, named files) | named files | same |
 | Thermal policy, CPU step | `thermal/` (`thermal::decide`), `xnuhost/src/session/bridges.rs` | Samsung's scale (lrp) | not touched here (fix-ram-locked's) | - | same |
 | Vibrator | `bridges/haptics/` | evdev force feedback: `/dev/input` listed for FF_PERIODIC + FF_SINE, `sec_vibrator_inputff` first | the vibrator HAL: `android.hardware.vibrator.IVibrator/default`, `setAmplitude`, `on(ms)`, `off()` | servicemanager by name | **done** (`tests/hal_binder.rs`, hw-backend.sh) |
-| Touch screen | `xnuhost/src/input.rs` | `/dev/input/event0..31`: multitouch X/Y with `INPUT_PROP_DIRECT`, the first one | the same | eventN by ioctl capabilities | same (spen owns the lookup function) |
+| Touch screen | `xnuhost/src/input.rs` | `/dev/input/event0..31`: multitouch X/Y with `INPUT_PROP_DIRECT`, the first one — except native `sec_touchscreen`, preferred over earlier direct devices | the same | eventN by ioctl capabilities | same (spen owns the lookup function) |
 | Side keys | `xnuhost/src/input.rs` | `/dev/input/event0..31` with `KEY_POWER`, `KEY_VOLUMEUP` or `KEY_VOLUMEDOWN`, read only, never grabbed | the same | eventN by ioctl capabilities | same |
 | Power key -> touch IC | `xnuhost/src/session/bridges.rs`, `Bright::key` | wakes the `sec_touchscreen` IC | nothing to wake (no touch IC node in treble) | - | **done** (`Bright::key` wakes nothing in treble) |
 | CPU topology, placement | `bridges/cpu/topology.rs` | `/sys/devices/system/cpu/...` (standard) | the same | named files | same (fix-host-overhead's) |
@@ -4880,7 +4874,7 @@ who or what it waits for).
 | GPU 3D | `xnuhost/src/gpu3d_kgsl.rs`, `gpu3d_amdgpu.rs`, `bridges/hw/treble.rs` | KGSL (`/dev/kgsl-3d0`), `/dev/dma_heap/system`, `/dev/udmabuf` | `hw::treble::probe_gpu`: KGSL Adreno (3D), DRM amdgpu/sgpu (3D with Radeon gpuaddon), clean 2D routing + diagnostics for mainline `msm`, Mali (`panfrost`/`panthor`/`/dev/mali0`), PowerVR | named `/dev` + renderD128..135 uevent | **done** for probing & 2D routing (host-tested; Qualcomm/Xclipse 3D only today) |
 | RAM fix, KGSL memory | `xnuhost/src/ramfix.rs` | `/sys/class/kgsl/kgsl/proc/PID`, the session cgroup | the same on Qualcomm | named files | same (fix-ram-locked's) |
 | Phone tool: backlight, touch | `oneios-tool phone backlight`, `phone touch` | `/sys/class/backlight/panel0-backlight`, `/sys/class/sec/tsp/enabled` | the backlight names above; no touch IC | named paths | next (the tool) |
-| Session scripts (the fork's; read only) | `switcher/assets/oneios_switch.sh`, `oneios_return.sh`, `oneios_root.sh` | `/sys/class/backlight/*/brightness` (glob), `/sys/kernel/gpu/gpu_max_clock` and `/sys/devices/system/cpu/cpufreq_limit/*` (Samsung's), `/sys/class/kgsl/kgsl-3d0/max_gpuclk`, `/sys/class/power_supply/usb/online`, `/sys/class/udc/*/state`, watchdogs, `/sys/class/input/event*/device/enable` | cpufreq `policy*/scaling_max_freq` (standard), the KGSL devfreq, the backlight names above, `/sys/class/udc` | the fork's device profiles | next (the fork) |
+| Session scripts (the fork's; read only) | `runtime/scripts/oneios_switch.sh`, `oneios_return.sh` (`oneios_root.sh` is app-staged, not in this tree) | `/sys/class/backlight/*/brightness` (glob), `/sys/kernel/gpu/gpu_max_clock` and `/sys/devices/system/cpu/cpufreq_limit/*` (Samsung's), `/sys/class/kgsl/kgsl-3d0/max_gpuclk`, `/sys/class/power_supply/usb/online`, `/sys/class/udc/*/state`, watchdogs, `/sys/class/input/event*/device/enable` | cpufreq `policy*/scaling_max_freq` (standard), the KGSL devfreq, the backlight names above, `/sys/class/udc` | the fork's device profiles | next (the fork) |
 
 ### What each treble form does
 
@@ -4929,8 +4923,7 @@ case ... (lrp)` line; a treble boot by `thermal: on: the thermal HAL android.har
 **Vibrator** (`runtime/bridges/haptics/haptic.rs`, `vibrator.rs`). Treble: the vibrator HAL,
 `android.hardware.vibrator.IVibrator/default`, behind the same worker, mapping and counters: an effect is `on(length)`
 (no callback) then, when `getCapabilities()` has `CAP_AMPLITUDE_CONTROL`, `setAmplitude(level / 255 x gain)` (AOSP's
-vibrator service orders them so); a stop and the close are `off()` (the close always sends one: the motor is stopped
-whatever the worker believed). The period has no place in `on()`: the HAL plays at its own resonance. Not registered:
+vibrator service orders them so); a stop is `off()`; the close sends `off()` only when the native-impact path is not in use or the effect is continuous (`Drop`: `!native_requested || continuous` — conditional since, not unconditional). The period has no place in `on()`: the HAL plays at its own resonance. Not registered:
 one missing line and no actuator for iOS, or the evdev search with `hw-backend-fallback=1`. Tested: `tests/hal_binder.rs`
 (on and amplitude for two intensities, a stop, the close, no amplitude control, not registered, the fallback), the
 stand-in phone (3 checks: `bridgectl haptic 40` with the fake HAL's call log). The samsung tests (`haptics/test_haptic.rs`, C: `test_bridges.c`)
