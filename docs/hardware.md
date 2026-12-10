@@ -1848,7 +1848,7 @@ and `kbd-debug/xnuhost-s8.log`.
 iOS's AWDL is in Apple's driver and chip firmware: wifip2pd sends parameters (about 100 `AWDL_*` requests), and the
 firmware does the frames and the timing. Our radio has no such firmware. So our side must run the AWDL engine in
 software, over Wonder's raw interface, the way Google's `mosey_server` does. Google's engine is closed, so we cannot
-reuse it in the guest's path. OWL's engine is open.
+reuse it in the guest's path. OWL's engine is open. (Plan of 2026-11-22, built differently — see "The port" below: a clean-room BSD C11 core in the guest kernel, no OWL.)
 
 | Step | What | Feasible? |
 |---|---|---|
@@ -1860,12 +1860,12 @@ reuse it in the guest's path. OWL's engine is open.
 
 What cannot be done: Google's `mosey_server` cannot be the engine for iOS, because it is closed and it speaks to
 Google's app and not to wifip2pd. A guest `awdl0` with no engine behind it would make wifip2pd and sharingd wait for
-peers that never come (no fix, only a probe), so it is not written.
+peers that never come (no fix, only a probe), so it is not written. (Written since: `OneiOSAwdl.cpp` creates `awdl0` with the engine behind it.)
 
 **The next step.** Steps 1 and 3 of the list of 2026-11-22 are built (2026-11-23, below): `wifictl p2p` dumps every
 radio and names Wonder, and `wifictl wonder` opens and closes a Wonder session beside `wlan0`. What is left is the
-phone check ("The phone checks" below), then the engine's choice (the owner's) and "How iOS's `awdl0` maps onto
-Wonder".
+phone check ("The phone checks" below), then the engine's choice (the owner's — since made: the clean-room BSD core, below) and "How iOS's `awdl0` maps onto
+Wonder" (since built, below).
 
 ### `wifictl p2p` (runtime/bridges/wifi/p2p.rs, built 2026-11-22, every radio since 2026-11-23)
 
@@ -1908,7 +1908,7 @@ wiphys than kept, none, a cut report); **not run on the phone**.
 ### `wifictl wonder` (runtime/bridges/wifi/wonder.rs, built 2026-11-23)
 
 A session on Wonder's raw 802.11 path beside `wlan0`, as root with One UI running:
-`wifictl wonder [--seconds N] [--freq 2437|5220|5745] [--country CC]` (default 30 s on 2437 MHz). The order is
+`wifictl wonder [--seconds N] [--freq 2437|5220|5745] [--country CC] [--station IFACE]` (default 30 s, range 1..600, on 2437 MHz). The order is
 Samsung's Wonder 1.5 (`vendor/qcom/opensource/wlan/wonder` in `S928BXXU5DZDP`) [F: read in that source]: Wonder
 caches the frequency, the TX rate, the BSSID and the country, and its `wondertap_init` fails with `Missing cached
 settings` unless all four came before the interface's up; the up (mac80211's `start`) calls the provider's `init`,
@@ -1928,7 +1928,7 @@ interface (`WIPHY_VENDOR_CMD_NEED_NETDEV`), not its being up. The steps, each on
    `SET_FIXED_TX_RATE` (HT, MCS 0, one stream, 20 MHz, 0.8 us), `SET_FILTER` (BSSID, AWDL's `00:25:00:ff:94:73`);
    the last two only when the radio lists them. A line says when `wlan0` is on another channel (the radio then
    shares its time: MCC).
-5. `wonder0` up (`SIOCSIFFLAGS`): Wonder's start, the provider's init, `wondertap0`. Then `GET_IF_MAC_ADDR` and
+5. `SET_FEATURES` (11, `CH_HOPPING`, 1) first when subcmd 11 is advertised, then `wonder0` up (`SIOCSIFFLAGS`): Wonder's start, the provider's init, `wondertap0`. Then `GET_IF_MAC_ADDR` and
    the interfaces on Wonder's wiphy and `wondertap*` with their channel.
 6. `AF_PACKET` on `wonder0`: N s of frames counted (a 500 ms `poll`, no busy loop). Each frame's radiotap
    (TSFT, flags with FCS and bad FCS, signal) and 802.11 header are read: AWDL's action frames (category 127,
@@ -1942,8 +1942,7 @@ interface (`WIPHY_VENDOR_CMD_NEED_NETDEV`), not its being up. The steps, each on
    is `-ENOLINK` and `wlan0 lost its link` when it was associated before and is not again; `a roam` when its access
    point changed.
 
-The last lines: `wonder: done: N frames, M AWDL action frames from P peer(s); wlan0 associated as before`, then
-`ok`; or the step's error, then `failed`. Host-tested (2026-11-23, `test_wifi` 301 checks, 0 failed: `test_awdl_frames`
+The final line is single: `wonder: done: N frames, M AWDL action frames from P peer(s); wlan0 associated as before` (no standalone `ok`/`failed` line; per-step `ok` appears only inside the step report), or the step's error (`wifictl.rs`). Host-tested (2026-11-23, `test_wifi` 301 checks, 0 failed: `test_awdl_frames`
 (radiotap with and without TSFT, a second present word, FCS at the end, a bad FCS, AWDL's PSF, MIF and other
 subtypes, Apple's vendor action that is not AWDL, a public action, AWDL's data frame and others, an ACK, cut and
 broken headers, more peers than kept); `test_wonder_vendor` (each command's attributes byte for byte, the MAC reply);
@@ -2073,9 +2072,7 @@ data frames onto Samsung / Google Wonder 1.5/1.6 (`wonder0` / `wondertap0`) in `
        changed `awdl0`'s MAC to Wonder's `vdev_mac` (`16:f3:6c:36:fa:f2`) via `ifnet_set_lladdr()` without updating
        IPv6. The Mac discovered the phone over AWDL and sent 9 AirDrop TCP SYNs to `fe80:7::14f3:6cff:fe36:faf2:8770`,
        all dropped by XNU (`ip6_input_check_interface: no interface match ... received via awdl0`). Fix:
-       `oneios_awdl_refresh_linklocal()` purges stale link-local IPv6 addresses (`in6_purgeaddr`) and re-attaches the
-       new EUI-64 link-local (`in6_ifattach_aliasreq`, immediately non-tentative on `IFEF_IPV6_ND6ALT` and posting
-       `RTM_NEWADDR`/`KEV_INET6_NEW_LL_ADDR`), and `OneiOSAwdl` updates `OneiOSAwdlInterface`'s `IOMACAddress` property.
+       the guest never overwrites its link-local address; the AWDL MAC is NAT-mapped (`gMac`<->`gAirMac`, `OneiOSAwdl.cpp`) with EUI-64 derivation in the core (`awdl_radio.c`). (An earlier `oneios_awdl_refresh_linklocal()` design with `in6_purgeaddr` was not built.)
   - The `oneios-awdl` worker sleeps on `poll([wake_pipe, rx_fd], -1)` (no polling loops or `sleep`), filters incoming
     radiotap frames via `wonder::radiotap_rx` (stripping FCS, dropping bad-FCS, non-AWDL, and self-echoed frames
     matching either Wonder's `vdev_mac` or the guest's `guest_awdl_mac`), forwards AWDL action & data frames as
@@ -2100,7 +2097,7 @@ data frames onto Samsung / Google Wonder 1.5/1.6 (`wonder0` / `wondertap0`) in `
       (`div = 4`) / `<=33%` active (`div = 3`), avoiding over-clamping BLE discovery when 5 GHz infra has its own RF chain.
     - `ONEIOS_COEX_LE_CLAMP_2G` (2): 2.4 GHz Wi-Fi infra (`2412..2484` MHz, whether AWDL is active or not) -> `<=10%`
       passive (`div = 10`) / `<=20%` active (`div = 5`).
-- **Tested (host only; not yet booted on phone)**:
+- **Tested (host only at writing; since booted live — Batch 10b, 2026-12-03, above)**:
   - `drivers/net/awdl/test/run_tests.sh` (ASan + UBSan): AWDL core, OWL frame/sync/election/iOS 26 capture interop,
     shared-radio scheduler, D2D service discovery, AirDrop/`_asquic` priority service packing (`switch_awdl_core_pack_fullmac`),
     wildcard vs peer traffic registration coex, `offload_af` / `offload_data` schedule/TX-retry/FIFO/bypass, role-only
@@ -2125,11 +2122,11 @@ data frames onto Samsung / Google Wonder 1.5/1.6 (`wonder0` / `wondertap0`) in `
     `ONEIOS AWDL: Wonder active on 5745 MHz`, and AirDrop discovery + transfer completing without NECP drops in `ioslog`
     (`sharingd` / `wifip2pd`).
 
-### The phone checks (for `wifictl p2p` and `wifictl wonder`; not run yet)
+### The phone checks (for `wifictl p2p` and `wifictl wonder`; run since 2026-11-23, live again Batch 10b 2026-12-03)
 
 `oneios-tool phone wifi p2p|wonder` runs the staged `wifictl` as root (`wonder`'s lines as they come, through `adb
 exec-out`; its arguments checked before they reach root's shell); tested against a stand-in `wifictl`
-(`tools/oneios-tool/tests/phone/wifi.sh`, 24 checks, ALL OK on the Mac 2026-11-23).
+(`tools/oneios-tool/tests/phone/wifi.sh`, all OK when last run on the Mac 2026-11-23).
 
 Stage a runtime that has the new `wifictl` (`runtime/build.sh`, then `oneios-tool phone stage runtime-asis DIR`). One
 UI running, no session, Wi-Fi on and associated, Bluetooth on:
@@ -2162,7 +2159,7 @@ What proves each:
   `AWDL: no frame at all` means Wonder's receive path gave nothing (the firmware or the filter); `no AWDL frame`
   with other frames means no AWDL on that channel (try the other one, the iPhone's share sheet open).
 
-### How iOS's `awdl0` maps onto Wonder (design, 2026-11-23; not built)
+### How iOS's `awdl0` maps onto Wonder (design record, 2026-11-23 — since built differently: clean-room BSD C11 engine in the guest kernel (`drivers/net/awdl/`, `OneiOSAwdl.cpp`), OW-on-en0 transport, no second virtio-net device, no OWL; read as history)
 
 The parts and who does what. The AWDL engine is not chosen yet (the owner's decision): OWL (C, GPL-3.0; the runtime
 is MIT, so a separate helper process with its own licence is the plain way [I: no legal reading]) or our own.
@@ -2235,7 +2232,7 @@ when it is on another channel of the same radio (Google's Mosey disconnects a 5 
 ours cannot hold Wonder at the same time (`wifictl wonder` refuses then); the init sets the driver's country, so the
 engine must give the driver's own.
 
-**The order of the work:** (1) the phone checks above; (2) the owner chooses the engine; (3) one PSF sent and an
+**The order of the work (done, except the end-to-end transfer proof):** (1) the phone checks above; (2) the owner chooses the engine; (3) one PSF sent and an
 iPhone's PSF or MIF that names us as a peer received (the first TX test: `wifictl wonder` with a send step); (4) the
 guest's `awdl0` and the control messages; (5) the data path; (6) AirDrop with Bluetooth on (section 4).
 
