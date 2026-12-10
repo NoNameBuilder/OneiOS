@@ -3206,7 +3206,8 @@ stackshot's copy and IONVRAM's size check all take the new size from the header.
 oneios_boot_line_length = BOOT_LINE_LENGTH`, which nothing in the kernel reads. xnuhost (`runtime/xnuhost/src/session/board.rs`)
 looks the symbol up in the collection and asks the loader for the 4096-byte layout (`BootRequest::long_boot_args`).
 Without the symbol (an older kernel) it keeps the 1024-byte layout and `config::fit_old_kernel` drops labels from the
-end of the last `oneios-disable-jobs-add=` list until the line fits (docs/booter.md 1). 0125's `more[512]` and 0093's
+end of the last `oneios-disable-jobs-add=` list until the line fits; if it still does not fit with no
+labels left to drop, the boot fails (docs/booter.md 1). 0125's `more[512]` and 0093's
 `labels[1024]` still bound that list: the S25 Ultra's list is 185 bytes, and the default list plus it is about 0.8 KiB.
 
 **Tested:** `git apply --check` against xnu-12377.121.6's `boot.h` and `pe_bootargs.c`, which no earlier patch in
