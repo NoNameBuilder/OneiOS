@@ -4954,11 +4954,11 @@ capabilities 0x...)` and `haptics: effect N played on the vibrator HAL`.
   servicemanager's list; `oneios-tool phone backlight` with the treble names; the fork's device profiles
   (`oneos/interface.md` 6b). The first phone boot with `--hw-backend treble` checks the HALs' codes ([I] above).
 
-## 7f. S Pen (spen, 2026-11-15; off by default)
+## 7f. S Pen (spen, 2026-11-15; bare default off, phone rows auto)
 
 The S24 Ultra's S Pen (a Wacom EMR digitizer under the panel; writing needs no battery and no Bluetooth link) as an
-Apple Pencil in iOS: hover, contact, pressure, tilt, the side button. **Off by default** until a phone session shows it:
-xnuhost `pen=auto` (`--set pen=auto`, or `pen=auto` in `xnuhost.conf`), which also gives the guest `oneios-pen=1`.
+Apple Pencil in iOS: hover, contact, pressure, tilt, the side button. **Bare default off; the S Pen phones' rows and
+image set `pen=auto`** (S24 Ultra row; phone-verified 2026-11-28, section 0): xnuhost `pen=auto` (`--set pen=auto`, or `pen=auto` in `xnuhost.conf`), which also gives the guest `oneios-pen=1` when a pen device is found.
 The phone's image has had `pen=auto` in `overlay/userland/xnuhost.conf` since 2026-11-16, but xnuhost dropped the image
 set's `pen=`, `pen-rotate=` and `pen-mirror=` until 2026-11-22 (then `config.c`, now `config.rs`; test in `config/tests.rs`), so the pen
 had never run on the phone before that fix.
@@ -5125,7 +5125,7 @@ With `pen=auto` in the session's `xnuhost.conf` (or `--set pen=auto`):
 |---|---|
 | The device found, read only | xnuhost.log `pen: /dev/input/eventN "sec_e-pen": read only, not grabbed; x ..., y ..., pressure ..., distance ..., tilt x ...; keys: tool pen, ..., stylus (the side button); turned D degrees (...)` |
 | The guest has the device | `pen: the guest's pen device is /arm-io/input-1 (the host's pen); oneios-pen=1`; guest `droidvm input /arm-io/input-1: OneiOS pen, pen` |
-| The pen's IC awake | `brightness: pen: the S Pen's IC (/sys/class/sec/sec_epen/enabled) woken (2,0 then 2,1); it sleeps and wakes with the touch IC` (this branch's bridge); by hand `oneios-tool phone pen status` (`1`: on) and `phone pen wake`. Asleep: no `pen: the first event`, and at most `pen: key N from the pen's IC, not a pen key: its screen-off (AOP) mode ...` |
+| The pen's IC awake | `brightness: pen: the S Pen's IC (/sys/class/sec/sec_epen/enabled) woken (2,0 then 2,1); it sleeps and wakes with the touch IC` (`brightness/session.rs`); by hand `oneios-tool phone pen status` (`1`: on) and `phone pen wake`. Asleep: no `pen: the first event`, and at most `pen: key N from the pen's IC, not a pen key: its screen-off (AOP) mode ...` |
 | The pen service published | `oneios-hid: pen: HID device started under IOHIDResource`; `oneios-hid: pen: event driver IOHIDEventDriver attached (...)`; `oneios-hid: pen: Digitizer/Stylus, Built-In, DisplayIntegrated, MaxHoverHeight, AccurateMaxDigitizerPressureValue published on the event service; edge wrapper 0` (a global install counter printed before the first report: it says nothing of the pen's wrapper, which goes on at the pen's first report; its proof is the frames line's `stylus events given the pencil's angles` above 0) |
 | backboardd holds it | `oneios-hid: pen: 1 user client(s) on the event service: IOHIDEventServiceUserClient (pid N, backboardd)` |
 | Events arrive | `pen: the first event from sec_e-pen`; per time in range `pen: in range T ms: F frames (H hovering, C touching), S strokes, pressure up to P/4095, height a..b/255 hovering, tilt x ... degrees, the side button pressed B times; U unchanged frames not sent, C coalesced (...), K hovering frames moved under a pixel; N sent` (N about 120 a second while drawing); `pen: SW_PEN_INSERT 1: the pen taken out of its garage`; guest `oneios-hid: pen: N pen frames, N HID reports (last result 0x0), N sent (N stylus events given the pencil's angles, pressure and height, 0 of a layout not known); the last: ...` and `oneios-hid: pen: N HID events queued for the service's client(s), 0 dropped` |

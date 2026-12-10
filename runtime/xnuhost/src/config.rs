@@ -249,7 +249,7 @@ named!(
     Wifi { Auto = "auto", Off = "off", Tap = "tap", Cell = "cell", Sim = "sim" }
 );
 named!(
-    /// pen=: off (the default until a phone session proves it) | auto: the host's pen digitizer (pen.rs's lookup) or
+    /// pen=: off (the bare default; the S Pen phones' host rows set auto) | auto: the host's pen digitizer (pen.rs's lookup) or
     /// the script's pen as the guest's pen device /arm-io/input-1, and oneios-pen=1.
     Pen { Off = "off", Auto = "auto" }
 );
@@ -587,7 +587,7 @@ pub const USAGE: &str = "usage: xnuhost --image DIR [--kernel FILE] [--data DIR]
 \x20              [--session-abi 1] [--mode takeover|bench] [--cpus N] [--ram SIZE|auto]\n\
 \x20              [--boot-args TEXT] [--display shm|drm|none] [--gpu auto|3d|2d] [--width W --height H]\n\
 \x20              [--hz N] [--scale 2|3] [--display-format bgrx|rgba16f]\n\
-\x20              [--hw-backend samsung|treble] [--hw-backend-BRIDGE samsung|treble] [--hw-backend-fallback 0|1]\n\
+\x20              [--hw-backend samsung|treble|auto] [--hw-backend-BRIDGE samsung|treble|auto] [--hw-backend-fallback 0|1]\n\
 \x20              [--set haptics-native-impacts=0|1] (1: needs hw-backend-haptics=treble, hw-backend-fallback=0)\n\
 \x20              [--host-device auto|none|NAME] [--host-props FILE] [--host-root DIR]\n\
 \x20              [--no-input] [--input-script FILE] [--set touch-exclusive=1] [--no-tasks] [--config FILE] [--set KEY=VALUE] [-v]\n\
@@ -1113,7 +1113,7 @@ pub struct Config {
     /// unset (ONEIOS_HAPTIC_NATIVE_IMPACTS decides, as before)
     pub haptics_native_impacts: Option<bool>,
     pub wifi: Wifi,
-    /// hw-backend=samsung|treble, hw-backend-<bridge>=..., hw-backend-fallback=0|1: which form of the phone's hardware
+    /// hw-backend=samsung|treble|auto, hw-backend-<bridge>=..., hw-backend-fallback=0|1: which form of the phone's hardware
     /// each bridge uses (onebridges::hw; docs/hardware.md, "Hardware backends")
     pub hw: HwSettings,
     /// The host phone (onebridges::hw; docs/hardware.md, "The host device"): host-device=auto|none|NAME ("" unset:

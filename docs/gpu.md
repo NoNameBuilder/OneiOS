@@ -996,7 +996,7 @@ reads `droidvm_virtgpu_submitted()` at the offer), the fix zizhan made in 49dee6
 itself (2.5 item 2; the write-only buffers take its cache maintenance away, not the copy); the plan of a zero-copy
 panel pool is in `docs/s24-fps-heat-camera.md` "The zero-copy panel pool".
 
-### Frame pacing to 120 Hz (opt-in switches, perf-s24u-120fps 2026-12-03, not booted)
+### Frame pacing to 120 Hz (perf-s24u-120fps 2026-12-03; `display-ack=send` now ships in the phone host rows)
 
 The limiter the 2026-12-03 S24 Ultra logs name (out/session-logs/2026-12-03, batches 11/12; runtime 0.1.57 already
 had the batch-13 input/KGSL work): in interactive segments the compositor's frame interval sits at **two** 8.33 ms
@@ -1007,14 +1007,14 @@ scanout flush is answered only after the display helper confirmed the frame in i
 paid in every beat - and the guest's vsync tick (the work-loop timer standing in for the panel's vblank) restarted
 its cadence from the late time after every late fire, moving the phase CoreAnimation smooths deadlines over.
 
-Two pacing controls. The generic default is `done`; the Galaxy S24 Ultra and S25/S25+/S25 Ultra host rows select `display-ack=send` from their Boot 15k/15l configuration. The vsync grid is added when `send` is active:
+Two pacing controls. The generic default is `done`; the Galaxy S23, S24 Ultra, S25, S25+, S25 Ultra, S26 and S26 Ultra host rows select `display-ack=send` (the S24 Ultra's from its Boot 15k/15l configuration). The vsync grid is added when `send` is active:
 
 - `display-ack=send` (xnuhost conf; default `done` = the old behaviour): the guest's direct-path flush is answered as
   soon as the frame is queued to the display helper (`DisplayBackend::Shm`, while at most `DIRECT_SLOTS - 1` frames are
   out unconfirmed) or to `xh-drm-copy` (`DisplayBackend::Drm`, while the copy mailbox is empty) — the compositor draws
   its next frame while the copy runs beside it; falling behind takes the `done` behaviour back
-  (runtime/xnuhost/src/display.rs, `docs/switches.md` "display-ack"). With `sheng-vsync` above 60 Hz it also puts
-  `sheng-vsync-grid=1` on the boot args.
+  (runtime/xnuhost/src/display.rs, `docs/switches.md` "display-ack"). `send` also puts
+  `sheng-vsync-grid=1` on the boot args (no Hz condition; the above-60 Hz guard applies only to `sheng-vsync-fixed=1`).
 - `sheng-vsync-grid=1` (guest boot-arg, `staged/display.rs` VSYNC in the display archive): the vsync tick's next
   beat rejoins the tick's absolute 1/hz grid after a late fire (whole missed beats skipped, no notification burst)
   and is scheduled before the client notifications go out, so the intervals stay a constant 1/hz apart
@@ -1469,7 +1469,7 @@ leaves the seed's Metal plug-in in place; `oneios-camera-addon: boot addon: N fi
 **An image made on the phone gets the Metal plug-in from the runtime (2026-11-24).** Before this, the phone's Make
 iOS image (`serve make-image`) placed no plug-in (the app gives none, the runtime carried none), and iOS composited
 on the CPU unless a developer staged the boot add-on from the Mac. Now a release's runtime carries the bundle and
-the capture plug-in in `lib/guest/` (`scripts/release/release.sh` builds them from HEAD; `runtime/package.sh`
+the capture plug-in in `lib/guest/` (`scripts/release/release.sh` builds them from HEAD; `oneios-tool build package`
 `METAL_DIR`, `CAMERA_DIR`; [releases.md](releases.md)), and `make-image` seeds the staged runtime's into the image
 when the bundle's `oneios-target` is the image's, with their CDHashes in `owner-trust.json`
 ([image-format.md](image-format.md), "The Metal plug-in of an image made on the phone"). The same log lines as
@@ -1484,7 +1484,7 @@ fix) still ran v0.1.36's plug-in (`oneios-gpu-addon: boot addon: -1 files (-1 no
 the same seed and a Data store carried on from the #81 boots), and backboardd aborted three times with `Metal failed
 to build render pipeline`. xnuhost had a fallback to the runtime's `kernel/gpuaddon` (v0.1.39), but no release
 carried one. Now `scripts/release/release.sh` packs each plug-in it builds also as the runtime's boot addon
-(`runtime/package.sh` `METAL_BOOT_ADDON=1`: the default build's `NativeAdrenoMetal.gpuaddon` as `kernel/gpuaddon`,
+(`oneios-tool build package` with `METAL_BOOT_ADDON=1`: the default build's `NativeAdrenoMetal.gpuaddon` as `kernel/gpuaddon`,
 24B156's as `kernel/24B156/gpuaddon`, each with its `.cdhashes`; about 9.5 MB each), and xnuhost, when the image set
 has no `kernel.kc.gpuaddon`, takes `kernel/<the set's build>/gpuaddon`, else `kernel/gpuaddon`, only when every
 `addons/*.bundle/oneios-target` in it names the set's build; its CDHashes join this boot's trust cache
