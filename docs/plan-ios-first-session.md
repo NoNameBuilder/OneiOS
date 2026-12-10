@@ -29,8 +29,8 @@ second one and the boot animation stopped (`oneios_switch.sh --stop-loop`). Ever
 
 | Process (init service) | Why it runs in a session | Needed by | Direct kernel interface instead | Verdict |
 |---|---|---|---|---|
-| `surfaceflinger` | holds the layer the display helper posts to | display | DRM/KMS on `/dev/dri/card0` (xnuhost's `drm` back end) | replace: stage 3 |
-| the vendor composer (`vendor.qti.hardware.display.composer`) | DRM master: it owns the panel | display | the same | replace: stage 3 |
+| `surfaceflinger` | holds the layer the display helper posts to | display | DRM/KMS on `/dev/dri/card0` (xnuhost's `drm` back end) | replace: stage 3 (takeover+`display=drm` stops it; hosted/shm keeps it) |
+| the vendor composer (`vendor.qti.hardware.display.composer`) | DRM master: it owns the panel | display | the same | replace: stage 3 (takeover+`display=drm` stops it; hosted/shm keeps it) |
 | `oneios-display` (`app_process`, a Java runtime with the framework's classes; ours, on One UI's side) | copies each frame into surfaceflinger's buffer | display | none needed with KMS | goes with stage 3 |
 | the gralloc allocator (`...display.allocator`) | buffers of the camera and the codec | camera, encoder | none | keep |
 | `audioserver` | AAudio's server (`media.audio_flinger`, `media.aaudio`) | audio (`oneios-audio`) | ALSA alone cannot route (section 2) | keep |
@@ -38,7 +38,7 @@ second one and the boot animation stopped (`oneios_switch.sh --stop-loop`). Ever
 | `cameraserver` | One UI's camera service; refuses root without system_server | nothing in a session (the helper uses the provider HAL) | - | stop: stage 2 |
 | the camera provider HAL | sensors, ISP, 3A | camera (`oneios-camera`, HAL back end) | no safe one | keep (stop only with `camera=off`: later) |
 | the Codec2 HAL (`c2.qti.hevc.encoder`) | hardware encoder | encoder (`oneios-encoder`, MediaCodec) | V4L2 `iris` nodes exist [I], the HAL is the proven client | keep |
-| `media` (mediaserver), `mediaextractor`, `mediametrics`, `media.tuner` | One UI's media services | [U] whether MediaCodec in the helper needs mediaserver's resource manager | - | extractor, metrics, tuner: stop (stage 2); `media`: after one encoder check |
+| `media` (mediaserver), `mediaextractor`, `mediametrics`, `media.tuner` | One UI's media services | [U] whether MediaCodec in the helper needs mediaserver's resource manager | - | extractor, tuner: stop (stage 2); metrics and `media`: only when named / after one encoder check |
 | `wpa_supplicant` (vendor, lazy) | keys, 4-way handshake, roaming | Wi-Fi joins (AIDL over `/dev/binder`) | none: the chip's handshakes are the supplicant's | keep |
 | the Wi-Fi HAL (`android.hardware.wifi-service`), Samsung's Wi-Fi service, `cnss-daemon` [I] | the chip's start and firmware | Wi-Fi (wlan0 exists because of them) | none | keep |
 | `wificond` | the framework's nl80211 client | nothing (the bridge scans by nl80211 itself) | nl80211 (already used) | stop: stage 2 |
@@ -114,12 +114,12 @@ part). A service marked `critical` is never stopped.
 | Bridge | Today | Direct interface | Can Android's part go? |
 |---|---|---|---|
 | GPU | drm2kgsl on `/dev/kgsl-3d0`, guest pages by udmabuf | already direct | nothing of Android's is used |
-| Touch, keys, pen | evdev, never grabbed | already direct | nothing used (the input HAL only woke the touch IC: the brightness bridge does that) |
+| Touch, keys, pen | evdev; takeover grabs `sec_touchscreen` only, never keys | already direct | nothing used (the input HAL only woke the touch IC: the brightness bridge does that) |
 | Backlight, touch IC power | `/sys/class/backlight/panel0-backlight/brightness`, `/sys/class/sec/tsp/enabled` | already direct | nothing used |
 | Light sensor | `als_rear` by evdev | already direct | nothing used [I: the sensors HAL is not in the path] |
 | Haptics | the CS40L26 force-feedback evdev device (`/dev/input/event5`) | already direct (`hw-backend=samsung`) | the vibrator HAL is not used |
 | Battery, thermal | `power_supply` and thermal-zone sysfs | already direct | not used by us; **kept for safety** |
-| Display | surfaceflinger layer through `app_process` | **DRM/KMS** | **yes: stage 3** (below) |
+| Display | surfaceflinger layer through `app_process` | **DRM/KMS** | **yes: stage 3, built as takeover+`display=drm`** (below) |
 | Audio | AAudio: `oneios-audio` -> audioserver -> the audio HAL -> the ADSP | ALSA PCM nodes exist, but see below | **no** |
 | Camera | `oneios-camera` -> the provider HAL (session), cameraserver (One UI) | none safe | provider: no; cameraserver: yes |
 | Encoder | `oneios-encoder` -> MediaCodec -> the Codec2 HAL | none proven | no ([U] for mediaserver) |
@@ -143,8 +143,8 @@ They are idle when iOS does not use them [I]. They stay.
 ### 2.1 Display: DRM/KMS with surfaceflinger and the composer stopped
 
 xnuhost's `drm` back end (`runtime/xnuhost/src/display.rs`, `docs/booter.md` 2.8; written in C, ported to Rust on 2026-11-23) was written and never run [F] until the owner's takeover boots (reported 2026-11-27: a black panel; fixed 2026-11-27, docs/booter.md 2.8: two buffers, flips with their events): DRM
-master, legacy `SETCRTC`, then `PAGE_FLIP` a frame (waiting for each flip's event), `DROP_MASTER` at the close. What it needs before it
-can replace the surfaceflinger path:
+master; the primary path is now non-blocking atomic, pipelined, split SSPP on msm_drm (legacy `SETCRTC`/`PAGE_FLIP` remain fallback). What it needed before it
+could replace the surfaceflinger path:
 
 1. **The master.** Only one process is the DRM master: today the composer. `SET_MASTER` fails while the composer
    runs (the code says so in its error line). So the composer must be stopped first, and surfaceflinger with it (it
@@ -194,7 +194,7 @@ helper and no boot screen, when the session's display is `drm`.
 in 256 MiB steps (`docs/booter.md` 2.2). Today [F]: (8,618 - 2,048 - 256) / 1.08 = 5,846 -> **5,632 MiB**.
 **Since 2026-11-23** the formula counts the tasks on their own (`docs/booter.md` 2.2, "The terms of 2026-11-23"):
 `(MemAvailable - 1536 MiB headroom - 256 MiB - 400 tasks * 4 MiB) / 1.07`, 4,608 MiB from 8,561; two sessions with
-5,632 MiB ran out of host memory. The paragraphs below are of the formula before that; a MiB freed before xnuhost
+5,632 MiB ran out of host memory. The paragraphs below are of the formula before that (the current `ram_fit` also adds the pagetable percentage and awake/idle task terms, unrounded); a MiB freed before xnuhost
 starts now raises the guest by 0.93 (1 / 1.07) as before, and the headroom is the measured swap-in floor. Stage 4 as judged for the
 takeover (section 5b): the stops free their RAM before xnuhost starts; the headroom stays until stage 3.
 
@@ -261,11 +261,11 @@ so each candidate needs the same "nobody calls it" proof as a stop.
 |---|---|---|---|---|
 | **1** (done here) | `oneios-tool phone procs`: the process list with CPU and RAM, read only | none: named files are read, nothing is written | unit tests, the stand-in phone; then the three captures of 1.3 on the phone | - |
 | **2a** (built, section 5b) | the fork's stop loop without 15 `getprop` a second: one long-lived wait on the three properties (a small `propwait` in the runtime: `__system_property_wait`, as `usb.c` reads serials), or the same loop at 1 s | a zygote that starts is stopped up to 1 s later | the fork's script tests; `phone procs`: the fork's group at about 0 % | the old loop |
-| **2b** (built for `session-mode=takeover`, section 5b) | the switch stops zygote's restart list where no bridge uses it: `cameraserver`, `mediaextractor`, `mediametrics`, `media.tuner`, `perfmond`, `wificond`; then `netd` (after a session's Wi-Fi join without it) and `media` (after one HEIC encode without it) | a kept HAL waits for a stopped service and spins or blocks [U] | stand-in tests of the fork's scripts (the record, the return's starts); a session: `phone procs` before and after, Wi-Fi join, a sound, a photo tile, the return in place | the return starts them; take the name off the list |
+| **2b** (built for `session-mode=takeover`, section 5b) | the switch stops zygote's restart list where no bridge uses it: `cameraserver`, `mediaextractor`, `media.tuner`, `perfmond`, `wificond` (mediametrics only when named); then `netd` (after a session's Wi-Fi join without it) and `media` (after one HEIC encode without it) | a kept HAL waits for a stopped service and spins or blocks [U] | stand-in tests of the fork's scripts (the record, the return's starts); a session: `phone procs` before and after, Wi-Fi join, a sound, a photo tile, the return in place | the return starts them; take the name off the list |
 | **3a** (built) | `displayctl drm [PATH]`: the read-only probe of 2.1 step 2, beside One UI (`runtime/display/src/drm_probe.rs`) | none: no master, nothing set | unit tests + `displayctl` test; one run on the phone (`displayctl drm`) | - |
-| **3b** | the fork's part alone: a session with `display=none` in which the switch stops surfaceflinger and the composer, 60 s, automatic return | the panel stays dark for the session (the dead-man timer and the chord return); the composer or surfaceflinger does not come back: the failsafe reboot | the fork's script tests; one session: `return.log` shows the composer and surfaceflinger started, One UI's screen back | `display=shm` (today's path) stays the default |
-| **3c** | xnuhost's KMS back end as the probe says (atomic, two buffers, flips), `display=drm` | a dark or wrong picture: return by the chord or the timer; nothing persists | host tests against a stand-in DRM device (vkms in the Linux container [U]); a session: the Apple logo, touch to frame, `display:` lines | `display=shm` |
-| **3d** | panel power at display off, the real vsync, then the import of the guest's surface (no copy) | as 3c | as 3c, the `display: 10 s` line with 0 rows copied | the copy path |
+| **3b** (built) | the fork's part: takeover+`display=drm` stops surfaceflinger and the composer, no helper/boot screen | the panel stays dark for the session (the dead-man timer and the chord return); the composer or surfaceflinger does not come back: the failsafe reboot | the fork's script tests; one session: `return.log` shows the composer and surfaceflinger started, One UI's screen back | `display=shm` (today's path) stays the default |
+| **3c** (built) | xnuhost's KMS back end (non-blocking atomic, pipelined), `display=drm` | a dark or wrong picture: return by the chord or the timer; nothing persists | host tests against a stand-in DRM device (vkms in the Linux container [U]); a session: the Apple logo, touch to frame, `display:` lines | `display=shm` |
+| **3d** (partial) | real vsync done; panel power-off and zero-copy scanout import still open | as 3c | as 3c, the `display: 10 s` line with 0 rows copied | the copy path |
 | **4** (judged, section 5b: no change of the headroom until stage 3) | the RAM that is now free: `ram-session-reserve` from the measured floor; any HAL that `phone procs` shows large and idle (rule 6, or park) | the host runs short: the valve, then the OOM kill of xnuhost, then the return (existing) | a long session with `memory:` lines; `phone procs` at the tightest moment | the image's `xnuhost.conf` |
 
 Stage 2 and stage 3b need changes in the fork (`akshaynexus/OneOS`, branch `oneios`) and then lines in
@@ -282,13 +282,12 @@ of the iOS hosted session / Android takeover option we have". Built (port-opt-in
 - `session-mode=hosted` (the default) is today's session and stays the one stages 2-4 compare against: nothing of the
   stages runs in it.
 - `session-mode=takeover` (the app's box on the Switch sheet, or the image's `xnuhost.conf`; the host table's S24 Ultra
-  and S26 Ultra rows only) is where each stage goes in, behind the same switch. It holds what YMGPwcca/OneOS's S26
+  and S26 rows) is where each stage goes in, behind the same switch. It holds what YMGPwcca/OneOS's S26
   experiment had that fits the way-back rules: iOS gets the touchscreen alone (`EVIOCGRAB` of `sec_touchscreen`, never a
-  key), and a CPU cap of the switch's own, put back by the return (since takeover-stages: from the cell at 50 C only,
+  key), and a CPU cap of the switch's own, put back by the return (since takeover-stages: cell 50/52/55 C plus case 45/47/50 C, stricter wins,
   section 5b). Since takeover-stages (2026-11-23) also stage 2b's stops (section 5b). Its way back is section 4's: the
   chord and the in-place return first, the restart only when the in-place return cannot put One UI back.
-- Next in this mode, in the order of section 5: **3a** (`displayctl drm`, the read-only probe, beside One UI), then
-  **3b/3c** (`display=drm`: surfaceflinger and the composer stopped) only with `session-mode=takeover`, then the
+- Done in this mode: **3a** (probe), **3b/3c** (built as takeover+`display=drm`: surfaceflinger and the composer stopped), then the
   headroom of stage 4 from a takeover session's own `memory:` lines. Each stage adds its line to the table of
   `oneos/interface.md` 4a ("What the mode changes, and how each is put back") in the same commit.
 - Not taken from the experiment, and why: section 0 and `docs/s26.md` (a restart as the only way back, the fixed
@@ -315,7 +314,7 @@ service that ran again; keeps ... stopped: waits on ...`.
 
 **2b, takeover only.** After zygote's stop, system_server's end and the cap's start, before the stop loop and
 xnuhost, the switch's `takeover_stops` stops `takeover-stops=` of the image's `xnuhost.conf` (default `cameraserver
-mediaextractor mediametrics media.tuner perfmond wificond`; `netd` and `media` only when named, as section 5's table
+mediaextractor media.tuner perfmond wificond` — mediametrics only when named; `netd` and `media` only when named, as section 5's table
 says: a Wi-Fi join and an encode without them are not yet checked; `none`). Rule 3 is checked on the phone: a service
 whose `.rc` (of `/system`, `/system_ext`, `/product`, `/vendor`, `/odm`, `/apex/*/etc`) has `critical`, or that no
 `.rc` names, is not stopped; nor one whose `init.svc` is not `running`. Rule 2: each name is written to
@@ -335,8 +334,8 @@ stage 3; the stopped daemons are idle. `docs/booter.md` 2.9d, "The RAM in `takeo
 
 **The CPU cap, re-judged.** The first cap (the case at 46/48/50 C, the cell at 46/47/48 C) would have cut the clocks at
 once in the sessions above and ended them at the case's 50 C. Hosted has no cap of ours either and runs on the
-kernel's trips; the case is the skin, the SoC has its junction trips. The cap now acts on the cell only: 80 % at
-50 C, 60 % at 52 C, a return at 55 C, above any hosted reading and under a Li-ion cell's usual 60 C [a guess];
+kernel's trips; the case is the skin, the SoC has its junction trips. The cap now acts on two sensors, stricter wins: cell 80 % at
+50 C, 60 % at 52 C, a return at 55 C (cell-only level 3); case 80/65/50 % at 45/47/50 C, case-only never returns, above any hosted reading and under a Li-ion cell's usual 60 C [a guess];
 `oneos/interface.md` 4a.
 
 **Tests** (the build laptop, 2026-11-23): xnuhost `cargo test -p xnuhost` (`propwait::tests`, 6;
@@ -355,7 +354,7 @@ or `oneios-tool cycle`'s `collect`), xnuhost's `memory: ram=auto: ... MemAvailab
 loop: ...` and `Android takeover: its stops run again: ...`, then `getprop init.svc.NAME` = `running` for each name of
 `control/base/stopped`.
 
-**3b-3d: not built.** The exact next step is 3a, read only, beside One UI: `displayctl drm` (section 2.1 step 2: the
+**3b/3c built** (takeover+`display=drm`, atomic KMS); 3d partial (vsync done, panel-off/zero-copy open). The step was 3a, read only, beside One UI: `displayctl drm` (section 2.1 step 2: the
 driver's name and version, `DRM_CAP_DUMB_BUFFER`, connectors and modes, CRTCs, planes with types, formats and property
 names), one run on the phone, its output in this file. Then 3b, the fork's part alone: with `session-mode=takeover`
 and the image's `display=none`, the switch adds `surfaceflinger` and the composer (`init.svc` of its `COMPOSER_SVC`)
@@ -402,7 +401,7 @@ without a session, root needed (the phone hides other users' `/proc` entries fro
 
 - [U] The whole process list of a session, and each cost: section 1.3.
 - [U] Which daemon, if any, spins or waits in a loop because system_server is gone.
-- [U] SDE's KMS interface on this panel: stage 3a.
+- SDE's KMS interface: settled by the built atomic path (3a probe + 3c); phone panel proof still [U].
 - [U] Whether MediaCodec in `oneios-encoder` needs mediaserver; whether a kept HAL calls netd. (Stage 2b stops neither by default; `takeover-stops=...,netd,media`
   tries it in one session.)
 - [U] Whether a kept HAL calls a stopped service of stage 2b and waits for it; what each stop frees (`phone procs` in
