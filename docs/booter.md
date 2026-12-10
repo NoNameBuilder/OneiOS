@@ -959,7 +959,7 @@ and does the same swap. So the kernel may keep its current-thread pointer in `TP
 Apple's kexts' inlined `mrs xN, TPIDR_EL1` be rewritten to `mrs xN, TPIDR_EL0` in place at prelink.
 
 The contract is one header, `runtime/xnuhost/include/xnuhost/hostcall.h` (freestanding C, ABI 1): entry
-registers, `struct xh_cpu`, `struct xh_vector` (32 calls; additions are appended and `vector->size` says which exist; the 32nd, `irq_take`, since fix-mach-rpc 2026-11-15), `struct xh_upcalls`, `struct xh_info`, frames
+registers, `struct xh_cpu`, `struct xh_vector` (33 calls; additions are appended and `vector->size` says which exist; the 33rd and last, `irq_take`, since fix-mach-rpc 2026-11-15), `struct xh_upcalls`, `struct xh_info`, frames
 and traps. The header stays C (the kernel's machine layer includes it unchanged); xnuhost uses its Rust mirror,
 `runtime/abi/src/hostcall.rs` (crate `xnuhost-abi`, no_std, `XhCpu`, `XhVector`, `XhInfo`, ...), which
 `runtime/abi/tests/headers.rs` checks against the header: every constant, every struct's size and every field's offset.
@@ -994,9 +994,9 @@ it is `runtime/abi/src/stub.rs`, shared by the stub and xnuhost.
   droidvm-timebase-hz=24000000, stub fast-path on)` at boot.
   Apple's `libsystem_kernel` loads the trap number with a 32-bit `movn w16, #2/#3` (x16 = `0xffff_fffd`), and XNU's
   `handle_svc` reads it as `(int32_t)x16`; the stub's old 64-bit compare never matched, so the fast path never fired.
-  The stub now compares `(int32_t)x16` **on non-PAC hosts only** (`non_pac_emu != 0`, e.g. the Mi A3; owner's call
-  2026-12-01). Hardware-PAC hosts (the Galaxy S24 Ultra) keep the old compare, and with it the kernel round-trip,
-  until an A/B phone boot there. Host-tested only, not booted.
+  The stub now compares `(int32_t)x16` on this SIGSYS path unconditionally (no `non_pac_emu` gate here; that gate
+  scopes only the SIGILL fast path). Hardware-PAC hosts (the Galaxy S24 Ultra) thus take the fast path too.
+  Host-tested only, not booted.
 - **The host timer is armed only when the deadline comes earlier** (`timer-coalesce=1`, the default since
   fix/unmap-fanout, 2026-11-24; `cpu.rs` `timer_set`, `timer_signal`). XNU sets a new deadline at nearly every dispatch
   (the next thread's quantum), each one later than the last: on the phone (2026-11-24 01:17) 497,376 sets per 30 s,
@@ -1047,8 +1047,9 @@ index, pairs, sign extension) and run against the device models.
 ### 2.5a The thermal step
 
 `runtime/bridges/thermal` reads the phone's temperatures every 5 s from the start. Since fix-ram-locked (2026-11-15; the
-owner's rule: all CPU cores) it gives one step, at a critical temperature only: the case (lrp) at 50 C or the cell at
-50 C (before, steps 1-3 from heavy pressure up: the case at 44 C, the SoC at 95 C). Then `src/session/bridges.rs`' `thermal_step`
+owner's rule: all CPU cores) it gives one step, at a critical temperature only: the cell at
+50 C (before, steps 1-3 from heavy pressure up: the case at 44 C, the SoC at 95 C; the case itself no longer
+steps since 2026-11-24 — at 50 C it only tells iOS "sleeping"). Then `src/session/bridges.rs`' `thermal_step`
 narrows the vCPU threads' affinity (`CpuPlan::cap` of `runtime/bridges/cpu/topology.rs`, step 2: only the slowest P domain and the E cores, cpu0-1 and
 5-6 here) and bumps `task::PLACE_EPOCH`, so
 `thread_run` places each iOS thread again at its next run (`task.rs`). Only xnuhost's own threads and its tasks' are
@@ -1070,7 +1071,8 @@ answers of vCPUs the host had preempted. iOS's 10 s `oneios-cpu-sys` lines came 
 `ONEIOS_THERMAL_CAP_UCLAMP_MAX` if the key is omitted. An explicit 0 selects the original cores step.
 A nonzero value
 makes the step a clock one instead: every vCPU keeps its cores and its pin, and while the step stands the vCPU
-threads get uclamp.max N at once (`sched_setattr` UTIL_CLAMP_MAX alone, so the cpufreq device's UTIL_CLAMP_MIN keeps
+threads get uclamp.max N at once (lowering sets UTIL_CLAMP_MIN and MAX atomically with min <= max; lifting sets
+MAX alone, so the cpufreq device's UTIL_CLAMP_MIN keeps
 it) and every iOS thread at its next release (`cpu::THERMAL_UCLAMP_MAX`, the min/max pair `thread_run` already sets;
 min never above max, `cpu::thread_clamp`); step 0 gives them 1024 again. Linux's governor then clocks the cores lower
 for xnuhost's work. Lines: `thermal: the step keeps every core and sets uclamp.max N ...` at the start and
@@ -1162,7 +1164,8 @@ The same reading goes to the guest on the bridge's channel 6 (`drivers/thermal`)
   TLB: dropping them is always allowed, and a page the task touches again faults and is filled from the tables, as
   after the kernel's own flush of a whole pmap (`hosted_tlb_flush_pmap`, which unmaps `[0, user_va_limit)` too). Each
   release stamps the task (`last_release`, one store); a thread `xnuhost-trim` (nice 10, never realtime) looks every 5 s
-  (every second when `task-trim-idle` is under 5 s) and orders a task none of whose threads is released (`running` 0),
+  (every second when `task-trim-idle` is under 5 s; on the paced S25 path `trim_main_s25` runs instead of
+  `trim_main`) and orders a task none of whose threads is released (`running` 0),
   whose last release is `task-trim-idle` s old (10 s in the pressure mode, 2.2), whose `VmPTE` exceeds 64 KiB
   (`TRIM_MIN_PTE_BYTES`: stub-only tasks at ~12–14 KiB are marked trimmed without issuing `XS_OP_UNMAP`), and whose last
   trim is at least its per-task re-trim cooldown old (`task-trim-idle` s initially, backing off exponentially to
@@ -1666,11 +1669,12 @@ it for 470 of the session's 651 s (the GPU's level never came down: `docs/gpu.md
   a vCPU idles, so a vCPU that last ran a UI thread kept 1024 for every wake of its idle loop.
 
 **The fix** (`src/cpu.rs`, `src/task.rs`, `src/session/bridges.rs`; `runtime/bridges/cpu` `Cpufreq::with_apply`):
-xnuhost alone sets a vCPU thread's clamp, on that thread, to the floor of the work it does now (`cpu::own_uclamp`, one
-`sched_setattr` per change):
+by default xnuhost alone sets a vCPU thread's clamp, on that thread, to the floor of the work it does now (`cpu::own_uclamp`, one
+`sched_setattr` per change; `uclamp-rule=all` reverses all three bullets — the cpufreq device and drm2kgsl set the
+clamp themselves, as before):
 - at each release (`thread_run`): the released thread's floor, `cpu::release_floor(hint, request, boost)`, given to the
   iOS thread and to the vCPU thread with it (the kernel's work after that thread's trap is done for it);
-- at the guest's idle (`cpu_idle`): 0. What wakes an idle vCPU is the kernel's own short work;
+- at the guest's idle (`cpu_idle`): the idle clamp (`idle_clamp`: the UI hold's value while it lasts, else 0). What wakes an idle vCPU is the kernel's own short work;
 - at the guest's `SET_PERF`: its value (the device records the request and hands it to xnuhost; it no longer sets a
   clamp itself).
 
@@ -1678,8 +1682,8 @@ xnuhost alone sets a vCPU thread's clamp, on that thread, to the floor of the wo
 darwin-background: 0 and no ceiling; otherwise the class's floor (realtime, UI, above-UI 1024, user-initiated 768) or the
 vCPU's request, the higher, raised to drm2kgsl's boost only when that is not 0. So the boost reaches the frame's threads
 (their class, or an interactive group's default-class thread, for which DroidVMCpufreq asks the vCPU's top) and nothing
-else; a daemon's default-class thread on a vCPU nobody asked for gets 0. `drm2kgsl_vcpu_uclamp` now only stores the value
-(it returns the started vCPUs: its log line still says `8 vCPU threads`). Host-tested: `cpu::tests::release_floor` (each
+else; a daemon's default-class thread on a vCPU nobody asked for gets 0. By default `drm2kgsl_vcpu_uclamp` now only stores the value
+(it returns the started vCPUs: its log line still says `8 vCPU threads`; under `uclamp-rule=all` it sets the clamp). Host-tested: `cpu::tests::release_floor` (each
 class, with and without the boost and a request) and the bridges' `cpu` test (the device hands each change of a request
 to the VMM once). `thread_run` and `cpu_idle` are aarch64 code: `runtime/host-tests.sh` builds and lints them and its
 boot part runs them (the test kernel under qemu-aarch64, without uclamp).
