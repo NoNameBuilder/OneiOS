@@ -14,7 +14,8 @@ The command prints TSV with UTC Unix timestamps and waits five seconds between r
 ## Always-On Display: OLED qualification
 
 Always-On Display is not enabled by this change. OneiOS's generated guest device tree omits the stock
-V54 `oled-display` and `supports-burnin-mitigation` properties (see [display identity](../kernel/patches/oneios-hosted/display/README.md)).
+V54 `oled-display` and `supports-burnin-mitigation` properties on the default/no-identity path (with an
+identity tree loaded, the loader copies them through; see [display identity](../kernel/patches/oneios-hosted/display/README.md)).
 They alone would not provide a low-power scanout. The guest's framebuffer power selector 12 is logged
 in raw form but returns unsupported on the current framebuffer subclass; the host protocol has only
 off and on, so every nonzero request means normal on. Do not set a guest OLED/AOD capability until
@@ -24,8 +25,9 @@ Qualcomm's [SDE source](https://android.googlesource.com/kernel/msm-extra/displa
 defines `ON`, `LP1`, and `LP2` in the `lp` enum. On the Treble DRM startup path, this runtime finds
 the connector's actual ON and LP1 values instead of treating a nonzero value as proof of support. It
 tests then commits **ON only** for a bound connector already in its advertised LP1 state. For other
-states or if discovery or atomic ON fails, it keeps the existing legacy ON path. The runtime does not
-add doze writes, panel brightness settings, or device defaults.
+states or if discovery or atomic ON fails, it keeps the existing legacy ON path. The runtime adds no doze
+writes (the same display path still writes `bl_scale`/`sv_bl_scale` range-max when they read zero, and the
+brightness caps and `brightness-hold-off=0` default pre-exist).
 
 To qualify a stock OLED device for a later AOD default:
 
