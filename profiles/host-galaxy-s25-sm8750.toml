@@ -12,6 +12,7 @@ model_prefix = "SM-S931"
 codename = "pa1q"
 soc = "SM8750"
 platform = "sun"  # [F] qcom,sun in the vendor_boot DT compatible list; ro.board.platform still to read
+takeover = true   # row takeover: true (host_device.rs galaxy-s25)
 oneos_profile_id = "s-8750"
 form = "bar"
 

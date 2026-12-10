@@ -15,6 +15,7 @@ model_prefix = "SM-S938"
 codename = "pa3q"
 soc = "SM8750"
 platform = "sun"  # [F] SM-S938B and SM-S938U: ro.board.platform=sun, soc0.machine=SUN, soc0.soc_id=618
+takeover = true   # row takeover: true (host_device.rs galaxy-s25-ultra)
 oneos_profile_id = "s-ultra-8750"
 form = "bar"
 

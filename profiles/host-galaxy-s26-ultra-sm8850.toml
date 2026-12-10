@@ -15,6 +15,7 @@ model_prefix = "SM-S948"
 codename = "m3q"         # [F]
 soc = "SM8850"
 platform = "canoe"       # [F] the fork's measured target line: "Qualcomm SM8850 (canoe)"
+takeover = true   # row takeover: true (host_device.rs galaxy-s26-ultra)
 oneos_profile_id = "s-ultra-8850"
 form = "bar"
 

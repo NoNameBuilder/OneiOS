@@ -14,6 +14,7 @@ model_prefix = "SM-S936"          # [F]
 codename = "pa2q"                 # [F]
 soc = "SM8750"                    # [F]
 platform = "sun"                  # [I] (the S25 and S25 Ultra's)
+takeover = true   # row takeover: true (host_device.rs galaxy-s25-plus)
 oneos_profile_id = "s-plus-8750"  # [I] the id form of the OneOS app's S_PLUS_8750 [F] (the base S25's S_8750 is "s-8750")
 form = "bar"
 

@@ -15,7 +15,7 @@ models = ["SM-S911"]                 # [F] issue #111: SM-S911B (B/E/U/U1/N/0 ar
 devices = ["dm1q"]                   # [F] S23 base = dm1q (dm2q = S23+, dm3q = S23 Ultra)
 socs = ["SM8550"]                    # [F]
 platforms = ["kalama"]               # [F] board kalama / SM8550
-takeover = false
+takeover = true                      # row takeover: true, session-mode=takeover (host_device.rs galaxy-s23)
 form = "bar"
 android_os = "Android 17 One UI 9 (S911BXXUAGZIF)" # [F] issue #111
 kernel = "5.15.197-android13"        # [F] issue #111 (GKI 5.15, /dev/udmabuf expected -> drm2kgsl path)
@@ -49,7 +49,7 @@ swap_gb = 4
 chip_name = "Adreno 740 v2"
 kgsl_device = "/dev/kgsl-3d0"
 dri_device = "/dev/dri/card0+renderD128"
-backend = "auto"
+backend = "auto"                     # no gpu= key in the row; the built-in default auto applies
 udmabuf = "[I] 5.15 GKI has /dev/udmabuf (drm2kgsl); SVM fallback if not"
 
 [panel]

@@ -14,6 +14,7 @@ model_prefix = "SM-S928"
 codename = "e3q"
 soc = "SM8650"
 platform = "pineapple"   # [F] the stock device tree, qcom/pineapple-v2.dts
+takeover = true   # row takeover: true (host_device.rs galaxy-s24-ultra)
 oneos_profile_id = "s-ultra-8650"
 form = "bar"
 
