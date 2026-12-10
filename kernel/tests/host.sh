@@ -901,4 +901,18 @@ start_hid=$(grep -n 'if (!device->start(resource))' "$hid" | head -1 | cut -d: -
   fail "hid publish: device->init() must run before device->start(resource) (setProperty in start needs the registry lock init creates)"
 ok "hid publish: init() before start, so start-time setProperty cannot fault on a null registry lock"
 
+# Series hygiene (2026-12-10): every non-comment, non-empty line in the hosted series must name an
+# existing patch file. A merge-conflict remnant like "<# 0131 ..." parses as a patch path by the kernel
+# build and fails hours in, at "patch missing"; catch it here in seconds.
+series_bad=""
+while IFS= read -r line; do
+  case "$line" in
+    ''|'#'*) continue ;;
+  esac
+  [ -f "kernel/patches/oneios-hosted/$line" ] || series_bad="$series_bad $line"
+done < kernel/patches/oneios-hosted/series
+[ -z "$series_bad" ] ||
+  fail "series: every entry must name an existing patch file (bad:$series_bad)"
+ok "series: every entry names an existing patch file"
+
 echo "all $pass tests passed"

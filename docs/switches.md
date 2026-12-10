@@ -322,7 +322,7 @@ OneiOS no longer disables `com.apple.cameracaptured` as a device default. The ol
 only applied to SM-S928B on iOS 27.2.1 (24B156) in 3D DRM Takeover; it reduced CPU retries
 on missing Metal compute pipelines but could also stop the flashlight from working.
 
-<A rebuilt hosted kernel (0136) restores a saved disabled entry before launchd starts. Explicit job
+A rebuilt hosted kernel (0136) restores a saved disabled entry before launchd starts. Explicit job
 disables still take precedence. When using an older kernel with a Data store affected by
 the old workaround, merge `com.apple.cameracaptured` into your existing
 `oneios-enable-jobs=` list and remove it from any explicit disable list. Reboot the guest

@@ -3196,7 +3196,7 @@ end of the last `oneios-disable-jobs-add=` list until the line fits (docs/booter
 the UniXNU or hosted series touches; host tests (`runtime/host-tests.sh`: loader layouts at 608, 1024 and 4096,
 `config::tests::old_kernel_line`; `kernel/tests/host.sh`). **Not built into a kernel yet, not booted.**
 
-<## S25 / iOS 16 fork patches (renumbered past upstream 0130 in the 2026-12-09 merge)
+## S25 / iOS 16 fork patches (renumbered past upstream 0130 in the 2026-12-09 merge)
 ## 0131-gpu-addon-probe-ios16.patch (fix/ios16-addon-probe, 2026-12-09)
 
 - **The fault** (the S25's first 20F66 boot, log 9): `oneios-gpu-addon: /private/var/ngpu/addons over
