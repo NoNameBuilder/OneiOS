@@ -13,7 +13,9 @@ asset caches are not public runtime release contents. See [the guest build guide
 
 The gate is one implementation, `oneios-tool ios check-release-addons DIR --source REPO`
 (`tools/oneios-tool/crates/oneios-ios/src/addon.rs`), called by both `check-release-runtime.sh` in CI
-and `scripts/release/release.sh` locally, so its result is the same on both paths. For each kernel
+and `scripts/release/release.sh` locally; the check is the same, its severity is not: CI's development runtime job only
+reports it (`report`), the public publish job refuses (`require-auth`), and a local `release.sh` run fails unless Metal
+was left out (`--no-metal`). For each kernel
 (24A446, 24B156) it reads the build record and requires hosted `0118-fairplayiokit.patch` and
 `0124-sapd-dyld-inject.patch` at the exact SHA-256 of the patch in the checkout (a record built before
 a patch changed is stale), and it unpacks the boot addon to confirm it really carries
@@ -46,7 +48,8 @@ never marked latest, because the app's runtime download reads `releases/latest` 
 `oneios-runtime-*-arm64.tar.zst` (the fork's `OneiosReleases.parse`). The APK's names match none of the app's
 runtime patterns, so the app ignores them. A release from `scripts/release/release.sh` (since 2026-12-01) has
 only a changelog in its notes: every commit since the last `v` tag, each linked, plus the full-diff link. A line is
-added only when the release is unusual: no runtime, no APK, no Metal plug-in, or the legacy `624bab3` Metal runtime.
+added only when the release is unusual: no runtime, no APK, no Metal plug-in, the legacy `624bab3` Metal runtime, or no
+SAPD kit (`--no-kit`); when an APK is built, the notes also always carry its versionName/versionCode line.
 The asset descriptions, CDHashes and the APK's SHA-256 and signing key are no longer repeated there: GitHub lists
 the assets beside their `.sha256` files, and `runtime.json` holds the rest. After publishing, the commit list is
 rewritten by hand into a categorised changelog that says for each item whether it was phone-booted (and on which
@@ -432,10 +435,11 @@ stand-in (`6abbf5b`) `:core:root:testDebugUnitTest` 320 tests, 0 failures, 6 ski
 
 **The 3D GPU in a release.** The runtime job fetches Droid-VM's virglrenderer (`scripts/setup/get-references.sh virglrenderer`) before the host tests and the package, on every build, and refuses a package whose `xnuhost` or `gpuctl` was built without drm2kgsl. Without that checkout both build 2D-only and only say so at run time: runtime 0.1.1 was published that way and its GPU check failed on the phone with "this build has no drm2kgsl". 0.1.3 is the first release with the check (0.1.2's run failed to link: a stale 2D-only `gpu3d.o` from the host tests beside the real drm2kgsl; the fetch now runs before the host tests and `gpu3d.o` rebuilds when the drm2kgsl setting changes). Before 2026-11-15 only the tag's run fetched it; pull requests built 2D-only.
 
-**oneios-tool for the phone (from 2026-11-15, branch `app-oneios-tool`; no tagged release has it yet).**
+**oneios-tool for the phone (from 2026-11-15, branch `app-oneios-tool`; in tagged releases since the release after v0.1.9).**
 `.github/scripts/check-phone-tool.sh VERSION` checks `oneios-tool-VERSION-android-arm64`: its `.sha256` line names it
 and matches; it is byte for byte the package's `bin/oneios-tool`, which `runtime.json` lists with that SHA-256 and mode
-0755; it is an AArch64 PIE for `/system/bin/linker64` with no `.symtab` and no DWARF section (Rust's allocated `.debug_gdb_scripts` stays). **Why in the runtime
+0755; it is an AArch64 PIE for `/system/bin/linker64` with no `.symtab` and no DWARF section (Rust's allocated `.debug_gdb_scripts` stays). It reads
+`OUT_DIR` (default `out/release`) and requires `ANDROID_NDK_ROOT` (for `llvm-readelf`). **Why in the runtime
 package and not in the APK** (as `lib/arm64-v8a/liboneios-tool.so`):
 - *Root's exec and SELinux:* the fork's root script already runs the staged runtime's `bin/` files as root, and only
   the one whose SHA-256 it recorded at staging (`check`: the phone checks; `tool`: this one). The same rule covers the
@@ -504,12 +508,12 @@ The kernel is not built in CI. A build machine builds it (`kernel/README.md`), a
 2. `kernel/release-kernel.txt` gets one line, `kernel-<build id> <sha256 of the archive>`, in a commit. Since 2026-11-25
    each line after the first is another iOS build's kernel (iOS 27.2.1: `kernel-xnu-12377.121.6-ios-27.2.1-24B156-...`):
    `scripts/release/release.sh` downloads and checks each and packs it as `kernel/<build>/` (`KERNEL_MORE_DIRS`), and
-   builds the Metal plug-in for every target of its `METAL_TARGETS` (`lib/guest/<build>/`). The CI workflow still takes
-   the first line only.
-3. The runtime job (of every build, not only a release) downloads that archive (from the release of that tag in the
-   repository the workflow runs in; a fork whose CI keeps our `kernel/release-kernel.txt` and has no such release takes it
-   from akshaynexus/OneiOS, where `kernel/publish.sh` uploads it: since 2026-11-25, ported from
-   orumanayurpanjayat-ux/OneiOS `79cf4fb`/`d5018d0`, CREDITS.md; not yet run in a fork's CI), checks the SHA-256, and `oneios-tool build package` checks the build record
+   builds the Metal plug-in for every target of its `METAL_TARGETS` (`lib/guest/<build>/`). CI's staging script loops
+   over every pin (at least two required) instead of taking the first line only.
+3. The runtime job (of every build, not only a release) stages every pin through `.github/scripts/stage-release-runtime.sh`:
+   it downloads each archive from the hardcoded `akshaynexus/OneiOS` releases (`kernel/publish.sh` uploads them there),
+   checks the SHA-256, and exports `KERNEL_DIR` (first pin), `KERNEL_MORE_DIRS` (the rest) and `PACKAGE_EXTRA_DIR`;
+   `oneios-tool build package` checks the build record
    again before the kernel goes into the package as `kernel/xnu.macho` and `kernel/xnu.macho.build.json`;
    `runtime.json`'s `"kernel"` is then `{"path": "kernel/xnu.macho", "build_id", "sha256", "xnu", "profile",
    "record": "kernel/xnu.macho.build.json"}`, taken from the record.
@@ -817,18 +821,22 @@ fork may have downloaded it (the workflow refuses to: an asset with other bytes 
 ### Releasing from a build machine
 
 `scripts/release/release.sh` builds the same files on this machine and publishes them, without waiting for the
-runners. It runs three lanes in parallel, each with its log in `out/release-local/VERSION/logs/`:
-- **runtime**: the Metal plug-in and the capture plug-in built from HEAD (`userland/metal/build.sh` with
-  `METAL_OUT=out/release-local/VERSION/guest`, its work in `out/metal`; `userland/camera/build.sh`), then
-  `oneios-tool build package` with them (`METAL_DIR`, `CAMERA_DIR`, `REQUIRE_METAL=1`) and the kernel pinned in
+runners. It runs four lanes in parallel (runtime, apk, tests, kit; `--no-kit` leaves the kit lane out), each with its log in `out/release-local/VERSION/logs/`:
+- **runtime**: the Metal plug-in, the capture plug-in and the compat shims built from HEAD (`oneios-tool build guest
+  metal|camera|compat`, output in `out/release-local/VERSION/guest`, its work in `out/metal`; `oneios-tool ios addon`
+  packs the boot addon; the Galaxy A56 plug-ins by `oneios-tool build guest radeon`), repeated for the other
+  `METAL_TARGETS` builds, then
+  `oneios-tool build package` with them (`METAL_DIR`, `CAMERA_DIR`, `REQUIRE_METAL=1`, `METAL_BOOT_ADDON=1`) and the kernels pinned in
   `kernel/release-kernel.txt` (downloaded and checked as CI does, cached in `out/release-local/kernel/`), then CI's
-  package checks (drm2kgsl, `elf-check.sh`, the members, `check-phone-tool.sh`) and the bundle in runtime.json
+  package checks (drm2kgsl, `elf-check.sh`, the members, the addon gate when Metal is on, `check-phone-tool.sh`) and the bundle in runtime.json
   (its target and CDHashes are in `runtime.json`);
 - **apk**: `app/` as it is checked out, signed with the debug key below, then `check-apk.sh`, plus a check that
   the APK's signer is that key;
 - **tests**: `check-tracked-files.sh`, `check-invariants.sh`, `bash -n`, shellcheck when it is installed, and the host tests.
+- **kit**: the SAPD kit the phone fetches without a PC (`oneios-tool build kit VERSION`, the signer and inject/compat
+  dylibs plus the signed helpers, packed as `sapd-kit-VERSION.tar.zst` with its `.sha256`); `--no-kit` leaves it out.
 
-When all three pass, it checks every `.sha256` and writes the notes: the changelog since the last `v` tag, see the top
+When every lane that ran passes, it checks every `.sha256` and writes the notes: the changelog since the last `v` tag, see the top
 of this file. It then creates the release as a
 draft with every asset and makes it public, which creates the tag at HEAD. The tag's CI run sees the release
 already exists (plan job), so it builds and tests again and uploads nothing.
@@ -850,7 +858,7 @@ Options:
 - `--runtime-only` and `--apk-only` are CI's "runtime only" and "apk only"; an APK-only release is not marked
   latest.
 - `--skip-tests` leaves out the tests lane.
-- By default the runtime lane builds the Metal plug-in on `metal2vulkan-rt` (`METAL_RUNTIME=rt`, the release default
+- By default the runtime lane builds the Metal plug-in on `metal2vulkan-rt` (`METAL_RT=rt`, the release default
   since v0.1.38; `--metal-rt` is accepted as an explicit no-op). `--metal-legacy` builds the legacy `624bab3` fallback
   instead. A release with the legacy `624bab3` runtime says so in a line of its notes. `runtime.json` names the Metal
   bridge runtime of every release.
@@ -882,9 +890,9 @@ The script refuses:
 - publishing a legacy `624bab3` Metal plug-in (via `--metal-legacy` or a `--metal-dir` whose `NativeAdrenoMetal.runtime`
   is `624bab3`) unless `ONEIOS_ALLOW_LEGACY_METAL=1` is explicitly set (prevents silent downgrades from
   `metal2vulkan-rt`, as happened in v0.1.37);
-- stale `app/app-android/app/src/full/assets/kb/` or `kb-24B156/` prelink pairing files relative to `kernel/prelink/`
-  (`.github/scripts/check-invariants.sh` M-2, added 2026-12-07 after issue #134; refresh with `oneios-tool app kb 24A446`
-  / `oneios-tool app kb 24B156`).
+- a bundled `app/app-android/app/src/full/assets/kb*/` pairing-table directory in the APK
+  (`.github/scripts/check-invariants.sh` M-2, added 2026-12-07 after issue #134: the tables live in the runtime package's
+  `lib/kb/<build>/`; M-2 bans the APK copy's presence only — it compares no hashes and reads no `kernel/prelink/`).
 
 Notes on the build:
 - Unlike CI, the APK is built from the commit checked out in `app/`, not from the head of `oneios`. `git -C app
