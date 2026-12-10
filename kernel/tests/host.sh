@@ -11,6 +11,8 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 for f in kernel/*.sh kernel/lib/*.sh kernel/linux/*.sh kernel/prelink/*.sh kernel/tests/*.sh scripts/image/kernel-inputs.sh; do bash -n "$f" || fail "syntax: $f"; done
 ok "script syntax"
+sh kernel/tests/poweroff.sh || fail "hosted poweroff guard"
+ok "hosted poweroff guard"
 
 # A clean Linux checkout (YMGPwcca/OneiOS 5d5ed36b): build-hosted.sh laid out UniXNU's shims before anything had fetched
 # UniXNU, and unixnu-layout.sh removed the old layout before it found its inputs missing. build-hosted.sh must fetch
@@ -695,6 +697,20 @@ if command -v "${CC:-cc}" > /dev/null; then
   ok "0125: oneios-disable-jobs-add appends whole labels to the disable list"
 else
   echo "skipped: 0125's list (no ${CC:-cc})"
+fi
+
+# Hosted 0136 (upstream 0133, renumbered): repair the previous camera daemon disable without replacing enable/disable lists.
+grep -q '^0136-restore-camera-daemon\.patch$' kernel/patches/oneios-hosted/series ||
+  fail "0136 must stand in the series"
+if command -v "${CC:-cc}" > /dev/null; then
+  t=$(mktemp -d)
+  awk '/^\+\/\* The older S24 runtime/ { on = 1 } on && /^ static void/ { exit } on && /^\+/ { print substr($0, 2) }' \
+    kernel/patches/oneios-hosted/0136-restore-camera-daemon.patch > "$t/restore_camera.c"
+  "${CC:-cc}" -std=c11 -Wall -Wextra -Werror -I "$t" kernel/patches/oneios-hosted/tests/test_camera_job.c -o "$t/test" ||
+    fail "0136: build"
+  "$t/test" || fail "0136: restore"
+  rm -rf "$t"
+  ok "0136: camera migration preserves explicit choices, exact labels and bounded appends"
 fi
 
 # OSMetaClass::preModLoad() takes the global class-loading lock until OSMetaClass::postModLoad() releases it.

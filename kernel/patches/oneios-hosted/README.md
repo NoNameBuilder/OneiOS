@@ -3196,8 +3196,7 @@ end of the last `oneios-disable-jobs-add=` list until the line fits (docs/booter
 the UniXNU or hosted series touches; host tests (`runtime/host-tests.sh`: loader layouts at 608, 1024 and 4096,
 `config::tests::old_kernel_line`; `kernel/tests/host.sh`). **Not built into a kernel yet, not booted.**
 
-
-## S25 / iOS 16 fork patches (renumbered past upstream 0130 in the 2026-12-09 merge)
+<## S25 / iOS 16 fork patches (renumbered past upstream 0130 in the 2026-12-09 merge)
 ## 0131-gpu-addon-probe-ios16.patch (fix/ios16-addon-probe, 2026-12-09)
 
 - **The fault** (the S25's first 20F66 boot, log 9): `oneios-gpu-addon: /private/var/ngpu/addons over
@@ -3257,3 +3256,28 @@ the UniXNU or hosted series touches; host tests (`runtime/host-tests.sh`: loader
 ## 0111-rootdomain-sandbox-grant.patch, dropped in the merge (2026-12-09)
 
 Superseded by upstream `0120-root-domain-grant.patch`, which this fork extends with `mediaserverd` (the S25 16.5 boot's audio MACF refusal was in mediaserverd). The fork's original 0111 section is in `backup/ios16-s25-pre-upstream-20261209`.
+## 0135-verified-root-poweroff.patch (upstream 0132, renumbered 2026-12-10)
+
+[#109](https://github.com/akshaynexus/OneiOS/issues/109) archived 0.1.68
+logs put the vnode reference underflow in forced reclaim of the root APFS
+volume during the final shutdown sweep, after Data and the cryptexes
+unmounted. The matching kernel resolves the call to the old-parent release
+in `vnode_update_identity`. This is a shutdown mitigation, not a fix for
+the original lifetime imbalance.
+
+Only a plain `RB_HALT` in the second sweep of hosted `reboot_kernel` can
+retain a mount, and only if both `MNT_ROOTFS` and `MNT_RDONLY` are set and
+its backing block device is a verified, non-writable OneiOSHostedDisk.
+Normal reboots (including update restarts), manual unmounts, the first
+sweep, unverified devices and all writable mounts are unchanged. The host
+releases the immutable root mapping at guest exit. The old report did not
+log the reboot flags; retest the physical shutdown slider, confirm the
+`oneios-poweroff` breadcrumb and clean return, and verify a normal reboot
+and a writable Data mount still follow the standard path.
+
+## 0136-restore-camera-daemon.patch (upstream 0133, renumbered 2026-12-10)
+
+Re-enables `com.apple.cameracaptured` in Data stores saved by the old SM-S928B workaround
+(pr/upstream #200), unless explicitly disabled; see `docs/switches.md`, "Camera daemon and
+flashlight". Applied between 0125 and 0126 as upstream placed it (it patches `bsd/kern/kern_exec.c`,
+the same file fork 0131 patches later in the series; hunks are disjoint).

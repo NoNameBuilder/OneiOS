@@ -722,6 +722,8 @@
 # of replacing it: the default is 0.6 KiB, too long to repeat in a boot-arg beside the others. Default off (absent or
 # empty: nothing added). README.md, "0125". Not booted.
 0125-disable-jobs-add.patch
+# Re-enable cameracaptured in Data stores saved by the old SM-S928B workaround, unless explicitly disabled.
+0136-restore-camera-daemon.patch
 # Opt-in oneios-reusable-keep=1 preserves mappings when pages first become reusable. Keeps reusable accounting
 # and reports dirty on disconnect so reclaim saves later writes. MADV_FREE still uses 0116. README.md, "0126".
 0126-reusable-keep-mapped.patch
@@ -749,7 +751,7 @@
 # oneios_boot_line_length xnuhost checks before it writes boot_args; an older kernel keeps the 1024-byte layout. Room for
 # the S25 Ultra's longer job list. README.md, "0130".
 0130-boot-line-4096.patch
-# 0131 (fix/ios16-addon-probe, 2026-12-09): 0031's addon-mount probe looked for iPhone18,2's AGXMetalG18P.bundle
+<# 0131 (fix/ios16-addon-probe, 2026-12-09): 0031's addon-mount probe looked for iPhone18,2's AGXMetalG18P.bundle
 # through the union; a 20F66 image seals AGXMetalA11.bundle, so the first S25 16.5 boot logged stage 3 status 2
 # though the union mounted, and the plug-in visibility check never ran. With oneios-legacy-registered-ports=1
 # (0068, every 20F66 image) the probe looks for AGXMetalA11.bundle. bsd/kern/kern_exec.c is 0031's code.
@@ -773,3 +775,6 @@
 # builds point gPanicBase/gPanicSize/panic_info at a static 0x80000 buffer in debug_log_init.
 # README.md, "0134".
 0134-panic-log-buffer.patch
+# 0135 (upstream 0132, renumbered in the ios16-s25 merge 2026-12-10): exact RB_HALT in the final hosted
+# VFS sweep may retain its verified read-only root until the host exits. README.md, "0135".
+0135-verified-root-poweroff.patch
