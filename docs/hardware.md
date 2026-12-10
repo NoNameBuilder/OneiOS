@@ -29,7 +29,7 @@ for Android, and the kernel-side drivers compile and link-check against the kern
 | GPU | UniXNU-droidvm's virtio-gpu 3D + NativeAdreno user client (unchanged) | booter's `runtime/xnuhost/src/virtio_gpu.rs` + drm2kgsl | booter's; not owned here (section 2) |
 | Wi-Fi / network | `kernel/patches/oneios-hosted/net`: `IO80211Controller`/`IO80211Interface` under the collection's `IOEthernetController`/`IOEthernetInterface`, a station that asks the host, UniXNU-droidvm's virtio-net transport (section 3) | `runtime/bridges/wifi`: wlan0 is iOS's for the session: frames by AF_PACKET, scans by nl80211, joins by the vendor's supplicant (AIDL V2 over `/dev/binder`); `wifictl`; the old tap/NAT route with `wifi=tap` (and as the `wifi=cell` uplink) | both built; host tested (132 + 35 checks, the binder client on a real binder driver); on the phone beside One UI: the supplicant's service and an nl80211 scan (53 networks) answer our client; **run in a session** (wifid joins, DHCP leases; section 3 records) |
 | Bluetooth | `drivers/bluetooth` (port of iOSPlus10's transport) on `drivers/bridge` | `runtime/bridges/bt`: the HAL over `/dev/hwbinder` (HIDL), or over `/dev/binder` when the phone has only the AIDL HAL (the Galaxy A56, 2026-11-24; host-tested, not run on an A56) | both built; on by default in a session since 2026-11-11; the HAL (HIDL 1.1) is found in every session, but until 2026-11-23 bluetoothd never powered on (in a VM it powers on only with transport 10). Fixed 2026-11-23 (section 4, "Bluetooth powers on"): the nub's transport-encoding 10 and `BT_HCI_TRANSPORT=H4:POSIX` in bluetoothd's environment (hosted 0087); host-tested and built; booted in sessions since (2026-12-06 bluetoothd log volume on the S24 Ultra; the LE-adv fix itself host-tested only) |
-| Cellular / telephony | `runtime/bridges/baseband`: the guest `/baseband` device under native-cellular (section 7j) | `runtime/bridges/cell` QMI client, `simctl`/`cellctl` probes, `runtime/bridges/telephony.rs` | host built and tested; QMI half built 2026-12-09, [U] not yet run on the S25; `wifi=cell` not phone-booted (section 7j) |
+| Cellular / telephony | `runtime/bridges/baseband`: the guest `/baseband` device under native-cellular (section 7j) | `runtime/bridges/cell` Samsung rild IRadio AIDL client, `simctl`/`cellctl` probes, `runtime/bridges/telephony.rs` (QMI) | host built and tested; QMI half built 2026-12-09, [U] not yet run on the S25; `wifi=cell` not phone-booted (section 7j) |
 | AirDrop | `drivers/net/awdl/` (portable C11 AWDL protocol core, `BSD-2-Clause-Patent`, ported from `brunostjohn/ios-on-switch-lmao` through `e3f17fb2a9`) + `kernel/patches/oneios-hosted/0113-necp-signing-identifier-retry.patch` (NECP `SIGNING_IDENTIFIER` outside `APP_ID` with drop-flag `0x08` session retry, from `0150b66424`) + `kernel/patches/oneios-hosted/net/OneiOSAwdl.{cpp,h}`, `OneiOSAwdlNeighbor.{c,h}` (`awdl0` `ifnet`, `IFEF_AWDL`/`ND6ALT`, MTU `1560` (1600 B on-air encap budget) with `1420` fallback, `OW_AWDL_TX_DONE` completion, `IO80211InterfaceRole="AirLink"`, user-client event ring, `VIRTUAL_IF_CREATE`/`DELETE`/`STATE` on `en0`); `drivers/bluetooth/oneios_bt_h4.c` + `oneios_bt_coex.h` (BLE duplicate-filter bypass on `0xfce2` sub-op `0x1e` cleared on `0x0c03` reset + AWDL-active LE scan window/duty-cycle shaping on `0x200b`/`0x2041`, from `fcb9e9c885`) | `runtime/bridges/wifi/awdl.rs`, `wonder.rs`, `proto.rs`, `wlan.rs`, `devices/virtio_net.rs` (live Wonder 1.5 PASSTHRU vdev bridge `wonder0`/`wondertap0` over `OW_AWDL_*`, jumbo 1600 B AWDL MPDUs, `OW_AWDL_TX_DONE` completion, `guest_awdl_mac` echo drop, lazy open on `OW_AWDL_ENABLE`, guaranteed teardown on disable/exit), `wifictl p2p` and `wifictl wonder` (`oneios-tool phone wifi p2p\|wonder`) | **ported and host-tested (2026-11-29); verified live on the S24 Ultra 2026-12-03 (Batch 10b: wonder0 up, AWDL Action Frames and incoming AirDrop TCP SYNs received — end-to-end AirDrop transfer proof still pending, section 4a)**: `0113` applies cleanly to XNU `necp.{h,c}`; C11 AWDL core tests, `onebridges` `awdl`/`proto`/`virtio_net` tests, `oneios-kernel` `net_transport` golden tests, `kernel/tests/host.sh`, and Bluetooth dup-bypass + coex scan-shaping tests all pass; requires kernel rebuild (`0113` + `liboneiosnet.a` + `liboneiosdrivers.a`), runtime rebuild (`xnuhost`), and phone boot to verify live AirDrop with an iPhone (section 4a) |
 | Haptics | `drivers/haptics` (port of iOSPlus10's LaurelVibrator and haptic node) and, since 2026-11-12, the Actuator IOAudio2Device of the audio archive (UI and keyboard taps) | `runtime/bridges/haptics`: evdev force feedback (samsung), treble vibrator HAL, sim stand-in | **worked on the phone (the owner, 2026-11-28, SM-S928B)**: UI, keyboard, Core Haptics and system haptics through the Actuator + hosted 0078/0086 and the evdev force-feedback bridge (section 5); **regressed in the 2026-12-03/04 sessions** (no vibration, audiomxd's haptic server never up) — the strip fix is host-built, not yet phone-booted |
 | Audio | `DroidVMVirtioSnd.c` + `DroidVMAudio.cpp`: the hosted kernel's audio archive since 2026-11-12 (before: not built, no device in iOS) | `devices/virtio_snd.rs`, `audio/aaudio_helper.rs` (`oneios-audio`) | helper run on the phone beside One UI (plays and records, 0 underruns, about 130 ms); host-tested against a fake AAudio; in sessions iOS's I/O thread failed for large buffers (system sounds 3 s late or lost): hosted 0052, run in later sessions (2026-11-24 host-at-full-scale log; 2026-12-03 session logs); no volume (audiomxd threw at every volume set: no hardware volume control on the Speaker) and the host at One UI's media volume: the control and the host at full scale, 2026-11-22, since run on the phone (section 6, "Volume") |
@@ -5826,8 +5826,8 @@ no. To go back: `oneios-actuator=0` (no device, no node: the `vibrator` path as 
 ## 7j. Cellular: what iOS asks for, and why an Android modem cannot answer (2026-11-25)
 
 The owner asked for cellular. This section records what the guest wants, what the phone has, and why the two are
-not a bridge like the others. **iOS has no calls, SMS or cellular interface**, and the image is built without a
-baseband on purpose; **data over the phone's uplink is provided separately by `wifi=cell`** (3.4b), which is not a
+not a bridge like the others. **On the default (non-cellular) path iOS has no calls, SMS or cellular interface**, and the image is built without a
+baseband on purpose; an eligible Takeover session instead takes the experimental native-cellular path (`/baseband` added, `runtime/bridges/baseband`), inert on the S25 base/Plus and on 20F66. **Data over the phone's uplink is provided separately by `wifi=cell`** (3.4b), which is not a
 baseband either.
 
 **The guest's side is Apple's own modem, on Apple's own buses.** It is not a generic modem that AT commands or QMI
@@ -5844,7 +5844,7 @@ stack and the modem's own signed firmware). It speaks QMI and vendor AT-over-QMI
 system_server stops in a session anyway; plan.md leaves the modem daemons running so One UI's state survives, which
 is not a path into iOS. [F] the vendor image; [I] the session boundary.
 
-**What happens in the guest today.** `/baseband` is in the image's `adt.absent`, so launchd refuses Apple's
+**What happens in the guest on the fallback path.** `/baseband` is in the image's `adt.absent`, so launchd refuses Apple's
 `com.apple.CommCenter.plist` (its `_LimitLoadToDeviceTree baseband` says "cannot be loaded on this hardware") and
 loads `com.apple.CommCenter-noncellular.plist` under the same label. CommCenter then runs and idles: it neither
 crash-loops nor holds the boot (5 minutes of a PC boot, no exit; `docs/userland.md` section 4). The status bar has
@@ -5860,12 +5860,12 @@ function with Apple's BHIDevice protocol, an SPMI/HEB endpoint, the OCP billboar
 firmware ABI (the "M20"/"N71" split says the firmware and protocol vary per modem generation), then QMI↔Apple
 translation for SIM, registration, SMS and IMS. That is a baseband emulator plus a cellular stack, not a host
 bridge: there is no prior art in any iOS-on-Android port (the SM8750 ports in `docs/pa1q.md` list the modem as
-"not started"), and the entitlements for calls and SMS are Apple's and the carrier's. It is not planned, and the
-absence is deliberate: a half-started baseband stack would crash-loop CommCenter and could make the boot worse,
-which the non-cellular job avoids. What changed 2026-12-09: the QMI half (SIM presence, identity, registration,
+"not started"), and the entitlements for calls and SMS are Apple's and the carrier's. That emulator is not built, and the
+absence on the default path is deliberate: a half-started baseband stack would crash-loop CommCenter and could make the boot worse,
+which the non-cellular job avoids. The experimental native-cellular path instead bridges the host modem behind `/baseband` on eligible Takeover sessions only. What changed 2026-12-09: the QMI half (SIM presence, identity, registration,
 signal) is a host bridge after all (`telephony.rs`, above) — the modem answers it directly. The remaining
 boundary is feeding that state into iOS: CommCenter-noncellular has no cellular numbers to show, and replacing
-its data source (or emulating BHIDevice for the cellular job) is the unbuilt part. `wifi=cell` remains the
+its data source (or emulating BHIDevice for the cellular job) was the unbuilt part when this was written; the native-cellular bridge now feeds it on eligible hosts, still [U] on the S25. `wifi=cell` remains the
 deliberate sidestep for data only; it is not SIM support and is not presented as such.
 
 **What is possible, and now built (`wifi=cell`, 2026-11-25; section 3.4b).** Data over the phone's own uplink: a
@@ -5874,13 +5874,12 @@ and are NATed by `runtime/bridges/net/oneios-net.sh` to the phone's *active defa
 `ip route get 1.1.1.1`, so mobile data works when Wi-Fi is off). It needs `/dev/tun` and root for the script and the
 bridges on; it is host-tested (the station's protocol, the DHCP and the data path over a socketpair) and has not been
 booted on a phone. iOS sees a Wi-Fi network, not a cellular interface: the status bar shows Wi-Fi, Settings shows the
-made-up network, and nothing pretends the baseband exists. The normal Wi-Fi bridge (`wifi=auto`) still does not fall
-back to mobile data, because iOS's Wi-Fi driver needs an 802.11 link and the bridge sends its frames over `wlan0`;
-`wifi=cell` is the switch for a phone with no Wi-Fi network. The script's rule deletes now name their selector, so
+made-up network, and nothing pretends the baseband exists. The normal Wi-Fi bridge (`wifi=auto`) does not fall
+back to mobile data by default, because iOS's Wi-Fi driver needs an 802.11 link and the bridge sends its frames over `wlan0`;
+the opt-in `wifi-cell-if-no-wifi=1` (Galaxy S26 row) bridges that gap, and `wifi=cell` is the switch for a phone with no Wi-Fi network. The script's rule deletes now name their selector, so
 netd's rule at priority 16000 is never touched (3.4b). [F] the code and host tests; [U] a phone boot with mobile data
 only.
 
-**For the owner, plainly:** cellular calls and SMS cannot be done on this phone without an Apple baseband; that is
-not a matter of more work in the bridge layer. **Cellular data can** — as `wifi=cell`, which shows up to iOS as a
+**For the owner, plainly:** cellular calls and SMS cannot be done on the S25 base/Plus or on 20F66 without an Apple baseband; on eligible Takeover hosts (S24 Ultra / S25 Ultra, iOS 24A446/24B156) the experimental native-cellular bridge is the attempt, still [U] on the S25. **Cellular data can** — as `wifi=cell`, which shows up to iOS as a
 joined Wi-Fi network over the phone's uplink, with the trade-offs above. It needs a rooted session and a phone boot to
 prove.

@@ -2910,7 +2910,8 @@ In order. 1-3 are the kernel agent's with this ABI; the rest are split as noted.
 
 ### 2.9d The Android takeover: `session-mode=takeover` (port-opt-in-takeover-session, 2026-11-23)
 
-(Historical copy of 2026-11-23 — superseded by section 2.9d above, which carries the current text.)
+(Historical copy of 2026-11-23 — superseded by section 2.9d above, which carries the current text. Present-tense
+claims below are as of 2026-11-23; defaults and allowed models have since changed — trust 2.9d above.)
 
 The owner (2026-11-23): YMGPwcca/OneOS's Framework-takeover experiment, ported as an option "part of the iOS hosted
 session / Android takeover option we have", for the speed that the iOS-first plan
