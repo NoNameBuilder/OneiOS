@@ -2289,8 +2289,9 @@ The OneOS fork's way back to One UI depends on these (`docs/agents.md`, "booter 
 and any change that would break one goes on the board first:
 
 - no `EVIOCGRAB` on any input device, and never on the side keys; the Volume Up + Volume Down chord is the fork's.
-  One exception: `session-mode=takeover` (default on S23/S24/S25/S26 Snapdragon Galaxy flagships since 2026-12-06;
-  opt-out via `session-mode=hosted`) grabs the native touchscreen `sec_touchscreen` alone (2.9d); a key device is never
+  One exception: `session-mode=takeover` (host-table default on S23/S24/S25/S26 Snapdragon Galaxy flagships since
+  2026-12-06; the switch script itself defaults hosted and passes the mode explicitly; opt-out via
+  `session-mode=hosted`) grabs the native touchscreen `sec_touchscreen` alone (2.9d); a key device is never
   grabbed in any mode;
 - no thread in a realtime class or above nice -10 (affinity and uclamp only);
 - nothing leaves the mount namespace or the session's cgroup; no change to `oom_score_adj`; no signal to a

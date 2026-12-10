@@ -4365,7 +4365,7 @@ per-VRR brightness/gamma banks and HBM↔refresh coupling (why a 120 Hz jump can
   (`stk_sec_report`). `/sys/class/sensors/als_rear/` has `als_ir`, `als_clear`, `als_uv`, `als_raw_data`. No lux in
   this mode; the scale to lux is not calibrated [U].
 - The front light sensor is on the sensor hub (SSC): read over QRTR by `runtime/bridges/sensors` with `sensors=auto|ssc`
-  (section 7i; on by default since 2026-11-25 with `sensors=auto`, not booted); the brightness bridge then takes its readings instead of `als_rear`'s.
+  (section 7i; on by default since 2026-11-25 with `sensors=auto`; hub lux taken on the phone in Boot15e, section 7i); the brightness bridge then takes its readings instead of `als_rear`'s.
 
 ### iOS side (`drivers/brightness`, port of iOSPlus10 `2201-laurel-backlight-panel-power.patch` and `9005-laurel-backlight-calibration.patch`)
 
@@ -4432,7 +4432,8 @@ per-VRR brightness/gamma banks and HBM↔refresh coupling (why a 120 Hz jump can
 - `als_rear` read by evdev without a grab; clear counts x `ONEIOS_ALS_SCALE` millilux.
 - Two backends (section 7e): samsung, the above; treble, the standard backlight class by named paths
   (`panel0-backlight`, `panel1-backlight`, `backlight`, `lcd-backlight`, `panel`), the whole range, the touch IC left
-  alone, no light sensor yet. `runtime/bridges/brightness/README.md`, "The two backends".
+  alone, no light sensor of its own (the hub feed precedes the backend choice, so treble with the default
+  `sensors=auto` still gets light). `runtime/bridges/brightness/README.md`, "The two backends".
 - A failed panel write is logged, always on and rate-limited (2026-11-29, from Clysmic590/OneIOS-s25plus `ddb13693`):
   `brightness: panel write NODE <- VALUE: WHY` at the first failure and every 64th after it; a write that works ends the
   run. Before, a refused write was silent. `written` is not updated, so the next write of the value tries again.
@@ -4449,7 +4450,9 @@ per-VRR brightness/gamma banks and HBM↔refresh coupling (why a 120 Hz jump can
 - [U] everything in iOS beyond the dated phone entries above (2026-11-23: brightness/nits moved the panel in a
   session): the manual slider top and the ALS-driven path on the phone.
 - The HID light sensor device is built and starts (`ONEIOS ALS: on` in a PC boot) and `AppleUSBALSService`
-  attaches to it; no reading has gone through, and whether CoreBrightness uses its events is [U]. A rear sensor is a poor
+  attaches to it; readings have gone through the default `sensors=auto` session shape on the phone (Boot15e:
+  CoreBrightness took the hub's lux and ramped the backlight, section 7i), and whether CoreBrightness uses its
+  events beyond that path is [U]. A rear sensor is a poor
   input for auto-brightness in any case (dark when the phone lies face up).
 - iOS's `IOMFBBrightnessLevel` on the framebuffer is not handled here (the display driver is UniXNU-droidvm's).
 - **EDR and nits (fix-display-colour, 2026-11-13).** QuartzCore takes the display's EDR headroom and nits from the
@@ -4486,7 +4489,8 @@ Details, the layout header's evidence and the log lines: `kernel/patches/oneios-
 ### The path
 
 1. xnuhost (`runtime/xnuhost/src/input.rs`) opens every event device that has multitouch positions or one of the
-   three side keys, **read only and without `EVIOCGRAB`**, and puts the events on one virtio-input
+   three side keys, **read only and, in the hosted default, without `EVIOCGRAB`** (takeover grabs `sec_touchscreen`
+   alone; side keys never), and puts the events on one virtio-input
    device (`/arm-io/input-0`) with the panel's own axis ranges in its configuration. Linux power-key autorepeat
    (`KEY_POWER`, `value == 2`) is dropped rather than forwarded, and when the guest lags behind, consecutive complete
    identical-shape multitouch motion reports in `virtio_input.rs` coalesce while keeping the first motion sample after
@@ -4531,8 +4535,8 @@ Volume Up + Volume Down chord that ends the session.
   is stopped, palm rejection, the feel of the edge band.
 - [U] whether iOS 27 reads Ring Enable = 1 as "ring"; nothing sets it on this phone.
 - A guest frame that does not fill the panel (letterboxed) needs an offset in the transport's scaling; not written.
-- No trackpad, no motion sensors (the transport's code for them is compiled and finds no such device). The S Pen: section 7f
-  (off by default, `pen=auto`).
+- No trackpad (excluded in `input.rs`); motion sensors ride the transport under the default `sensors=auto`
+  (section 7i). The S Pen: section 7f (bare default off; the S Pen phones' rows set `pen=auto`).
 
 ### Firmware double-tap to wake
 
