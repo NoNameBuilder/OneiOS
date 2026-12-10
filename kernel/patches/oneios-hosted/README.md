@@ -3,9 +3,10 @@
 Owner: hosted-xnu. The machine layer that lets xnu-12377 run with no EL1 and no MMU, against xnuhost's
 host-call ABI (`runtime/xnuhost/include/xnuhost/hostcall.h`). Date: 2026-11-10.
 
-**State, plainly.** The hosted kernel builds on Linux and boots under xnuhost in `qemu-aarch64` through
-`arm_init`, the whole VM bootstrap and into the first kernel thread (`kernel_bootstrap_thread`). It stops in
-corecrypto's start-up self-test. No user-mode code path has run. Nothing has run on the phone. Details below.
+**State, plainly (2026-11-10).** The hosted kernel builds on Linux and boots under xnuhost in `qemu-aarch64` through
+`arm_init`, the whole VM bootstrap and into the first kernel thread (`kernel_bootstrap_thread`). At that date it stopped in
+corecrypto's start-up self-test, no user-mode code path had run, and nothing had run on the phone; the sections below
+record how far it later got. Details below.
 
 The archives of this layer (the disks, software AES, the key store, the Wi-Fi, HID, audio, the GPU, the display) are
 each built by `oneios-tool kernel gen NAME` (`tools/oneios-tool/crates/oneios-kernel`, one module per archive), which
@@ -122,7 +123,8 @@ What that run showed is wrong or missing (none of it fixed yet unless a later li
   `PR_PAC_SET_ENABLED_KEYS`). Built and booted on the PC, where it changes nothing (47 bits); **not yet run on the
   phone**, and the PC cannot run the keys-off mode (qemu-user has no such prctl).
 
-Not reached: a swap from backboardd, a frame from SpringBoard, `session/ready`. Nothing here has run on the phone.
+Not reached in those runs: a swap from backboardd, a frame from SpringBoard, `session/ready` (the phone boot
+above stopped at `newfs_apfs`, before either).
 
 ## What the patch does (files, functions)
 
@@ -487,11 +489,15 @@ Two loops of the boots of 2026-11-11/12 (`c2`, `diag`, `combo1` logs).
 
 ## Written and never run
 
+(Early-state snapshot, 2026-11-10; "How far it boots" above has the later record.)
+
 `hosted_user_fill`, `hosted_pmap_task`, the user and nested-pmap flushes, `hosted_copy_user_pages`: compiled,
 no caller yet. `hosted_irq_upcall`: no interrupt arrived before the stop. Secondary CPUs: `hosted_cpu_start`
 parks them.
 
 ## Not written (what remains before launchd)
+
+(As of the same 2026-11-10 snapshot.)
 
 1. The corecrypto POST stop above, then whatever `kernel_bootstrap_thread` hits next (IOKit start, ArmCpu's
    GIC and timer through xnuhost's emulation, `bsd_init`).
@@ -2933,7 +2939,7 @@ beside no grant), whose power-notification open Safari's processes lost —
 
 (out/session-logs/2026-12-04-owner-new/xnuhost.log 5934.833, 5941.550/555). `IORegisterForSystemPower` refused
 means the browser misses every power and thermal notice the system broadcasts. 0120 sets the grant on the root
-domain beside its user client class: `backboardd,SpringBoard,MobileSafari,com.apple.Safari` (names ≤ 16
+domain beside its user client class: `backboardd,SpringBoard,MobileSafari,com.apple.Safari,mediaserverd` (names ≤ 16
 characters; the render server and home screen are admitted by their profiles anyway — with the grant their opens
 skip the sandbox hop — and the browser family is the one the profiles refused). Every other process and every
 other service's open keeps the sandbox's verdict; the property is set before `registerService()`, so every later
@@ -3217,6 +3223,9 @@ the UniXNU or hosted series touches; host tests (`runtime/host-tests.sh`: loader
 (`boot-args: … bytes; the kernel takes 4095 (hosted 0130)`) is still the pending proof (docs/s25.md).**
 
 ## S25 / iOS 16 fork patches (renumbered past upstream 0130 in the 2026-12-09 merge)
+
+0135-0137 below are upstream patches renumbered in the 2026-12-10 merge, not fork work, and application order is not
+numeric: 0136 sits between 0125 and 0126, 0137 right after 0130 (before fork 0131), and 0135 is last (see `series`).
 ## 0131-gpu-addon-probe-ios16.patch (fix/ios16-addon-probe, 2026-12-09)
 
 - **The fault** (the S25's first 20F66 boot, log 9): `oneios-gpu-addon: /private/var/ngpu/addons over
