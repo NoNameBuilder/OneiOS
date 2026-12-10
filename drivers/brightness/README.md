@@ -125,7 +125,7 @@ never found it: without conformance `IOObjectConformsTo(service, "AppleARMBackli
 thread said nothing is not known (it may never have run, or it hangs in its look-up of the class). Since then the
 driver logs: the conformance thread's start (`waiting for AppleARMBacklight's class ...`) and every 60 s while it
 waits (`still no AppleARMBacklight class after N s`), a thread that could not start, every request (no longer the
-first 12 and every 200th), and a process that opens the service (`NAME opened the service (type N): 0x...`).
+first 64 and every 64th), and a process that opens the service (`NAME opened the service (type N): 0x...`).
 The next boot shows which of these it is.
 
 ## Why the slider did nothing (phone sessions of 2026-11-12, 12:30 and 14:12)
