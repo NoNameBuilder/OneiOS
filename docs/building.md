@@ -417,7 +417,7 @@ the same port; the records below that name `make` targets or `.c` files are of t
 
 What has run: every workspace test passes and clippy is clean (`cargo clippy --workspace --all-targets -- -D warnings`),
 `runtime/xnuhost/check-arm64.sh check`'s three boots pass with the Rust xnuhost under qemu-aarch64, and the trap path
-was benchmarked against the C build under qemu (booter.md 2.6a). The Rust runtime first booted on the phone 2026-11-23 13:03 (xnuhost `58a378e2...`, built from `00c174d` with `runtime/build.sh`, staged with `oneios-tool phone stage runtime-asis` over runtime 0.1.16, kernel.kc `988c2a7b...`): iOS reached the Home Screen, first frame with content 50.1 s after xnuhost's start (the C 0.1.16 on the same kernel and image, 03:28 that day: 51.9 s), touch, the GPU through drm2kgsl, Wi-Fi, audio and haptics ran (docs/booter.md 2.6a, "On the phone, Rust against C"). The return to One UI at 13:10 was clean: xnuhost stopped on signal 15 with `exit 0` in 0.66 s, the return's gates A, B and C passed, One UI restored in place (Enforcing) 67 s after `oneios-tool phone return`. Not checked in that boot: the camera's picture (the Camera app ran), the pen.
+was benchmarked against the C build under qemu (booter.md 2.6a). The Rust runtime first booted on the phone 2026-11-23 13:03 (xnuhost `58a378e2...`, built from `00c174d` with `runtime/build.sh`, staged with `oneios-tool phone stage runtime-asis DIR` over runtime 0.1.16, kernel.kc `988c2a7b...`): iOS reached the Home Screen, first frame with content 50.1 s after xnuhost's start (the C 0.1.16 on the same kernel and image, 03:28 that day: 51.9 s), touch, the GPU through drm2kgsl, Wi-Fi, audio and haptics ran (docs/booter.md 2.6a, "On the phone, Rust against C"). The return to One UI at 13:10 was clean: xnuhost stopped on signal 15 with `exit 0` in 0.66 s, the return's gates A, B and C passed, One UI restored in place (Enforcing) 67 s after `oneios-tool phone return`. Not checked in that boot: the camera's picture (the Camera app ran), the pen.
 
 Build hosts: a Linux x86_64 PC, or a Mac (Apple Silicon; macOS 27 tested). Needs rustup's stable toolchain with the
 targets `aarch64-linux-android` and `aarch64-unknown-none`, and `rustfmt` and `clippy` for the lint (section 0). Cargo
@@ -906,14 +906,14 @@ sched_preemption_disable_debug_mode=0 wdt=-1 sheng-smp=1 oneios-data-wait=3000" 
 ## 6. On the phone
 
 **A release to a booted session, step by step:** [phone-staging-flow.md](phone-staging-flow.md) has the commands
-that ran end to end for v0.1.49 (download and check, `phone stage runtime`, the on-phone 24B156 prelink and `finish
+that ran end to end for v0.1.49 (download and check, `phone stage runtime DIR`, the on-phone 24B156 prelink and `finish
 kernel`, the `kernel.kc.hashes` manifest sync, the checks, the switch, the logs, the return and `restore kernel`).
 
 **Switches.** Each change since v0.1.19 can be turned back by one key of `xnuhost.conf` (or a boot-arg through
 `boot-args-add=`): [switches.md](switches.md) has the table, the sample fragment and the `switches:` line xnuhost logs
 at the start. Edit session settings on the phone in the separate mutable config `/data/local/tmp/oneios/config/xnuhost.conf`
 with `oneios-tool phone conf set KEY=VALUE` / `phone conf push FILE` (outside `image/` and `manifest.json`: never needs
-`phone manifest --stage` and never invalidates the image set). Legacy `image/overlay/userland/xnuhost.conf` is still read
+`phone manifest DIR --stage` and never invalidates the image set). Legacy `image/overlay/userland/xnuhost.conf` is still read
 as a lower-precedence fallback and ignored by manifest verification.
 
 With One UI running, `oneios-tool phone pull-kernel NEW_DIR` saves the current `kernel.kc` and
@@ -1042,6 +1042,10 @@ $T phone pull-data OUT --ioslog    # the Data store's copy (no session open), th
                                    #   stream breaks (--retries 5); after a stop, the same command again goes on (OUT.part,
                                    #   OUT.part.progress; --restart begins again; --verify end: the sums after the last chunk)
 #   one stream by hand (no resume, no sums): adb exec-out "su -c '/data/adb/ksu/bin/busybox gzip -1 -c /data/local/tmp/oneios/data/data.img'" | $T phone sparse-write OUT --gunzip
+$T phone screenshot --out OUT.png       # the guest's standard iOS screenshot (native takeover), as a new PNG here
+$T phone standby LABEL COUNT            # screen-off case, battery, CPU and suspend metrics as TSV (2-120 samples, 5 s apart)
+$T phone benchmark report LOG           # summarize a saved benchmark host log; the logs stay local
+$T phone benchmark run OUT PHASE [--boot]  # bounded native-120 Hz workload (logs stay local)
 ```
 
 One command for the whole cycle (each step can be left out with `--only` or `--skip`; `--dry-run` says what each
@@ -1057,7 +1061,7 @@ $T cycle --only return,collect --name NAME                 # end a session that 
 |---|---|
 | `build` | Only what changed. With `--kernel-out NAME`, compile the hosted kernel using `oneios-tool build kernel --profile 24B156 --out NAME --reference --no-prelink` if its `xnu.macho` is missing or older than the newest hosted patch. Prelink that Mach-O using `build kernel --profile 24B156 --out NAME --kernel XNU.MACHO --reference` if the collection at `out/kernel/24B156-NAME/kernel.kc` is missing or older than the Mach-O; **the cycle stops unless the build ends with status 0 (the audit: 0 failures) and `oneios-tool prelink stubs-check` says `0 bad`**. The runtime (`oneios-tool build package V`, unpacked into `out/cycle/runtime-V`) with `--runtime-version V`; `--runtime DIR` takes one that is built. The image parts (`kernel.kc`, `kernel.kc.hashes`; not `manifest.json` or `xnuhost.conf`: `out/image/24A446` is the Mac's own set, not the phone's) are gathered in `out/cycle/image`; `--image DIR` takes a folder instead, which is also where iOS plug-ins built elsewhere go. The iOS plug-ins build on macOS only (`--force plugins`). The app: its source's version and its checkout are said (the checkout `oneios-tool app` finds: section 7; `app/` of this checkout unless one is named with `--oneos DIR` or `ONEOS_DIR`); `--force app` runs `app build` and `app install` on it, and ends the cycle when there is no checkout (an empty `app/`: `git submodule update --init --remote app`). `--force kernel,prelink,...` builds a part whatever its state. Long builds run in tmux and the cycle waits for their exit code |
 | `tests` | `--tests`: `runtime/host-tests.sh`; a failure stops the cycle before the phone is touched |
-| `stage` | `phone sums`, then `stage image` with only the files whose SHA-256 differs from the phone's and `stage runtime` when a file of it differs, then `phone sums` again, which must equal the local hashes (`sums.txt`). Files staged with no `manifest.json` of their own get one made from the phone's (`phone manifest`); then `phone image-check`. `data.seed` is never staged |
+| `stage` | `phone sums`, then `stage image` with only the files whose SHA-256 differs from the phone's and `stage runtime` when a file of it differs, then `phone sums` again, which must equal the local hashes (`sums.txt`). Files staged with no `manifest.json` of their own get one made from the phone's (`phone manifest DIR`); then `phone image-check`. `data.seed` is never staged |
 | `switch` | First the way back: root, no session, `oneios_return.sh`, `oneios_switch.sh` and `bin/oneios_root.sh` staged, no import in progress (`runtime.new`, `image.new`), and the root script's preflight says `ready 1`. Then `phone switch` |
 | `watch` | Reads `session/xnuhost.log`'s new lines every 2 s, and after a switch only once the file changed at or after the phone's second of the switch (until the switch replaces it, about 40 s in, it is the last session's: its first-frame line made the watch say "ready after 0 s", 2026-11-12) and prints each marker once with its time: xnuhost, kernel, darwin, bsd-root, init, launchd, backboardd, SpringBoard, ready (the first frame), PANIC, end. On a panic, when the session ends by itself, or after `--ready-timeout` (300 s) without the first frame: straight to the return, and the cycle's status is 1 |
 | `hold` | `--hold S` seconds, else until Ctrl-C. Ctrl-C returns, unless `--stay`, which leaves the session open (end it with `phone return` or `cycle --only return,collect`). A panic or the session's own end during the hold returns |
