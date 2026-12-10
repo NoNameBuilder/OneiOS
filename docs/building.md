@@ -42,6 +42,12 @@ $T build guest all --no-compat                        # explicitly omit the 4 co
 $T build guest metal --no-metal-rt                   # legacy bridge (missing some current frontend ABI exports)
 ```
 
+The `build kernel` defaults are the ones shown above: `--profile 24B156` (also `24A446` and the full hosted
+profile names such as `ios-27.0.1-24A446`) and `--out cli` (a non-empty name of ASCII letters, digits, `-`
+and `_`, the iOS build appended). `--crypto` defaults to `original` on this command; the
+`kernel/build-hosted.sh` path defaults to `source` instead. `--reference`, `--no-prelink` (compile the
+Mach-O only) and `--kernel FILE` (prelink an existing Mach-O) are its other switches.
+
 Run the runtime host suite explicitly with `$T build runtime --test`. The kernel command prints the path to pass as
 `--kernel-kc`. The guest command produces the Metal bundle, camera plugin, and the 4 signed compatibility dylibs
 (`liboneios-appleid.dylib`, `liboneios-activation.dylib`, `liboneios-location.dylib`, and the FairPlay companion
@@ -309,8 +315,9 @@ scripts/bg.sh kernel-hosted env HOSTED_OUT=me kernel/build-hosted.sh
   another checkout built **that** checkout's sources (the first testing image's kernel had the shared checkout's
   older `drivers/`: `oneios_drivers_start` without the HID start, no touch). A quick check of a built kernel:
   `llvm-objdump -d --disassemble-symbols=_oneios_drivers_start xnu.macho | grep oneios_hid_input_start`.
-- `HOSTED_OUT=<name>` gives you your own tree and output; without it the build uses the default tree
-  (`out/kernel-hosted`, `out/kernel/current-hosted/`), which belongs to the lead.
+- `HOSTED_OUT=<name>` gives you your own tree and output; setting it is required (the script exits 2
+  without it). `HOSTED_OUT=lead` selects the lead's suffix-less default tree (`out/kernel-hosted`,
+  `out/kernel/current-hosted/`).
 - The build compiles UniXNU's sources from `external/` (`scripts/setup/get-references.sh`): among them
   `NativeHidInput` at 24f1f3f for the touch screen and buttons; a checkout from before 2026-11-11 is older and the
   build says so (remove `external/NativeHidInput` and fetch again).
@@ -1048,7 +1055,7 @@ $T cycle --only return,collect --name NAME                 # end a session that 
 
 | Step | What it does |
 |---|---|
-| `build` | Only what changed. With `--kernel-out NAME`, compile the hosted kernel using `oneios-tool build kernel --profile 24B156 --out NAME --reference --no-prelink` if its `xnu.macho` is missing or older than the newest hosted patch. Prelink that Mach-O using `build kernel --kernel XNU.MACHO --reference` with the same profile and output name if the collection at `out/kernel/24B156-NAME/kernel.kc` is missing or older than the Mach-O; **the cycle stops unless the build ends with status 0 (the audit: 0 failures) and `oneios-tool prelink stubs-check` says `0 bad`**. The runtime (`oneios-tool build package V`, unpacked into `out/cycle/runtime-V`) with `--runtime-version V`; `--runtime DIR` takes one that is built. The image parts (`kernel.kc`, `kernel.kc.hashes`; not `manifest.json` or `xnuhost.conf`: `out/image/24A446` is the Mac's own set, not the phone's) are gathered in `out/cycle/image`; `--image DIR` takes a folder instead, which is also where iOS plug-ins built elsewhere go. The iOS plug-ins build on macOS only (`--force plugins`). The app: its source's version and its checkout are said (the checkout `oneios-tool app` finds: section 7; `app/` of this checkout unless one is named with `--oneos DIR` or `ONEOS_DIR`); `--force app` runs `app build` and `app install` on it, and ends the cycle when there is no checkout (an empty `app/`: `git submodule update --init --remote app`). `--force kernel,prelink,...` builds a part whatever its state. Long builds run in tmux and the cycle waits for their exit code |
+| `build` | Only what changed. With `--kernel-out NAME`, compile the hosted kernel using `oneios-tool build kernel --profile 24B156 --out NAME --reference --no-prelink` if its `xnu.macho` is missing or older than the newest hosted patch. Prelink that Mach-O using `build kernel --profile 24B156 --out NAME --kernel XNU.MACHO --reference` if the collection at `out/kernel/24B156-NAME/kernel.kc` is missing or older than the Mach-O; **the cycle stops unless the build ends with status 0 (the audit: 0 failures) and `oneios-tool prelink stubs-check` says `0 bad`**. The runtime (`oneios-tool build package V`, unpacked into `out/cycle/runtime-V`) with `--runtime-version V`; `--runtime DIR` takes one that is built. The image parts (`kernel.kc`, `kernel.kc.hashes`; not `manifest.json` or `xnuhost.conf`: `out/image/24A446` is the Mac's own set, not the phone's) are gathered in `out/cycle/image`; `--image DIR` takes a folder instead, which is also where iOS plug-ins built elsewhere go. The iOS plug-ins build on macOS only (`--force plugins`). The app: its source's version and its checkout are said (the checkout `oneios-tool app` finds: section 7; `app/` of this checkout unless one is named with `--oneos DIR` or `ONEOS_DIR`); `--force app` runs `app build` and `app install` on it, and ends the cycle when there is no checkout (an empty `app/`: `git submodule update --init --remote app`). `--force kernel,prelink,...` builds a part whatever its state. Long builds run in tmux and the cycle waits for their exit code |
 | `tests` | `--tests`: `runtime/host-tests.sh`; a failure stops the cycle before the phone is touched |
 | `stage` | `phone sums`, then `stage image` with only the files whose SHA-256 differs from the phone's and `stage runtime` when a file of it differs, then `phone sums` again, which must equal the local hashes (`sums.txt`). Files staged with no `manifest.json` of their own get one made from the phone's (`phone manifest`); then `phone image-check`. `data.seed` is never staged |
 | `switch` | First the way back: root, no session, `oneios_return.sh`, `oneios_switch.sh` and `bin/oneios_root.sh` staged, no import in progress (`runtime.new`, `image.new`), and the root script's preflight says `ready 1`. Then `phone switch` |
