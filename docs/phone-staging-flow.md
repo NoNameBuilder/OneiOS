@@ -4,7 +4,7 @@ This runbook takes a published release (`vX.Y.Z`) to a booted iOS session on the
 from the Mac, without the app's buttons. Every command below ran end to end on 2026-11-29 for `v0.1.49` (`fe85b695`)
 on phone `R5CX315X6FT`, OneOS app `0.5.100` (versionCode 229), image set iOS 27.2.1 `24B156`. The results of that
 boot are in [releases.md](releases.md) (the `v0.1.49` row). The app's own flow (Get the runtime, Update the kernel,
-Activate) does the same steps; [building.md](building.md) section 6 has every `oneios-tool phone` option.
+Activate) does the same steps, plus a SCRIPT verb staging the boot files and app-side timeouts (120 s short, 20 min receive, 10 min finish; the manual `phone stage runtime` has neither script verb nor timeouts); [building.md](building.md) section 6 has every `oneios-tool phone` option.
 
 ```sh
 cd ~/Documents/GitRepos/OneiOS
@@ -34,8 +34,9 @@ $T phone stage runtime $D/runtime     # @@OK finish runtime 0.1.49
 
 ## 3. Prelink the 24B156 kernel on the phone and activate it
 
-The image set's `kernel.kc` is built on the phone from the runtime's `kernel/24B156/xnu.macho` and Apple's kernelcache
-in `$STAGE/kb-24B156/` (kept by the app's Update the kernel). A release that changes `xnu.macho` needs this step even
+The image set's `kernel.kc` is built on the phone from the runtime's `kernel/24B156/xnu.macho`, Apple's kernelcache
+in `$STAGE/kb-24B156/` (only `kernelcache.macho` lives there now; the six pairing pins live in the staged runtime's
+`runtime/lib/kb/24B156/`, SHA-checked against `lib/kb/24B156/kb.json` at pack time). A release that changes `xnu.macho` needs this step even
 when the build id stays the same (v0.1.49: `xnu-12377.121.6-ios-27.2.1-24B156-d98e1d96a4a9` as in v0.1.48, but
 `xnu.macho` `37590de2…` for `a54761f3…`): `finish kernel` replaces `kernel-build/<build-id>/` itself, so no cache
 needs removing by hand.
@@ -43,7 +44,7 @@ needs removing by hand.
 First check that the phone's prelink inputs are the repo's pins (all six must agree):
 
 ```sh
-adb shell 'su -c "cd /data/local/tmp/oneios/kb-24B156 && sha256sum reviewed.json pairs.json stubs.json lead.json user.json profile.toml"'
+adb shell 'su -c "cd /data/local/tmp/oneios/runtime/lib/kb/24B156 && sha256sum reviewed.json pairs.json stubs.json lead.json user.json profile.toml"'
 for f in reviewed-24B156-v54.json pairs-24B156.json stubs-24B156.json lead/reviewed-lead-24B156-v54.json \
          user/reviewed-user-24B156-v54.json; do shasum -a 256 kernel/prelink/$f; done
 shasum -a 256 kernel/unixnu/profiles/os/ios-27.2.1-24B156/profile.toml
@@ -54,9 +55,9 @@ Build (7 s on the phone; the end lines `stubs: 666 good, 0 bad`, `audit: ... 0 f
 ```sh
 adb shell 'su -c "cd /data/local/tmp/oneios && rm -rf make-kernel/out && runtime/bin/oneios-tool prelink build \
   --kernel runtime/kernel/24B156/xnu.macho --kernelcache kb-24B156/kernelcache.macho \
-  --profile kb-24B156/profile.toml --reviewed kb-24B156/reviewed.json \
-  --more-reviewed kb-24B156/lead.json --more-reviewed kb-24B156/user.json \
-  --pairs kb-24B156/pairs.json --stubs kb-24B156/stubs.json --xnuprelink kb-24B156/match \
+  --profile runtime/lib/kb/24B156/profile.toml --reviewed runtime/lib/kb/24B156/reviewed.json \
+  --more-reviewed runtime/lib/kb/24B156/lead.json --more-reviewed runtime/lib/kb/24B156/user.json \
+  --pairs runtime/lib/kb/24B156/pairs.json --stubs runtime/lib/kb/24B156/stubs.json --xnuprelink runtime/lib/kb/24B156/match \
   --out make-kernel/out --no-git --oneios-commit <release commit> --remove-work; echo EXIT=\$?"' > $D/prelink.log 2>&1
 adb shell 'su -c "sha256sum /data/local/tmp/oneios/make-kernel/out/kernel.kc"'   # KC=<this sha256>
 ```
@@ -87,6 +88,7 @@ $T phone image-check   # image: manifest.json and the 21 files it lists agree
 $T phone status        # @@RESULT kernel image <build-id> <KC> 1   and   @@RESULT ready 1
 $T phone sums          # image/kernel.kc <KC>, image/kernel.kc.hashes, image/manifest.json, xnuhost.conf, version=0.1.49
 adb shell 'su -c "cat /data/local/tmp/oneios/image/overlay/userland/xnuhost.conf"'   # no left-over debug switches
+adb shell 'su -c "cat /data/local/tmp/oneios/config/xnuhost.conf"'   # the live conf: overrides the overlay one above
 ```
 
 The v0.1.49 conf: `scale=3`, `boot-args-add=oneios-als-spu=1`, `session-mode=takeover`, `display=drm`.
@@ -102,7 +104,8 @@ $T log summary $D/xnuhost.log; $T log gpu $D/xnuhost.log; $T log display $D/xnuh
 $T phone pull-log $D/ioslog                     # ioslog.txt, ioslog-health.txt, ioslog-keyboard.txt, ioslog-haptics.txt
 ```
 
-`phone pull-log` beside an open session reads only the store's newest checkpoint. On 2026-11-29 it found no entry
+`phone pull-log` beside an open session reads the store's newest checkpoint, and falls back to the live `os_log`
+stream when that read fails or yields nothing. On 2026-11-29 it found no entry
 of the running boot (`boot last: no entries in the store as read`, EXIT 1) and wrote an empty `ioslog.txt`: a count
 of 0 from that file proves nothing. Then run it again after `phone return`, and meanwhile count the guest lines that
 `xnuhost.log` carries (`guest     ...`). Use `command grep -a` (the log holds binary bytes):
