@@ -48,7 +48,7 @@ line and test case was kept ([runtime/RUST.md](../runtime/RUST.md)); the Rust GP
 | `src/gpu3d_kgsl_svm.rs`, `src/gpu3d_kgsl_svm/{uapi.rs,fences.rs}` | Automatic pure-Rust KGSL SVM (`USE_CPU_MAP`) fallback renderer for Linux 4.14/4.19 hosts without `/dev/udmabuf` or `KGSL_MEMFLAGS_VBO` (section 2.4e) |
 | `drm2kgsl/` (crate `drm2kgsl-sys`) | `build.rs` builds the renderer's C from `external/virglrenderer` (below) and a small glue; `src/` is the safe Rust front (one lock over the renderer's tables) |
 | `drm2kgsl/config.h` | The `config.h` of the virglrenderer sources `build.rs` compiles (`-imacros`) |
-| `drm2kgsl/patches/*.patch` | This project's changes to `drm2kgsl_renderer.c` (section 2.1) and, from 0010, `drm_context.c`. Each patch names its one file on its `+++ b/` line; `build.rs` applies them, in name order, to a copy of that file in cargo's `OUT_DIR` and compiles the copy; `external/virglrenderer` stays at its pin |
+| `drm2kgsl/patches/*.patch` | This project's changes to `drm2kgsl_renderer.c` (section 2.1), `drm_context.c` (from 0010) and `drm_fence.c` (0013); 17 patches, including 0003/0011/0012/0015. Each patch names its one file on its `+++ b/` line; `build.rs` applies them, in name order, to a copy of that file in cargo's `OUT_DIR` and compiles the copy; `external/virglrenderer` stays at its pin |
 | `drm2kgsl/oneios_drm2kgsl.h` | The functions the patches add for the renderer's front |
 | `drm2kgsl/oneios_gpu_policy.h` | The C policy header the patched renderer still includes for its own two uses (`og_class_name`, `og_kgsl_priority`); `policy.rs` is the policy, and its test `the_renderers_header_agrees` checks the two say the same |
 | `drm2kgsl/glue/oneios_glue.c`, `.h` | Only what Rust cannot reach: virglrenderer's C structures with function pointers (read and called by id) and the three variadic or `va_list` functions the sources expect of their surroundings (Android's liblog and mesa's `os_misc.c`), which go to xnuhost's log |
@@ -59,12 +59,12 @@ line and test case was kept ([runtime/RUST.md](../runtime/RUST.md)); the Rust GP
 | `tools/gpuctl.rs` | The renderer alone, for the phone (section 4); the bin `gpuctl` |
 
 **drm2kgsl is linked in, statically. There is no helper process.** `runtime/xnuhost/drm2kgsl/build.rs` compiles
-sixteen sources of
+fifteen sources of
 `external/virglrenderer` (Droid-VM's fork at the pin of `scripts/setup/get-references.sh`): the renderer, the DRM
 context and fence code, the context and resource tables and the mesa utilities under them. `virglrenderer.c` itself
 is left out: it needs the GL renderer (epoxy, EGL) and libdrm, which a static Android binary has not. The three
 symbols it wants from Android's liblog and mesa's `os_misc.c` are in `glue/oneios_glue.c` and go to xnuhost's log.
-Without `external/virglrenderer` the crate still builds (`drm2kgsl_sys::AVAILABLE` false, a cargo warning) and xnuhost is the 2D-only one, which says so at start (`gpu: 2D only: this build has no drm2kgsl`); `runtime/build.sh` refuses such a stage unless `XNUHOST_2D_ONLY=1`.
+Without `external/virglrenderer` the crate still builds (`drm2kgsl_sys::AVAILABLE` false, a cargo warning) and xnuhost is the 2D-only one, which says so at start (`gpu: 2D only: this build has no drm2kgsl`); such a stage is refused unless `XNUHOST_2D_ONLY=1` (the gate lives in `build_runtime.rs`/`release.sh`, not `runtime/build.sh`).
 
 **Memory.**
 - The RAM memfd is now created sealable and sealed against shrinking (`src/mem.rs`): udmabuf takes no other memfd.
@@ -81,7 +81,7 @@ Without `external/virglrenderer` the crate still builds (`drm2kgsl_sys::AVAILABL
   one udmabuf and one KGSL object; drm2kgsl binds them one after another at the blob's GPU address with a single
   `BIND_RANGES`. A blob that fits is one udmabuf, as before. The limits used are the kernel's
   (`/sys/module/udmabuf/parameters`), but never more than 64 MiB and 1024, so the PC splits as the phone does; not
-  readable means the defaults. xnuhost logs them at start (`guest pages in udmabufs of up to 64 MiB and 1024 runs`).
+  readable means the defaults. xnuhost logs them at start on the amdgpu path (`guest pages in udmabufs of up to 64 MiB and 1024 runs`); the KGSL path does not log that line.
   Nothing in the kernel is changed for this (section 4.2 has why not).
   **When the kernel refuses one with ENOMEM** (2026-11-22, ported from `YumikoHayamato/OneiOS` 51124a6): a kernel before
   6.10 keeps a udmabuf's page array in one kmalloc, 8 bytes a page, so a 64 MiB udmabuf needs 128 KiB of contiguous
@@ -249,7 +249,7 @@ Core Animation's work-interval deadlines; nothing of that reached KGSL here.
   contexts never start or extend the hold. `gpu-priority=0` turns the lowest level off.
 - **Each context's KGSL priority is its owner's class**, given when its queue is made (DRAWCTXT_CREATE's priority bits;
   KGSL cannot change it later): the render server and the front app 4 (the second ringbuffer, which preempts the third),
-  everything else 8, background included. From #42 to fix-gpu-widgets background was 12 (the fourth ringbuffer): KGSL runs
+  everything else 8, background included (since by `kgsl_priority_for(class, ui_rb)`: render/front 4 only with the UI ringbuffer on, else 8 for all) — see `policy.rs`. From #42 to fix-gpu-widgets background was 12 (the fourth ringbuffer): KGSL runs
   a lower ringbuffer only while every higher one is empty, so those fences had no bound, and a queue keeps the class its
   context had when the queue was made (by name, or by the role at the context's creation) for good. Within one
   ringbuffer KGSL takes its contexts in turn: that is a background context's minimum share now. None takes the first
@@ -259,7 +259,7 @@ Core Animation's work-interval deadlines; nothing of that reached KGSL here.
   makes over guest pages (`og_pages`, a cache of 8192 entries); when the render server's context makes a blob over the
   same first page as another process's (an IOSurface it imports, as the guest's `oneios-gpu-pixels` "pages of another
   process's surfaces" matches them), that context is `shown` and never background again, whatever its name or role says
-  (`gpu: context N xnu:NAME: the render server reads its surfaces: default now, not background`); then **process names**
+  (`gpu: context N xnu:NAME: the render server reads its surfaces: default now, not background` — the why-string format has since changed to `context N NAME: why (detail; role R, QoS Q), KGSL priority P`; lines below in this section are the 2026-11-15 form); then **process names**
   that never draw what the user sees: `photoanalysisd`, `mediaanalysisd`, `assetsd`, `searchd`, `analyticsd`, `suggestd`
   (background; each one's reason is in `src/gpu3d_kgsl/policy.rs`), replaceable with `ONEIOS_GPU_BACKGROUND=` /
   `ONEIOS_GPU_FRONT=` in xnuhost's environment; then **the guest's hint**: the submitting task's effective role
@@ -339,7 +339,7 @@ xnu:WidgetRenderer_Default: default, KGSL priority 8`; `gpu: 10 s host: ... othe
 (below 10000 us); the guest's `oneios-gpu-report: ... fence timeouts +0`; no `gpu: 10 s fences over 100 ms` line naming
 WidgetRenderer_Default.
 
-**Tested on the PC** (no KGSL; the C tests of 2026-11, ported to Rust on 2026-11-23, section 3): `tests/test_gpu_policy.c` (now `src/gpu3d_kgsl/policy/tests.rs`; 166 checks: classes from
+**Tested on the PC** (no KGSL; the C tests of 2026-11, ported to Rust on 2026-11-23, section 3): `tests/test_gpu_policy.c` (now `src/gpu3d_kgsl/policy/tests.rs`; 21 `#[test]`s (290 assert lines): classes from
 names, hints and `shown`, priorities, the surface table, the level for each kind of stream, deadlines, background, the
 lowest level's rules, the follow window, the three modes, and the starvation model below) runs here. Its last part runs the same frame streams under `gpu-level=hold` and `=deadline` (frames at the governor's
 lowest clock taken as 4 times their top-level time, the hold 150 ms), the share of time the clock is held at the top:
@@ -562,6 +562,8 @@ next commands wait behind it. The guest's `oneios-display-report` `done=` of a s
 2026-11-12) runs from the swap's validation to its transfer: the frame's GPU work, then this flush, each behind
 whatever the device thread is doing (blob creations: 0.8 ms each, up to 45 ms in a storm).
 
+(The paragraph above is the current copy path; the older copy-path text follows as record.)
+
 **Display.** `SET_SCANOUT_BLOB` makes a guest blob the scanout. At `RESOURCE_FLUSH` its rows go from the guest's pages
 to the display in one CPU copy: made by the helper from guest RAM (direct frames, `docs/booter.md` 2.8), with the flush
 answered when the frame is in the layer; without a direct helper xnuhost copies them into the memfd, walking the
@@ -621,7 +623,7 @@ takes the timeline's descriptor as it is when it is close-on-exec (KGSL's sync f
 not; the original is closed only when it was duplicated. Host test: `drm2kgsl-sys`'s `sys::tests::fence_timelines`
 (`glue/oneios_fence_check.c`, host builds only): two contexts' timelines with the same fence id each retire on their
 own descriptor's signal, a close-on-exec descriptor is reused (still open, `FD_CLOEXEC`) and another duplicated (its
-original closed); and `gpu3d_kgsl`'s 22 scenarios (`a830`'s `NCTX_NO_WAITTS` submit among them) pass as before.
+original closed); and `gpu3d_kgsl`'s 16 tests (`a830`'s `NCTX_NO_WAITTS` submit among them; 22 scenarios at writing) pass as before.
 Not booted: on the phone the proof is an `NCTX_NO_WAITTS=1` session on an SM8750 with no `virgl_fence_set_fd` line.
 
 ### 2.4d `drm2kgsl/patches/0014-release-vcpu-boost-when-idle.patch` & `fence_retired` step-down (2026-11-29)
@@ -632,7 +634,7 @@ an animation, swipe, or boot burst ended:
 1. **`fence_retired` did not push `Level::Top -> Level::Governor` to drm2kgsl:** `Policy::frame_done()` stepped
    `self.level` down to `Level::Governor` without syncing `self.told` or calling `d2k::set_level(false)`, leaving the
    150 ms KGSL `PWR_MAX` keepalive active until a future submission arrived. `Policy::take_step_down()` now consumes
-   that transition in `gpu3d_kgsl.rs::fence_retired` and calls `d2k::set_level(false)` outside `ST`.
+   that transition in `gpu3d_kgsl.rs::fence_retired` and calls `d2k::set_level(false)` outside `ST` (at that date; since `set_tier(0)` with the 0015 tiers).
 2. **`kgsl_vcpu_animating()` leaked `vCPU uclamp.min 1024` across idle:** `kgsl_vcpu_animating(-1)` only ran when a
    *subsequent* submission on the same constrained context saw `want == false` (or `oneios_lowest == true`), so any
    burst ending at `Level::Top` — or stepping down on its last frame with no following frame while the screen was still
@@ -642,7 +644,7 @@ an animation, swipe, or boot burst ended:
    `DRM2KGSL_PWR_HOLD_MS=0`), and `oneios_hold_extend()` resumes it on the next top-level burst.
 
 Host-tested only (`gpu3d_kgsl::policy::tests::take_step_down_consumes_top_to_governor_transition`,
-`gpu3d_kgsl::tests::idle_releases_vcpu_boost`, all 25 `gpu3d_kgsl` tests green); not yet booted on a phone.
+`gpu3d_kgsl::tests::idle_releases_vcpu_boost`, all 16 `gpu3d_kgsl` tests green — 25 at writing); not yet booted on a phone.
 
 ### 2.4e Linux 4.14/4.19 KGSL SVM fallback renderer (2026-11-30)
 
@@ -1238,8 +1240,7 @@ Not tested on the PC: anything the GPU does (submits, fences), and KGSL itself. 
 ## 4. `gpuctl`: the check on the phone
 
 Built by `runtime/build.sh STAGE` as `STAGE/bin/gpuctl` (static; the bin `gpuctl` of the crate `xnuhost`,
-`runtime/xnuhost/tools/gpuctl.rs`, the port of `tools/gpuctl.c` with the same steps, lines and verdicts; the Rust one
-has not run on the phone yet). As root on the S24 Ultra:
+`runtime/xnuhost/tools/gpuctl.rs`, the port of `tools/gpuctl.c` with the same steps, lines and verdicts; the Rust one has since run on the phone — Mi A3 routes below — at writing it had not). As root on the S24 Ultra:
 
 ```sh
 adb push STAGE/bin/gpuctl /data/local/tmp/gpuctl
@@ -1533,7 +1534,7 @@ stage step prints one `metal: staged ...` line for each):
   so at its CCPortrait precompilation every boot. The eleventh edit declares the rebuilt function before the block.
   That it is our "cameracaptured restarted" of 2026-11-23 is a guess: ReportCrash's log names the function if so.
 Tested: the edits' unit test (`cargo test -p oneios-ios`), and on the build laptop `userland/metal/build.sh` staged all ten
-edits (one `metal: staged ...` line each). **Built:** the laptop's Mesa step stopped before the frontend was
+edits then — one `metal: staged ...` line each; the eleventh edit above came after). **Built:** the laptop's Mesa step stopped before the frontend was
 compiled (2026-11-23), in `ir3_lexer.c` (`use of undeclared identifier 'Dl_info'`, `disk_cache.h:86`): the laptop's flex 2.6.10 writes
 `#define _POSIX_C_SOURCE 1` into the lexer, and Darwin's `dlfcn.h` then hides `Dl_info` and `dladdr` (`_DARWIN_C_SOURCE`
 would show them). Not caused by these edits. Fixed since (031edda: Mesa's cross c, cpp and objc args get
@@ -1723,7 +1724,7 @@ The fix: `userland/metal/m2v-idle-memory.patch` (metal2vulkan `memory.rs`, `recy
 after the pool patch): the plug-in's idle trim (`trim_kept_memory`, every 2 s, `watchIdleMemory`) also frees the parked
 images and buffers past their second and the spares past their 10 s. And `userland/metal/turnip-idle-bo-cache.patch`
 (Turnip `tu_knl_darwin.cc`, appended to the Mesa list after the trace patch): `tu_darwin_bo_cache_trim_idle(age_ms)`
-gives back the cached BOs no allocation took for that long; the plug-in's row thread calls it every 60 s with 30000. A
+gives back the cached BOs no allocation took for that long; the plug-in's row thread calls it every 30 s with 30000 (poster processes: every 10 s with 10000, `CommandPoolRow.inc`). A
 busy process takes its parked objects and cached BOs back within the spans, so both reach a still one only. Switches:
 `boot-args-add=oneios-idle-spares=0` (the plug-in sets `METAL2VULKAN_IDLE_SPARES=0`) and `oneios-bo-cache-idle=0` (no
 call), `docs/switches.md`.
@@ -2009,7 +2010,7 @@ conf keeps it too. Test: `ios16_coreimage_fixup_is_left_out_only_with_the_a56_gl
 
 ## 6. Not done
 
-1. **Anything on the phone.** Run `gpuctl` first; then `xnuhost --gpu 3d` with a kernel that has `0005` and
+1. **Anything on the phone (2026-11-10 state at writing; since booted — the Mi A3/S23 dated entries above).** Run `gpuctl` first; then `xnuhost --gpu 3d` with a kernel that has `0005` and
    `vgpu-selftest=1` in the boot arguments.
 2. **The Metal user client in the kernel: linked and opened in the kernel on the PC** (section 5.1). Left: an open
    from a user process, and every call that needs the host's renderer. The seven kernel imports of the kexts on Metal's path
@@ -2143,7 +2144,7 @@ intra-encoder compute/render barriers and `nmb_*_swizzle` texture creation entry
 `MTLTextureDescriptor.swizzle`, all 81 device
 queries answered including `maxFramebufferStorageBits=512` and `supportsLossyCompression=false`, dynamic vertex stride
 `MTLBufferLayoutStrideDynamic` (`u64::MAX` -> `None`), atomic `Indices::sampler_ids`, 1D zero-stride `replaceRegion`/
-`getBytes`, and 3D color attachment `depth_plane` forwarded) and rt patches 0001-0021
+`getBytes`, and 3D color attachment `depth_plane` forwarded) and rt patches 0001-0035
 (including `0009` 100 ms `vkWaitSemaphores` polling while GPU work is in flight so KGSL resets surface
 `VK_ERROR_DEVICE_LOST`, `0010` porting OneiOS's large indexed constant blob fixes `0101`/`0102`, `0011` GPU compute
 conversion for two-plane YCbCr/RGB IOSurface video textures with storage descriptors and conversion flags preserved on
