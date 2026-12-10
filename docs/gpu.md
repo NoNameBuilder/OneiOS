@@ -973,13 +973,13 @@ the pageout and the unmap storm on every core) and UniXNU-zizhan's measured chan
   whenever no block had that range in one piece: backboardd's GM row `p 13/440M u 264M`, 176 MiB of wired guest RAM
   unplaced. `userland/metal/KeepRoom.inc` sets `METAL2VULKAN_KEEP_ROOM_MIB` (Droid-VM patch 0027) to 8 in every
   client; a placement past it makes its block when it is placed, as before. Switch `oneios-keep-room=MIB` (0: the half
-  block). 624bab3 add-on only. Proof: the GM rows' `p` nearer `u`, `oneios-mem: free` higher, fewer
+  block). Legacy runtime only in effect (the `.inc` is appended to both builds; rt never reads the env). Proof: the GM rows' `p` nearer `u`, `oneios-mem: free` higher, fewer
   `VM_pageout_scan` and `VM_compressor` us in `oneios-perf: kernel_task`.
 - **The compile deadline.** metal2vulkan's `Budget::standard` (20 s) failed cameracaptured's compute pipelines
   (`Compile(Budget(Time))`) with every core busy. `userland/metal/m2v-compile-deadline.patch` reads
   `METAL2VULKAN_COMPILE_DEADLINE_S` (1-600), which `CompileDeadline.inc` sets to 120 in every client but backboardd
   (a frame of the render server waits for its compiles; another client waits at its pipeline's creation, off the frame
-  path). Switch `oneios-compile-s=0`. 624bab3 add-on only.
+  path). Switch `oneios-compile-s=0`. Legacy runtime only in effect (rt hardcodes 60 s for every client and ignores the env).
 - **The display helper's buffers write-only** (the second round, from `docs/ports-2026-11-25-gpu.md` G1). The window's
   buffers are CPU-cached, and each `ANativeWindow_lock` and post cleaned and invalidated the CPU's caches over the whole
   18 MB buffer (YumikoHayamato/OneiOS cdb297bbf measured 85% of the helper's time in that maintenance on the S25, the
@@ -1027,7 +1027,8 @@ Two pacing controls. The generic default is `done`; the Galaxy S23, S24 Ultra, S
   beat rejoins the tick's absolute 1/hz grid after a late fire (whole missed beats skipped, no notification burst)
   and is scheduled before the client notifications go out, so the intervals stay a constant 1/hz apart
   (kernel/patches/oneios-hosted/display/README.md, "The tick's grid").
-- `gpu-anim-hold-ms=N` (`0..=10000`, default `0` = off; also `ONEIOS_GPU_ANIM_HOLD_MS`): opt-in animation-window GPU
+- `gpu-anim-hold-ms=N` (`0..=10000`, built-in default `0` = off; most host rows set one: 1200 on S24 Ultra/S23/S26 Ultra,
+  400 on S25/S26; also `ONEIOS_GPU_ANIM_HOLD_MS`): opt-in animation-window GPU
   residency floor wired to touch activity (`touch_activity`) and foreground app launches (`hint()` entering
   `Class::Front`). Holds `Level::Top` and the 120 Hz `8333 us` budget across the animation/launch window (e.g.
   `1500` ms) so spawn-fault stalls (`interval_us > 35 ms`) past the 500 ms touch hold do not double the budget to
@@ -1623,7 +1624,8 @@ writes `m2v-mem.txt` in the process's temporary folder on the guest's Data volum
 (The runtime's pooled blocks start at 4 MiB and double with the pool up to 64 MiB, NativeMetal `bridge/patches/0013`, so a
 pool's first blocks are in the 4-32 MiB columns too.)
 
-**Who keeps a blob, and who frees it** (read 2026-11-13, hang). A blob's life, from the top:
+**Who keeps a blob, and who frees it** (read 2026-11-13, hang; the metal2vulkan rows are the legacy 624bab3 mechanisms —
+on rt they are replaced by rt 0026 idle-age and rt 0033 idle-cap, except the Turnip BO cache trim, which is both builds): A blob's life, from the top:
 
 | Holder | What it keeps | When it lets go |
 |---|---|---|
@@ -1682,7 +1684,7 @@ across resets (`tu_cs_reset`, reset flags not read: 8 KiB tile-store and sub str
 metal2vulkan's spare pools keep every command buffer they made (a secondary for each pass of the largest command buffer
 they served), so each pool in the rotation kept its largest frame forever; the idle trim never reached the newest 8. Not
 measured per BO name (no such line yet): the sizes and the drops at the pressure trims are what tie them to the pools.
-The fix (`userland/metal/m2v-spare-command-pools.patch`, metal2vulkan `spares.rs`, applied after the trace patch by
+The fix (legacy runtime only; rt skips the legacy bridge build and its pool census returns 0) (`userland/metal/m2v-spare-command-pools.patch`, metal2vulkan `spares.rs`, applied after the trace patch by
 `ios metal-stage-edit`): a pool given back counts the most command buffers one command buffer used of it in a 10 s
 window; at the first give-back past the window, a pool holding more than that plus 8 is released (its BOs go to Turnip's
 cache, past its budget to the host) and the next taker makes one. A pool that serves the same command buffers each frame
@@ -1720,7 +1722,7 @@ that let go only when something else happened, never at a still screen, read in 
   for the next image of its size; aged only as a placement is returned or a dedicated image is made.
 - Turnip's cache of freed BOs (`tu_knl_darwin.cc`): emptied only past its budgets or at a pressure rise.
 
-The fix: `userland/metal/m2v-idle-memory.patch` (metal2vulkan `memory.rs`, `recycle.rs`, `work_counts.rs`, applied
+The fix (legacy runtime only; the Turnip BO trim below is both builds): `userland/metal/m2v-idle-memory.patch` (metal2vulkan `memory.rs`, `recycle.rs`, `work_counts.rs`, applied
 after the pool patch): the plug-in's idle trim (`trim_kept_memory`, every 2 s, `watchIdleMemory`) also frees the parked
 images and buffers past their second and the spares past their 10 s. And `userland/metal/turnip-idle-bo-cache.patch`
 (Turnip `tu_knl_darwin.cc`, appended to the Mesa list after the trace patch): `tu_darwin_bo_cache_trim_idle(age_ms)`
@@ -2048,7 +2050,7 @@ fingerprint takes the switch, so the shader cache never serves a translation of 
 orumanayurpanjayat-ux/OneiOS `d157b43`, which applied both in every build; not booted with the switch on (the first boot
 with it on translates each shader again: the profile's fingerprint changed).
 
-**metal2vulkan's upstream (2026-11-23, fix/m2v-update): the pin stays 624bab3.** Upstream `development` at
+**metal2vulkan's upstream (2026-11-23, fix/m2v-update): the pin stayed 624bab3 then.** Upstream `development` at
 `6462199fa` (2026-11-23) is 9,217 commits newer. It is a new runtime: `metal2vulkan-rt`, written from 2026-11-17
 (`28b6b0b9d`), replaced the runtime this build uses (`5d725aeec`, 2026-11-20, "Delete metal2vulkan-runtime") and took
 its name; its `src` has 177 files where the pin's has 562. Tried on the build laptop (`git apply --check` of the base's
@@ -2065,6 +2067,8 @@ is a port, not a rebase. What is left for it: (1) an `Instance` over Turnip's `v
 purgeable states and functions written over the new API; (3) each of the 51 patches judged again (most mend code paths
 the new runtime does not have); (4) a phone boot of every Metal client (backboardd, SpringBoard, WebKit, the camera,
 the posters). Several days of work and boots; started as the rt port (next paragraph), built only with `METAL_RUNTIME=rt`.
+Since v0.1.38 the release default is rt (`release.sh` refuses legacy publication without `ONEIOS_ALLOW_LEGACY_METAL=1`);
+a manual `userland/metal/build.sh` still defaults to 624bab3, and the 20F66 line builds legacy because rt is refused there.
 
 **Upstream commits looked at for our faults** (named in the task, then `git log 624bab3..5d725aeec~1` of the old
 runtime: 2,981 commits on its sources, 995 with words of memory, blocks, pools, spares, free, idle, release or cache in
@@ -2111,10 +2115,10 @@ their subject; those below are the ones about memory held at rest):
 - The GPU block size: 64 MiB (`BLOCK_BYTES`) on the legacy `624bab3` runtime. 16 MiB (`METAL2VULKAN_BLOCK_MIB`, Droid-VM 0019, from
   `/private/var/ngpu/debug/block-mib`) hung the render server's GPU context in 3 of 5 app open and close cycles (0 of 5
   at 64; NativeMetal `NativeAdrenoMetalPlugin.mm` `boundPooledBlocks`). On `metal2vulkan-rt` (`rt 0019` + `RtSwitches.inc`,
-  2026-11-29), the default unit is 16 MiB with warm reserves in `backboardd` for zero-alloc frame latency, `SpringBoard`
-  uses `METAL2VULKAN_BLOCK_MIB=8` and `METAL2VULKAN_FREE_RESERVE_MS=15000` (warm across interactive pauses, freed once
-  idle 15 s), and other non-`backboardd` clients default to `METAL2VULKAN_BLOCK_MIB=4` and
-  `METAL2VULKAN_FREE_RESERVE_MS=5000` (lazy/evictable reserves, empty texture blocks, and staging region, avoiding both
+  2026-11-29), the default unit is 16 MiB with `backboardd`'s block size and warm reserve opt-in only (unset by default),
+  `SpringBoard` uses `METAL2VULKAN_BLOCK_MIB=8` and `METAL2VULKAN_FREE_RESERVE_MS=15000` (warm across interactive pauses, freed once
+  idle 15 s), and the default clients use `METAL2VULKAN_BLOCK_MIB=4` and
+  `METAL2VULKAN_FREE_RESERVE_MS=1000` (WidgetRenderer 5000; lazy/evictable reserves, empty texture blocks, and staging region, avoiding both
   `iconservicesagent`'s `InactiveHard 15 MB` jetsam kill and 2-second interactive reserve thrash). The `GM` row now says
   how much of the pooled bytes hold placements, empty reserves, and Turnip's `tuc` BO cache.
 - Turnip's own knobs: the plug-in sets `TU_DEBUG=nocb` in every Metal process (concurrent binning off: BV ran ahead
@@ -2209,12 +2213,12 @@ same command on both; every link is against this guest's own iOS 27 stubs (`out/
 scripts/bg.sh metal userland/metal/build.sh      # stage, turnip, plugin, finish, addon (each also runs alone)
 ```
 
-**What it builds**, all for `arm64e-apple-ios27.0`:
+**What it builds** (the 24A446/24B156 line, all for `arm64e-apple-ios27.0`; the 20F66 line builds arm64 `ios16` and legacy):
 
 | Piece | Source | Notes |
 |---|---|---|
 | `libvulkan_freedreno.dylib` | `external/mesa-droidvm` cecc0e9 (Droid-VM/mesa, `droidvm`) + the 30 patches listed in Droid-VM-UniXNU `scripts/data/adreno-compiler-inputs.json` (`patches/mesa/`: `turnip-darwin-kmd`, `turnip-darwin-virtgpu`, ...), then this project's 13 patches (`userland/metal/`: `trace-turnip-init.patch`, `turnip-idle-bo-cache.patch`, `turnip-submit-split.patch`, `turnip-clear-unused-sp-xs-bases.patch`, `turnip-a8xx-no-fs-tex-prefetch.patch`, `turnip-a8xx-bindless-invalidate.patch`, `turnip-a830-double-pvtmem.patch` — Mesa `791d6d0f` QCTDD10982019 per-wave private memory doubling on `a8xx_gen1` / Adreno 830 only — `turnip-gmem-mutable-swap.patch` — including disabling `BLIT_EVENT_STORE_AND_CLEAR` on non-mutable swapped linear views — `turnip-darwin-lazy-mappable-and-ro.patch`, `turnip-descriptor-set-align.patch`, `turnip-dynamic-feedback-gmem.patch`, `turnip-a750-sysmem-clear-coherency.patch` — SYSMEM CCU flush before `tu7_emit_subpass_clear` and conditional `FD_CCU_CLEAN_BLIT_CACHE` at `tu6_sysmem_render_end` when `sysmem_blit_dirty` is set — and `turnip-a750-sysmem-prim-mode.patch` — dynamic `FLUSH_PER_OVERLAP` override on `TU_DRAW_STATE_PRIM_MODE_GMEM` for non-raster-order dynamic feedback/input-attachment draws on Adreno 750; appended to the staged list by `ios metal-stage-edit`, 43 patches total) | meson cross build, `-Dvulkan-drivers=freedreno -Dfreedreno-kmds=darwin`, release. Its 5633 weak flat-namespace imports are bound to the image itself (`macho-weak-self-binds.py`) |
-| `libadreno_metal_bridge.a` | `external/metal2vulkan` 624bab3 + NativeMetal `bridge/patches` 0001-0024 (without 0020) + Droid-VM-UniXNU `patches/metal2vulkan` 0011-0038 + this project's `userland/metal/trace-metal-vulkan-init.patch`, `m2v-spare-command-pools.patch` and `m2v-idle-memory.patch` (appended to the bridge script's list by `ios metal-stage-edit`) + `userland/metal/patches/metal2vulkan/` 0101, 0102 and 0110 (staged as 9xxx and appended after those, the Adreno-generic shader-translation fixes of hakios-arm64e-dada and their switch, off without `oneios-m2v-shader-fix=1`; 0103 staged but in no list; `0104…NEEDS-REBASE` stays out, and the Mesa/nativemetal sets stay out as the wrong tree), behind `bridge/NativeMetalBridge.rs` | Rust 1.98.0, target `arm64e-apple-ios`, std built from `rust-src`, fat LTO. No `Cargo.lock` is pinned upstream: the crates are the newest that fit at build time |
+| `libadreno_metal_bridge.a` | `external/metal2vulkan` 624bab3 + NativeMetal `bridge/patches` 0001-0024 (without 0020) + Droid-VM-UniXNU `patches/metal2vulkan` 0011-0038 + this project's `userland/metal/trace-metal-vulkan-init.patch`, `m2v-spare-command-pools.patch` and `m2v-idle-memory.patch` (appended to the bridge script's list by `ios metal-stage-edit`) + `userland/metal/patches/metal2vulkan/` 0101, 0102 and 0110 (staged as 9xxx and appended after those, the Adreno-generic shader-translation fixes of hakios-arm64e-dada and their switch, on by default, off with `oneios-m2v-shader-fix=0`; 0103 staged but in no list; `0104…NEEDS-REBASE` stays out, and the Mesa/nativemetal sets stay out as the wrong tree), behind `bridge/NativeMetalBridge.rs` | Rust 1.98.0, target `arm64e-apple-ios`, std built from `rust-src`, fat LTO. No `Cargo.lock` is pinned upstream: the crates are the newest that fit at build time |
 | `NativeAdrenoMetal` | `external/NativeMetal` b0d6a07 (`NativeAdrenoMetalPlugin.mm`, `NativeBridgeMetalFrontend.mm`), `external/AdrenoPM4`, the bridge | The Rust objects' callback imports go through `RustPacBoundary.c`; their indirect branches through its trampolines (`rust-pac-rewrite.py`) |
 
 The steps are the kernel base's own scripts (`build-turnip-darwin.py`, `build-adreno-metal-bridge.py`,
