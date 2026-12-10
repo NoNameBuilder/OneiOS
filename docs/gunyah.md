@@ -37,8 +37,7 @@ translation:
 
 - iOS syscalls, Mach traps, and page faults stay inside guest EL1/EL0 hardware exception paths — no seccomp trap relay,
   no per-iOS-task Linux process, and no `XNU_HOSTED` pmap/userfaultfd layer.
-- Guest devices reuse the Droid-VM virtio-mmio stack (`virtio-gpu`, `virtio-blk`, `virtio-input`, `virtio-snd`,
-  `virtio-net`, `virtio-media`), bridged on the Android host through **Project Treble** interfaces (`hw-backend=auto|treble`).
+- The crosvm runner plan emits only `--block` (x4), a conditional `--gpu backend=virglrenderer,...` and the virtio-console serial in the current code (`runtime/gunyah/src/crosvm.rs`); no input/snd/net/media args yet. Hardware bridges use **Project Treble** interfaces (`hw-backend=auto|treble`).
 
 | Path | Target devices | Kernel build | Hypervisor / runner | Host HAL bridge | `vm-backend` | Status |
 |---|---|---|---|---|---|---|
@@ -92,13 +91,13 @@ an unlocked SM8750 device or a custom-kernel SM8650 build where unsigned Gunyah 
 `vm-backend=gunyah` (`--hypervisor gunyah`) requires:
 
 1. **Hypervisor device:** `/dev/gunyah` present and accessible to root with unsigned guest launch permitted by firmware.
-2. **`crosvm` binary:** an arm64 Android `crosvm` built with Gunyah + Droid-VM virtio-gpu (`drm2kgsl`) support, either
+2. **`crosvm` binary:** an arm64 Android `crosvm` built with Gunyah support (virtio-gpu via the `virglrenderer` backend; `drm2kgsl` is the bridges KGSL path, not crosvm's), either
    auto-discovered on the host or pointed to explicitly via `gunyah-crosvm=/path/to/crosvm`.
 3. **Out-of-tree GPL-2.0 host kernel modules (supplied separately by the device owner):**
-   - `gunyah_host_share` (Gunyah host memory sharing),
-   - `gunyah_kvcalloc` (SM8650 large-table allocation workaround),
-   - `gh_unmovable` (unmovable Gunyah CMA/guest pages),
-   - `udmabuf` (on GKI 6.1 kernels that do not build `CONFIG_UDMABUF=y` in; stock S24 Ultra already has `/dev/udmabuf`).
+   - `gunyah_host_share` (Gunyah host memory sharing; module OR `/dev/gunyah_share` device),
+   - `gunyah_kvcalloc` (SM8650 large-table allocation workaround; required on GKI 6.1 only),
+   - `udmabuf` (module OR `/dev/udmabuf` device).
+   (`gh_unmovable` is probed but never required.)
    - **Licensing boundary:** these kernel modules are GPL-2.0 (see [references.md](references.md), `Droid-VM/gunyah_host_mod`)
      and are **never** bundled in OneiOS's MIT runtime package. `oneios-tool package` explicitly refuses any `*.ko`
      (including `*.ko.gz`, `*.ko.xz`, `*.ko.zst`) placed in a runtime staging directory.
@@ -165,7 +164,7 @@ When `--vm-backend` is `auto`, `kvm`, or `gunyah`:
   `kernel/build-native-vm.sh`. Pass `--allow-hosted-kernel` only as an explicit testing escape hatch.
 - **Session config in overlay:** the builder writes `vm-backend=<val>` and `hw-backend=auto` into
   `overlay/userland/xnuhost.conf` (safely preserving any other lines a hook wrote). Because `overlay/userland/xnuhost.conf`
-  is excluded from `manifest.json` hashing ([image-format.md](image-format.md) section 3), it can still be overridden at
+  is listed in `manifest.json` when present and skipped only at verify time (only the image-root `xnuhost.conf` is excluded), and it can still be overridden at
   runtime by `/data/local/tmp/oneios/config/xnuhost.conf` via `oneios-tool phone conf set`.
 
 ---
@@ -173,8 +172,8 @@ When `--vm-backend` is `auto`, `kvm`, or `gunyah`:
 ## 6. Switches (`xnuhost.conf` / `--set`)
 
 All VM backend switches are registered in [runtime/switches/src/lib.rs](../runtime/switches/src/lib.rs) and validated by
-[runtime/xnuhost/src/config.rs](../runtime/xnuhost/src/config.rs). Every switch has `line: false`, so `xnuhost`'s
-`switches:` log line is unchanged at defaults and when modified.
+[runtime/xnuhost/src/config.rs](../runtime/xnuhost/src/config.rs). The five VM switches have `line: false`, so `xnuhost`'s
+`switches:` log line is unchanged by them at defaults and when modified.
 
 | Key | Values | Default | Meaning | Phone |
 |---|---|---|---|---|
@@ -213,10 +212,10 @@ bridgectl gunyah --json
 
 # Standalone VM runner probe, preflight check, and dry-run command preview (starts no VM)
 oneios-gunyah probe --json
-oneios-gunyah check --hypervisor kvm      # primary unlocked generic path (/dev/kvm)
-oneios-gunyah check --hypervisor gunyah   # unlocked Snapdragon workaround (/dev/gunyah)
-oneios-gunyah check --hypervisor auto
-oneios-gunyah --hypervisor kvm --dry-run
+oneios-gunyah check --vm-backend kvm --image DIR      # primary unlocked generic path (/dev/kvm); no `--hypervisor` CLI key exists
+oneios-gunyah check --vm-backend gunyah --image DIR   # unlocked Snapdragon workaround (/dev/gunyah)
+oneios-gunyah check --vm-backend auto --image DIR
+oneios-gunyah --set vm-backend=kvm --image DIR --dry-run
 ```
 
 ### Building `bin/oneios-gunyah`
