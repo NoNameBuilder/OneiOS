@@ -1252,10 +1252,10 @@ join enabled requested by "..." enabled 1`). The Settings switch off and on, or 
   `/dev/cu.bluetooth` (`oneios_bt_dev.c`) are existence-looks only, and `/dev/btwake` is opened before the pipe.
   iOS 16's `com.apple.uart.bluetooth` control (`oneios_bt_ctl.c`) stays for 16.5's bluetoothd and is not opened
   by 27's. Raw H4 bytes both ways.
-- `oneios_bt_h4.c` (as is): H4 framing and the answers given on the controller's behalf. bluetoothd was written for
+- `oneios_bt_h4.c`: H4 framing and the answers given on the controller's behalf. By default the vendor answers are `vsc_empty`: every vendor command (OGF 0x3f) gets a kernel Command Complete with status 0 and no parameters and never reaches the WCN785x (set in `oneios_bt.c`); the Broadcom-style table below applies only in the `oneios-bt-hci=0` fallback. bluetoothd was written for
   Broadcom chips; its vendor commands (OGF 0x3f) mean other things on a Qualcomm chip (0xfc48 baud rate, 0xfc00
   firmware download, 0xfc14 address), so each gets a Command Complete in the kernel and never reaches the WCN785x.
-  The same family as the Mi A3's WCN3950, which is why the table applies unchanged [I].
+  The same family as the Mi A3's WCN3950, which is why the fallback table applies unchanged [I]. The file also gained a dup-bypass (`0xfce2`/1e) and coex scan shaping.
 - `oneios_bt_ios.c`: the transport core with its seam changed: packets go to and come from the host
   (`OB_CH_HCI`; the message type is the H4 indicator) instead of a UART. No in-band sleep bytes, no firmware, no
   rails, no speed change: the HAL does those. Power follows the client: the first client sends `OB_HCI_OPEN`, the
@@ -1347,8 +1347,7 @@ join enabled requested by "..." enabled 1`). The Settings switch off and on, or 
   two sync callbacks: bluetoothd's packets go into an 8 KiB FIFO that the core's pump thread hands to the H4 core
   (framing, the answers on the controller's behalf, the bridge to the host), and the core's queued bytes fill the
   receive ring. Connecting the control is the core's "client connected": the host opens the HAL then.
-  `transport-encoding` is 1 now (plain H4, what UniXNU gives this bluetoothd over the pipe; bluetoothd's boot
-  argument `bt-transport-override=3` tries H4BC).
+  `transport-encoding` is 1 in the device tree (plain H4, what UniXNU gives this bluetoothd over the pipe), but the guest driver rewrites it 1→10 by default (`oneios_bt.c`) and injects `BT_HCI_TRANSPORT=H4:POSIX` for bluetoothd (0087); bluetoothd's boot argument `bt-transport-override=3` tries H4BC.
 - **What is not known [U]:** how far the unchanged bluetoothd goes on a Qualcomm controller. UniXNU does not run
   it unchanged: its adapter (`native-ios27.md`) patches this very binary so that every product gets the plain
   controller type with no vendor operations, the virtual machine check says no, scans use the extended commands
@@ -1502,9 +1501,7 @@ addresses are the binary's, unslid):
   session with no client and nothing queued (50 wakeups a second of a vCPU, in every session, and with the VM
   visible bluetoothd never connects). It now sleeps until it is kicked (a packet for the client, bluetoothd's bytes in
   the Skywalk FIFO, `ctl_rcvd`'s room again, which kicks it now) and looks every 20 ms only while bytes wait for the
-  client. (2) xnuhost logs `boot arguments: bt-transport-override=10 gives bluetoothd its own simulated controller, in
-  its own process: nothing reaches the phone's controller (docs/hardware.md 4); take it out` (read as bluetoothd reads
-  it: any word that contains the name, the value after its `=`, under 13, the last word wins; host-tested).
+  client. (2) xnuhost logs (info) `boot arguments: bt-transport-override=10 is what the guest's driver gives bluetoothd already; with oneios-bt-hci=0 (no BT_HCI_TRANSPORT) it is bluetoothd's own simulated controller (docs/hardware.md 4)` (`session.rs`); read as bluetoothd reads it: any word that contains the name, the value after its `=`, under 13, the last valid word wins (host-tested).
 - **PC boot (2026-11-15, kernel.kc 7261a00b from xnu.macho 948bb412 with both fixes; `--set bluetooth=sim`,
   `bt-transport-override=10`; stopped after 27 minutes):** xnuhost logged the new `boot arguments:
   bt-transport-override=10 ...` error line; the root mounted on the first try; `ONEIOS BT: on: ...` and `ONEIOS BT:
@@ -1586,8 +1583,7 @@ The owner's request (2026-11-22): Bluetooth must work in iOS sessions; it is als
 - xnuhost: `bt-transport-override=N` with N other than 10 now gets the error line (power init fails), 10 an
   information line (it is what the driver gives already).
 - Kept as they were: the HAL bridge, the Skywalk pipe, `/defaults/vmm-present`, `owner-hide-vmm` without
-  bluetoothd. A kernel with 0087 and an older runtime work together (xnuhost's tree is not changed); a kernel without
-  0087 is the state before.
+  bluetoothd. A kernel with 0087 and an older runtime work together (xnuhost's tree is not changed); a kernel without 0087's env injection but with the current driver gives bluetoothd encoding 10 + `vsc_empty` and no `BT_HCI_TRANSPORT`, i.e. its BTVC simulation, not the old H4; only a whole pre-fix kernel is the state before.
 
 **Tested:** `drivers/tests/host.sh` (new `bluetooth/test_bt_env.c`: the variable for each boot-argument value, the
 names bluetoothd would refuse, the longest value; the vendor answers in both modes); the kernel build and prelink
@@ -1692,7 +1688,7 @@ PowerState|restarting"`) which of the two it was.
 - booter: the tree's node. `runtime/loader/src/machine.rs` publishes `/bluetooth` with `transport-encoding` 10 (the
   virtual transport of Apple's VMs) or, with the HAL (`bluetooth=hidl`, or `auto` when the HAL is registered, the
   default since 2026-11-11), `transport-encoding` 1 (H4; it was 3, H4BC, until 2026-11-12), `transport-speed` 3000000 and the phone's
-  `local-mac-address`; `/defaults/vmm-present` 1 either way. What 24A446's `/usr/sbin/bluetoothd` contains (strings,
+  `local-mac-address`; `/defaults/vmm-present` 1 either way. That is the loader's value: the guest driver then rewrites encoding 1→10 and injects the `H4:POSIX` env by default (0087, `oneios_bt.c`), so 10 is what bluetoothd effectively sees. What 24A446's `/usr/sbin/bluetoothd` contains (strings,
   read from `os.img` on the PC): `HCI Transport is set to H4BC`, `No valid serial port found (tried cu.bluetooth and
   uart.bluetooth)`, `Bluetooth is running inside a Virtual Machine, so skipping chip initialization` and `... skipping
   check for Bluetooth available` (`kern.hv_vmm_present`). That strings read predates the POSIX transport below:
