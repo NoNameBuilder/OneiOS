@@ -22,7 +22,7 @@ script before it may replace it; the commands and the results are below. What is
 | `sym` | `scripts/debug/dsc.py` (**retired 2026-11-12**: deleted, its output frozen in `tests/sym/golden/`) | done | yes: byte for byte on 18 of 18 address sets (Linux, 2026-11-12; the Mac's run: 18 of 18) |
 | `sym kernel`, `log panic` | naming a kernel panic's frames by hand (`atos -o xnu.macho` on the Mac, with each segment's move subtracted) | done; **not run on the Mac's log and kernel of the 2026-11-12 panic** (not on the Linux box) | compared with `llvm-symbolizer --inlining` on three Linux-built pairs: the stand-in panic's 19 addresses and 31,605 more per pair (311,605 on one) name the same function, file:line and inlined frames |
 | `log` | nothing (new) | done | not applicable; 33 commands end with status 0, two runs equal |
-| `image`, `remotezip`, `rangeserve` | `scripts/image/imagetool.py`, `scripts/fetch/remotezip.py` (**retired 2026-11-21**: deleted), `scripts/serve/rangeserve.py` (retired) | all 15 subcommands in Rust since 2026-11-13, and the image scripts run them | yes: 138 stand-in cases; on the real set 35 of 36 items and the two full builds, byte for byte (the 36th: the Linux set has no `kernel.kc`); the six last subcommands and `remotezip`: 25 of 25 side by side, the archive byte for byte, the real IPSW over HTTP (the section at the end) |
+| `image`, `remotezip`, `rangeserve` | `scripts/image/imagetool.py`, `scripts/fetch/remotezip.py` (**retired 2026-11-21**: deleted), `scripts/serve/rangeserve.py` (retired) | all 14 subcommands in Rust since 2026-11-13 (`verify` serves both a set folder and an archive), and the image scripts run them | yes: 138 stand-in cases; on the real set 35 of 36 items and the two full builds, byte for byte (the 36th: the Linux set has no `kernel.kc`); the six last subcommands and `remotezip`: 25 of 25 side by side, the archive byte for byte, the real IPSW over HTTP (the section at the end) |
 | `ioslog` | the manual steps of `docs/newtodo.md` "How to resume" step 2 (mount, copy, `unifiedlog_iterator`) | done; its first run on the phone's Data store (2026-11-13) failed in the APFS reader, fixed ("The APFS reader": checkpoints); not run on that store again yet | yes on 7 archives: CSV byte for byte from a `.logarchive`, from a Data-store image and from a mounted volume; stores with a cut-off newest checkpoint give the checkpoint before's log |
 | `prelink` | the steps of `kernel/prelink/build.sh` | all 12 steps (`PRELINK_IMPL=rust`) | yes: every step's files and stdout byte for byte on two Linux-built kernels, `kernel.kc` `ffbe95f7...` and `cdd98e7e...` |
 | `kernel` | the board archive generators of the kernel build (`build-oneios-*.py`, nine), `kernel/build-record.py`, the two `layout.py` and `port-legacy-display.py` | all ported, and the scripts **retired 2026-11-13** (deleted, their outputs frozen in `tests/kernelgen/golden/`): the kernel builds run the commands | yes: every file of the nine archives byte for byte (261 files, one line of two `objects.json` aside), the build record, the three kernelcache records, and `kernel/build-hosted.sh` gives the same kernel either way but for the build time it carries (2,074 bytes of time stamps and the UUID; Linux, 2026-11-13) |
@@ -42,7 +42,7 @@ script before it may replace it; the commands and the results are below. What is
 | `image sapd-patch` (2026-12-03, crate oneios-sapd) | the storefront-signing kit (default on in this branch's image builder) (`docs/sapd.md`): stage `tools/sapd` (the Rust SAP/signing service, built by `scripts/sapd/build.sh` into `out/sapd`) and hakios's Mescal inject library into an already-built set — a `oneios-init` service under `/private/var/oneios`, the binary + four Apple files + dylibs, an optional `store.conf`, and (with `--os-root`) the launchd-cache `DYLD_INSERT_LIBRARIES` env for the store daemons; on the `--no-launchd --addon` path the daemons instead get that env at exec from hosted patch 0124 (gated on the sapd enabled marker) | host-tested here (a fake seed tree + the real out/sapd materials); the iOS cross-link and a boot are not | `oneios-sapd`: stage-file layout + material verification; the port's host tests live in `tools/sapd` (`scripts/sapd/host-test.sh`) |
 
 **No Python of this repository is left** (2026-11-21: the owner retired it; the last were `scripts/ios/`, the root tweaks' frozen original and the comparisons' Python halves, which went with it). The Python that still runs is other projects' pinned code inside the kernel and Metal builds (todo_rust.md section 7, "external"). The image scripts call `oneios-tool image`
-(`IMAGETOOL_IMPL` is gone; `scripts/image/imagetool.py` is left in the tree, unused), as do the retired tools' callers (`kernel/prelink/build.sh`
+(`IMAGETOOL_IMPL` is gone, and `scripts/image/imagetool.py` with it), as do the retired tools' callers (`kernel/prelink/build.sh`
 and, since 2026-11-13, the kernel builds, `runtime/package.sh` and the kernel's and the prelink's hand tools: "kernel",
 "package" and the group 2 section, below). (Before, one script used the Rust tool without being asked:
 `scripts/image/kernel-inputs.sh` decodes the kernelcache with `oneios-tool image im4p` when the `lzfse` program is
@@ -1554,19 +1554,19 @@ mounted and the mount's folder is gone. 16 checks, all ok.
 
 ## image
 
-`oneios-tool image CMD ...`: the commands, options, output and exit status of `scripts/image/imagetool.py`
-(`docs/image-format.md`). In Rust: `profile`, `apfs-info`, `apfs-owners`, `hashes`, `tree-copy`, `seed-pack`,
-`manifest`, `verify` of a set folder, and `im4p`. `check-ipsw`, `fetch`, `record-plain`, `aea-info`, `pack` and
-`verify` of a `.tar.zst` start the Python tool (`IMAGETOOL_PY` names it). Only here:
+`oneios-tool image CMD ...`: the commands, options, output and exit status of the retired `scripts/image/imagetool.py`
+(`docs/image-format.md`), all in Rust: `profile`, `apfs-info`, `apfs-owners`, `hashes`, `tree-copy`, `seed-pack`,
+`manifest`, `verify` of a set folder, `verify` of a `.tar.zst`, `check-ipsw`, `fetch`, `record-plain`, `aea-info`,
+`pack` and `im4p`. Only here:
 
 ```sh
-oneios-tool image apfs-ls IMAGE [PATH] [--volume N|NAME] [--newest] [--apfs own|fuse|auto]      # a folder's entries: mode, owner, size, name
-oneios-tool image apfs-copy IMAGE SRC DST [--volume N|NAME] [--newest] [--apfs own|fuse|auto]   # a file or a folder out of the image, no mount;
+oneios-tool image apfs-ls IMAGE [PATH] [--volume N|NAME] [--newest] [--checkpoint XID] [--apfs own|fuse|auto]      # a folder's entries: mode, owner, size, name
+oneios-tool image apfs-copy IMAGE SRC DST [--volume N|NAME] [--newest] [--checkpoint XID] [--apfs own|fuse|auto]   # a file or a folder out of the image, no mount;
                                                                                                 # compressed files come out plain
 # both: --newest reads the newest checkpoint that passes the checks, --checkpoint XID that one (a used store; said on stderr)
 oneios-tool image apfs-checkpoints IMAGE     # a used store's checkpoints: at each, does the container pass, does each volume ("The APFS reader")
 oneios-tool image aea-decrypt IN OUT [...]   # an AEA image of the IPSW to its plain file, the key from Apple's key service ("aea-decrypt" below)
-oneios-tool image apfs-check IMAGE [PATH] [-v]   # every compressed file read as iOS reads it; exit 1 names the ones iOS cannot read ("apfs-check" below)
+oneios-tool image apfs-check IMAGE [PATH] [--volume N|NAME] [--newest] [-v]   # every compressed file read as iOS reads it; exit 1 names the ones iOS cannot read ("apfs-check" below)
 oneios-tool image udif-raw IN OUT [--sha256 HEX] # a UDIF .dmg's Apple_APFS partition as raw APFS (iOS 16's OS image; "udif-raw" below)
 ```
 
@@ -1766,7 +1766,8 @@ file that is there and is not APFS, the kernelcache, the two are the same to the
 The whole-volume `apfs-owners` and the two full builds were the open points of the first round (skipped, and
 stopped part way): both are the same. The box's disk and CPUs were shared with other jobs; the hashing commands gain less
 here (1.2 to 2.0 times) than on the Mac (1.9 to 2.9 times).
-`IMAGETOOL_IMPL=rust scripts/image/build.sh ...` uses the Rust tool; the default stays `python`.
+`IMAGETOOL_IMPL=rust scripts/image/build.sh ...` used the Rust tool; the default stayed `python` at the time
+(since the Python retirement of 2026-11-21 the Rust tool is the only one).
 
 ### seed-pack: where the time goes
 
@@ -1830,12 +1831,13 @@ this (crate `crates/oneios-imagebuild`). The steps, in build.sh's order and with
 | `decrypt` | the AEA images into their plain images (`aea_decrypt` of oneios-image, since 2026-11-21: the key from Apple's key service kept in INDIR/.aea-keys/, the profile's `plain_sha256`, resumable; only this step's progress, no steps or room of its own), then `record-plain` and the `.aea` removed; a UDIF member (`udif = true`, iOS 16's OS image, since 2026-11-23) into its raw APFS image the same way (`udif-raw`: `<member>.raw`, the table's CRC-32 and `plain_sha256` checked), then `record-plain` and the `.dmg` removed | `oneios-tool image aea-decrypt` in fetch.sh (`ipsw fw aea` before 2026-11-21) |
 | `place` | the images and trust files into the set: hard links where the folder allows, else copies (`put`); each volume must pass `apfs-info` | `put`, `apfs-info` |
 | `data` | the OS volume's `/private/var` copied out with **our APFS reader** (`src/data.rs`), with tree-copy's meta file: the same folders (0700), files (0600, both times the source's whole seconds), links and meta entries, in tree-copy's order; the three xattrs that only say how APFS stores a file are left out, as tree-copy leaves them out | apfs-fuse (hdiutil on a Mac) and `tree-copy` |
-| `tweaks` | the root tweaks into the tree, the overlay and the owner rules: `oneios_tweaks::run_hook` ("image tweaks"), the OS volume read from `os.img` with our APFS reader; its record (`hook` `oneios-tool image tweaks`, `hook_sha256` of the tool's binary, `info`; no git) goes into the manifest. `--no-tweaks` (`"tweaks": false`) builds without them | the userland hook |
-| `seed` | `seed-pack` into `data.seed`; the overlay into `overlay/` | `seed-pack`, `cp -R` |
+| `tweaks` | the root tweaks into the tree, the overlay and the owner rules: `oneios_tweaks::run_hook` ("image tweaks"), the OS volume read from `os.img` with our APFS reader; its record (`hook` `oneios-tool image tweaks`, `hook_sha256` of the tool's binary, `info`; with `--repo`, `commit`/`dirty` when git succeeds) goes into the manifest. `--no-tweaks` (`"tweaks": false`) builds without them | the userland hook |
+| `seed` | `seed-pack` into `data.seed` (the sapd and FairPlay kits staged into it unless `--no-sapd`/`--no-fairplay`; on by default with `--repo`); the overlay into `overlay/` | `seed-pack`, `cp -R` |
 | `kernelcache` | Apple's kernelcache member decoded (`im4p`), unless one is given (`--kernelcache`, the stage's `kb/kernelcache.macho`) | `kernel-inputs.sh` |
 | `kernel-check` ... `kernel-place` | `prelink build` of the runtime's `kernel/xnu.macho` with it: its sixteen steps, the audit and `stubs-check` before `kernel.kc` is taken (`audit` refuses); unless a `kernel.kc` is given (`--kernel-kc`) | `kernel/prelink/build.sh`, then `--kernel FILE` |
-| `manifest`, `verify` | `manifest` (the hash lists too) and `verify` of the set, every chunk, and every compressed file of the three volumes as iOS reads it (since 2026-11-23, "apfs-check") | the same |
+| `manifest`, `verify` | `manifest` (the hash lists too) and `verify` of the set, every chunk, and every compressed file of the three volumes as iOS reads it (since 2026-11-23, "apfs-check"); on an iOS 16.5 set the A56 GPU plug-ins are placed between `manifest` and `verify`, their sidecar after `verify` | the same |
 | `lists` | the stage's lists of the set (`SHA256  PATH` and `DEV:INODE:SIZE:MTIME PATH`, sorted, `manifest.json` included: what root's `receive` writes for an import), then the set into its folder | replacing `out/image/BUILD` |
+| `pack`, `verify-archive` | with `--pack`: the set packed into its `.tar.zst` (`.part` then rename, `.sha256` sidecar), then the archive verified | the archive pack/verify |
 
 The image tool's commands run **in the process** (`oneios_image::run`, the standard output and error read back
 through a temporary file for the call: `src/cmd.rs`), so the files are the commands' own. A stop (a cancel, the heat
@@ -1846,6 +1848,7 @@ A `pause` holds the fetch's transfer at once and the build between any two steps
 ```sh
 oneios-tool image build PROFILE --indir DIR --out SET [--work DIR] [--no-fetch] [--source URL|FILE] [--resume] [--no-tweaks] \
   (--kernel-kc FILE | --no-kernel | --xnu XNU (--kb KB | --repo CHECKOUT) [--kernelcache FILE|-]) [--sums-list F] [--ids-list F] [--keep-work] [-j N]
+# with --repo: --indir defaults to inputs/<build>, --out to out/image/<build>, the kernel to out/kernel/<build>/kernel.kc
 # the PC: the v0.1.12 runtime's kernel, the pairing files as kernel/prelink/build.sh takes them, Apple's kernelcache decoded here
 oneios-tool image build 'profiles/ios-27.0.1-iPhone18,2.toml' --indir inputs/24A446 --out out/image/24A446-rust \
   --no-tweaks --xnu RUNTIME/kernel/xnu.macho --repo . --kernelcache -
@@ -4118,7 +4121,7 @@ oneios-tool image tweaks boot-check --data DATA_VOLUME [--root OS_TREE] [--ignor
 `apply`'s options are `roottweak apply`'s (`--group`, `--no-group`, `--keep`, `--disable`, `--scale 2|3`, `--build`,
 `--any-version`, `--helpers`, `--metal-plugin`, `--metal-plugin-unchecked`, `--metal-client`, `--camera-plugin`,
 `--appos`, `--no-setup|migration|watchdogs|awake|coreanimation`, `--lighter-visuals`, `--plain-keybag`,
-`--keep-recover-on-crash`, `--config`), a later one over an earlier one as argparse has it. `hook` reads what
+`--keep-recover-on-crash`, `--no-dictation`, `--gpu-metal`, `--config`), a later one over an earlier one as argparse has it. `hook` reads what
 `image-hook` reads (`ONEIOS_HOOK_API` 1, `ONEIOS_OS_ROOT`, `ONEIOS_DATA`, `ONEIOS_OVERLAY`, `ONEIOS_OWNERS`,
 `ONEIOS_INFO`, `ONEIOS_BUILD`, `ONEIOS_SCALE`, `ONEIOS_HELPERS`, `ONEIOS_METAL_PLUGIN`, `ONEIOS_CAMERA_PLUGIN`,
 `ONEIOS_ROOTTWEAK_ARGS` split as `shlex.split` does), and one more: `ONEIOS_OS_IMAGE`, the OS volume's raw image
