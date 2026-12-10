@@ -292,7 +292,7 @@ Both built; not run.
   /Applications: kept` (or `dropped (...)`). If K stays 0 on a database that does hold the apps, the database does
   not store the names as plain text, and only `oneios-ls-keep=1` keeps it. The scan was tested on the Mac against
   sample bytes (a name across two 1 MiB chunks, `Notes.apps` against `Notes.app`); not on a real database.
-- **0044, `oneios-enable-jobs`** (default `com.apple.analyticsd`; `-` for none). Before launchd, each listed job's
+- **0044, `oneios-enable-jobs`** (default then `com.apple.analyticsd`; `-` for none — superseded by 0092's policy list below). Before launchd, each listed job's
   `<true/>` in the Data store's `/private/var/db/com.apple.xpc.launchd/disabled.plist` becomes `<false/>` (enabled),
   and the file is written again (root's, 0644). The image's daemon policy disabled analyticsd (vphone's base27); then
   CoreAnalytics' clients retry each synchronous send with a new connection: in the same boot backboardd spun at 217%
@@ -474,7 +474,7 @@ Two loops of the boots of 2026-11-11/12 (`c2`, `diag`, `combo1` logs).
   5 s, and SpringBoard ended it with `Watchdog Violation (0x8BADF00D)`; the corpse limit only took its report.
   The policy disables `com.apple.accessibility.axassetsd` (`daemons.toml`
   group `loops`); 0053 writes the same into a Data store made from an older seed: `oneios-disable-jobs=LABEL[,...]`
-  (default `com.apple.accessibility.axassetsd`, `-` none), `<false/>` becomes `<true/>`, a missing entry is added,
+  (default then `com.apple.accessibility.axassetsd`, `-` none — since 2026-11-22 the three loops, and 0093 adds the telemetry group); `<false/>` becomes `<true/>`, a missing entry is added,
   a missing file is written. Console: `oneios-jobs: com.apple.accessibility.axassetsd: disabled in disabled.plist
   (it was not)`, later boots `... disabled there already`. Cost: Accessibility's downloadable assets (more voices,
   Sound Recognition, Magnifier, Back Tap and image-caption models); the built-in voices stay. Settings' Spoken
@@ -850,7 +850,7 @@ decision, 2026-11-12: no pressure feedback, no cache cap, no change to XNU's fre
     (`__vmp_reserved3`) is `vmp_hosted_reported`; per colour queue, a count of held pages and the first given-back
     page, all under the free queue lock (`vm_page_free_queue_enter/remove/grab`).
   - A thread (`oneios_free_report`, utility priority) wakes every second. When the held free pages pass keep +
-    hysteresis it gives back down to keep, coldest first, in batches: up to 64 pages taken off the queue with its lock,
+    hysteresis it gives back down to keep, coldest first, in batches: up to 64 pages taken off the queue with its lock (0058 then; 0066 raises the batch cap to 1024, run 256),
     given back as runs of consecutive pages with the lock dropped and interrupts masked for each host call, put back
     at the tail with the lock (waiters woken, memorystatus updated). keep = `vm_page_free_target` +
     `oneios-free-report-keep` MiB (32): the pages the next allocations take; under pressure XNU keeps its free count
@@ -1560,7 +1560,7 @@ What the patch changes (`bsd/kern/kern_exec.c`, `XNU_HOSTED`, run before launchd
   `oneios-dictation-status=0` is the old way. One line: `oneios-dictation: Offline Dictation Status: {} (written,
   mobile 0600) (/private/var/mobile/Library/Preferences/com.apple.assistant.support.plist)`, or `named there already:
   kept`, or `... binary plist without it: left alone (the loop stays)`.
-- 0044's default `oneios-enable-jobs` list is now `com.apple.analyticsd,com.apple.navd` (the daemon policy keeps navd
+- 0044's default `oneios-enable-jobs` list was then `com.apple.analyticsd,com.apple.navd` (superseded by 0092's policy list; the daemon policy keeps navd
   from now on: `userland/config/daemons.toml`). Its line: `oneios-jobs: com.apple.navd: enabled in disabled.plist (it was
   disabled)`.
 
