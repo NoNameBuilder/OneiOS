@@ -2,7 +2,9 @@
 
 How OneiOS lowers `arm64e` iOS 26/27 userland Mach-O binaries and split dyld shared caches down to non-PAC ARMv8.0
 (`arm64`) for older Qualcomm, MediaTek, and Exynos Project Treble devices (such as Xiaomi Mi A3 `laurel_sprout` /
-SM6125), while leaving Galaxy S24 Ultra (`arm64e`, full hardware PAC/LSE/RCpc) defaults untouched.
+SM6125), while leaving Galaxy S24 Ultra (`arm64e`, full hardware PAC/LSE/RCpc) defaults untouched under `auto`
+(`Auto => !has_hw_pac`; forcing `non-pac-emu=1` activates it on a PAC host too; kernel 0027 separately turns user
+PAC off when `user_va_bits < 47`).
 
 - Source provenance: ported from [`akshaynexus/iOSPlus10`](https://github.com/akshaynexus/iOSPlus10) (`tools/op10tool/src/`,
   branch `laurel-sprout`, MIT license) into [`tools/oneios-tool/crates/oneios-a64/`](../tools/oneios-tool/crates/oneios-a64/).
@@ -28,7 +30,8 @@ hardware PAC, LSE atomics, RCpc loads, and scalar FP16:
 - **FEAT_LSE atomics** (`cas`, `casp`, `swp`, `ldadd`, `ldclr`, `ldeor`, `ldset`, `ldsmax`, `ldsmin`, `ldumax`,
   `ldumin`) and **hot FEAT_FP16 scalar ops** (`fcmp`/`fcmpe Hn, Hm|#0.0`, `fmov Hd, #imm8`): lowered out-of-line to
   position-independent ARMv8.0 LL/SC or `fcvt`/`fcmp`/`fmov` trampolines placed in unused `r-x` zero slack (or
-  explicitly approved `--dead-image` `__text`), eliminating millions of per-minute kernel `SIGILL` emulation traps.
+  explicitly approved `--dead-image` `__text`); sites with no proven space are left for the kernel's emulation
+  ("left, not proven code"), and the per-minute `SIGILL` trap volume this removes is unmeasured in code.
 - **`libobjc` method-cache bucket race**: on ARMv8.0, `ldp`/`stp` is only 64-bit single-copy atomic, not 128-bit atomic.
   With PAC removed, the two PAC-modifier `eor` instructions in `objc_msgSend`'s hit path are rewritten to
   `cbz x17, miss; nop` so a partially written bucket with `imp == 0` retries instead of jumping to `0`.
@@ -116,13 +119,14 @@ Comma-separated subset of:
 - **Runtime `A64T` v1 sidecar table (`--runtime-table FILE` + `non-pac-emu`) (2026-11-30, phone-booted on the Xiaomi Mi
   A3):** eliminates the need to modify sealed APFS `os.img`/`systemos.img` or weaken AMFI/trust caches. `oneios-tool a64
   lower --runtime-table` generates a ~24 MiB binary table keyed by SHA-256 of Apple's original 4 KiB pages (plus unslid
-  VA for all-zero trampoline slack pages, reserving 16 KiB-aligned subcache preflight headers, standalone Mach-O headers, and
-  `libcorecrypto` FIPS `__TEXT`). `xnuhost` auto-discovers `<stage>/config/a64-patch-table.bin` (or `--set a64-table=`)
-  when `non-pac-emu` is active and applies LSE/FP16/`objc_msgSend` trampolines inside `user_text_fixup` and
+  VA for all-zero trampoline slack pages, reserving the subcache preflight headers (`header_end`, unaligned), standalone Mach-O headers, and
+  `libcorecrypto` FIPS `__TEXT`). `xnuhost` auto-discovers `<stage>/config/a64-patch-table.bin`, falling back to
+  `<image>/a64-patch-table.bin` (or `--set a64-table=`), when `non-pac-emu` is active — an explicit path that fails
+  to load aborts the boot, an auto-discovered one only logs — and applies LSE/FP16/`objc_msgSend` trampolines inside `user_text_fixup` and
   `on_user_task_map`, while the task stub (`stub/src/fp16.rs`) handles residual scalar FP16/`FJCVTZS` and
   `arm64_emu_a13.rs` covers remaining A13 ISA classes (`FCMA`, `FHM`, `DotProd`, `RDM`, `SHA3`, `AdvSIMD FP16`, `RCpc2`,
-  `DIT`/`SB`). Standalone binaries keep their 16 KiB signed header run unrewritten (`note_signed_header_run`, skipping
-  `MH_DYLIB_IN_CACHE` shared-cache dylibs). [laurel-sprout.md](laurel-sprout.md) 7, `docs/switches.md` `non-pac-emu` &
+  `DIT`/`SB`). Standalone binaries keep their signed header run unrewritten (`note_signed_header_run`, skipping
+  `MH_DYLIB_IN_CACHE` shared-cache dylibs; the runtime run is 4 KiB since 2026-12-01 (`EXEC_HASH_PAGE_BYTES`), while the table builder still uses 16 KiB CS pages). [laurel-sprout.md](laurel-sprout.md) 7, `docs/switches.md` `non-pac-emu` &
   `a64-table`.
 - **Shared-cache dylib page 0 (2026-12-01, host-tested only, not booted):** page 0 of a dyld shared-cache dylib
   (`MH_DYLIB` + `MH_DYLIB_IN_CACHE`) has code right after its load commands. The table now lowers it past
