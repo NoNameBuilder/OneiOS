@@ -10,13 +10,13 @@ No source here: the kernel side is UniXNU-droidvm's, unchanged (pin f9121cd, `ex
 - `package/DroidVMCpufreq.c`: thread groups' preferred clusters (what CLPC would do) and each vCPU's frequency
   request to the host. It compiles with our kernel records. `droidvm_cpufreq_attach()` is its start.
 
-Device tree, from the host's plan (`runtime/bridges/cpu`, `br_cpu_plan_make`):
+Device tree, from the host's plan (`runtime/bridges/cpu`, `CpuPlan::make`):
 
 | Node | Property | Value |
 |---|---|---|
 | `/cpus/cpuN` | `cluster-type` | `plan.v[N].type` (`"E"` or `"P"`); E vCPUs first |
-| | `l2-cache-size`, `l3-cache-size` | `plan.v[N].l2_bytes`, `l3_bytes` when not 0 |
-| `/arm-io/cpufreq` | `reg` | base, `plan.nvcpu * 0x1000`; the region's reads and writes go to `br_cpufreq_read/write` |
+| | `l2-cache-size`, `l3-cache-size` | not emitted by the loader today (the plan carries `l2_bytes`/`l3_bytes`; `docs/hardware.md` admits they are still not written) |
+| `/arm-io/cpufreq` | `reg` | base, `plan.nvcpu * 0x1000`; the region's reads and writes go to the `Cpufreq` MMIO handlers (`runtime/bridges/cpu/topology.rs`) |
 
 On the S24 Ultra with 8 vCPUs: cpu0-1 E (the two Cortex-A520), cpu2-7 P (five Cortex-A720 and the Cortex-X4).
 
