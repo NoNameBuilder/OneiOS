@@ -1,4 +1,5 @@
-# Pinned sources of the kernel build. Sourced by fetch.sh, build-linux.sh and build-macos.sh.
+# Pinned sources of the kernel build. Sourced by fetch.sh, build-linux.sh and build-macos.sh (the last two via
+# lib/stage.sh), also by series-tree.sh, linux/setup-toolchain.sh, scripts/setup/ios-toolchain.sh and tests/host.sh.
 # One row per repository: NAME URL COMMIT BRANCH. A row changes only with a commit that says why.
 # shellcheck shell=bash disable=SC2034
 
@@ -11,8 +12,9 @@ XNU_DARWIN=25.5.0
 MACOS_VERSION=26.5
 # Headers-only KDK (`oneios-tool kernel kdk-headers`). Only read when KDK_HEADERS=1; UniXNU's series builds without it.
 KDK_URL=https://github.com/dortania/KdkSupportPkg/releases/download/25F84/Kernel_Debug_Kit_26.5.2_build_25F84.dmg
+# Recorded for reference only: nothing verifies the download against this hash (kdk_headers.rs checks the filename).
 KDK_SHA256=faef4393becf65c88a2791770904909babf1826d23d2ea478bf878a6417851ab
-# Xcode on the Mac (the version UniXNU-droidvm records its 12377 arm64e build with).
+# Xcode on the Mac (UniXNU-droidvm records 27.1 for its build; OneiOS bumped to 27.2 for its own Mac).
 XCODE_VERSION=27.2
 
 # external/NAME
