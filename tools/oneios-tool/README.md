@@ -887,7 +887,7 @@ switch's fields (always all of them, `null` where one does not apply):
 | `items`, `unique`, `trim` | a comma list (kind `text`): the items it takes, whether each only once, whether blanks around an item are taken; else null |
 | `max_len` | a plain `text`'s limit in bytes (0: none); else null |
 | `word` | null, or what any other one word means (`oneios-disable-allowed`: a product type) |
-| `part` | who reads it: `xnuhost`, `fork` (the app's switch), `kernel`, `metal` (the Metal plug-in), `camera`, `display` |
+| `part` | who reads it: `xnuhost`, `fork` (the app's switch), `kernel`, `metal` (the Metal plug-in), `camera`, `display`, `gunyah` |
 | `auto` | null, or when xnuhost chooses another value itself with the switch not written (`oneios-als-spu`) |
 | `line` | whether xnuhost's `switches:` line has it (`takeover-stops` not) |
 
@@ -2581,9 +2581,9 @@ oneios-tool phone sparse-write OUT [--gunzip] [--expect-size N]   # stdin to OUT
 ```
 
 **The host phone in `status` (2026-11-21).** After `root: yes`, one line: `host: galaxy-s24-ultra (Galaxy S24 Ultra
-(SM-S928, SM8650)), matched by ro.product.model=SM-S928B; defaults: pen=auto, encoder=auto` (xnuhost's table's S24 Ultra row since 7c70ef93; this mirror followed on 2026-11-28), or for another known phone its
-defaults (`galaxy-s26-ultra ... defaults: ONEIOS_BRIGHT_MAX=2300, ONEIOS_AUDIO_PROBE_PREFILL=1`, `galaxy-a56 ... defaults: gpu=auto, panel-fallback=1080x2340@120, width=720, height=1560, scale=2, hz=60, return-graceful-ms=4000, astc=0, hw-backend-haptics=treble, hw-backend-fallback=1`, `galaxy-a55 ... defaults: gpu=2d, panel-fallback=1080x2340@120, width=720, height=1560, scale=2, hz=60, return-graceful-ms=4000, astc=0`), or `host: unknown
-phone (ro.product.model=... ...): xnuhost keeps today's defaults (host-device=NAME forces one)`. One `adb shell` call as
+(SM-S928, SM8650)), matched by ro.product.model=SM-S928B; defaults: pen=auto, encoder=auto, session-mode=takeover, display-ack=send, gpu-level=hold, gpu-anim-hold-ms=1200, cpu-ui-hold-ms=250, sensors-hz=20, ram-session-reserve=2048M, thermal-cap-uclamp-max=640, thermal-cap-dwell-ms=30000, boot-args-add=oneios-cpufreq-classes=0x3c8, …, ONEIOS_CPU_FAST_FIRST=1, ONEIOS_CPU_PIN_CORE_CTL=1` (xnuhost's table's S24 Ultra row since 7c70ef93; this mirror followed on 2026-11-28; the status line joins the row's full config + env), or for another known phone its
+defaults (`galaxy-s26-ultra ... defaults: encoder=auto, session-mode=takeover, display-ack=send, …, ONEIOS_BRIGHT_MAX=2300, ONEIOS_AUDIO_PROBE_PREFILL=1, ONEIOS_CPU_FAST_FIRST=1, ONEIOS_CPU_PIN_CORE_CTL=1`, `galaxy-a56 ... defaults: gpu=auto, panel-fallback=1080x2340@120, width=720, height=1560, scale=2, hz=60, return-graceful-ms=4000, astc=0, hw-backend-haptics=treble, hw-backend-fallback=1`, `galaxy-a55 ... defaults: gpu=2d, panel-fallback=1080x2340@120, width=720, height=1560, scale=2, hz=60, return-graceful-ms=4000, astc=0, ios16-serial=ONEIOS16A55, ram-heap=1`), or `host: unknown
+phone (ro.product.model=... ...): xnuhost keeps today's defaults, hw-backend-haptics=treble, hw-backend-fallback=1 (host-device=NAME forces one)`. One `adb shell` call as
 the shell user: `getprop` of `ro.product.model`, `ro.product.device`, `ro.board.platform`, `ro.soc.model`,
 `ro.soc.manufacturer`, and `/sys/devices/soc0/{machine,soc_id}`, `/proc/device-tree/compatible`; matched in xnuhost's
 order against `crates/oneios-phone/src/host.rs`, a copy of `runtime/bridges/hw/host_device.rs`'s table (the unit test
@@ -2601,7 +2601,7 @@ commands above have a request there that does the same reading from the stage's 
 | adb form | `serve` request | The same? |
 |---|---|---|
 | `phone sums` (`sha256sum` on the phone of six named files) | `sums` of a folder against its list (`image` and `image.sha256`, `runtime` and `runtime.sha256`): every file of the list, the files in parallel | every row's SHA-256 is `sha256sum`'s, and `kernel.kc`'s is `phone sums`'s, on the stand-in phone (`tests/phone/serve.sh`) |
-| `phone log --list` | `log-list` | the eight named logs with their sizes, and the earlier sessions' (`logs/xnuhost-EPOCH.log`: the stage's own folder is listed) |
+| `phone log --list` | `log-list` | the ten named logs with their sizes, and the earlier sessions' (`logs/xnuhost-EPOCH.log`: the stage's own folder is listed) |
 | `phone log [--file] [--tail] [filters] [--since]` (once, no `--follow`) | `log` | the filtered lines are `phone log`'s, as `line` events (`tests/phone/serve.sh`); `--follow`, `--save` and `--analyze` stay with the adb form |
 | `phone cpu` | `cpu` | the same `cpuN`, `cpufreq boost`, `cpuset` and `xnuhost` lines from the same named files (the CPUs 0 to 7 by name, the four cpusets, xnuhost's `cmdline`, `status`, `cpuset`). Where the adb form lists xnuhost's threads (it asks `ps -T`), the local form gives xnuhost's own line from `/proc/PID/stat` (thread count, last CPU, nice): it starts no program and lists no folder of `/proc`. No `--trace` (perfetto is a program) |
 
@@ -2687,7 +2687,7 @@ What each does:
 
 - `log` reads one named file of the stage and runs beside a session (it only reads). `--file`: `xnuhost`
   (`session/xnuhost.log`, the default), `switch`, `return`, `outcome`, `display`, `bootui` (`control/bootui/renderer.log`),
-  `watchdog`, `usb` (the names of
+  `watchdog`, `usb`, `ioslog`, `treble-init` (the names of
   `oneos/interface.md` section 3), or `logs/xnuhost-<epoch>.log` for an earlier session. `--list` prints each name
   with its size and time (`stat` of the named files, and the earlier sessions as the fork's read-only
   `oneios_root.sh logs` gives them): no folder of the phone is listed.
