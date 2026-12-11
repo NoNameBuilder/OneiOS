@@ -1,11 +1,19 @@
 # Paused work (2026-11-13; stopped again 2026-11-15; resumed 2026-11-16): what is done, what is next, how to resume
 
+> **Historical hand-over log.** Dated notes below are the record as written; items since shipped (tweaks/
+> make-image/AEA serve requests, `shmem_enabled=advise` fork contract, fixed RAM on by default, audio
+> low-latency default, series renumbers such as #55→0081) are marked done in the code — check
+> `kernel/patches/oneios-hosted/series` (126 entries, max 0137) and the switch defaults in
+> `runtime/xnuhost/src/config.rs` before treating a note below as current. Current state: README
+> "What works" (tracker-synced), [building.md](building.md), [agents.md](agents.md).
+
 The owner paused the work on 2026-11-13 at about 15:00 IST. This file is the hand-over. Two machines worked on it:
 the Mac (Xcode, the phone on its USB, the phone sessions) and a Linux PC (CachyOS, x86_64, 4 CPUs: the kernel, the
-runtime, `oneios-tool`, PC boots under qemu-aarch64). Read this with `README.md` "Status", `docs/agents.md` and the
+runtime, `oneios-tool`, PC boots under qemu-aarch64). Read this with `README.md` "What works", `docs/agents.md` and the
 docs each item names. **Proven** = ran on the phone; **built** = compiled and host-tested, not run on the phone.
-The runtime this file names (its `.c` files, `make -C runtime/...` and `make test`) is the C tree: since 2026-11-23 the
-runtime is Rust ([runtime/RUST.md](../runtime/RUST.md)), each C file one module of the same name, and its commands are
+The runtime this file names where it says `.c` files / `make` is the C tree as of those notes: since 2026-11-23 the
+runtime is Rust ([runtime/RUST.md](../runtime/RUST.md); there is no `runtime/xnuhost/Makefile` —
+build/test via `runtime/build.sh` / `cargo test`), each C file one module of the same name, and its commands are
 in [building.md](building.md) section 4.
 
 ## 2026-11-16, phone fix: #60 is merged and iOS 27 reaches the first real frame again
