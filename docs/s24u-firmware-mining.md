@@ -142,7 +142,7 @@ spots at stock 120 Hz gameplay vs naive schedulers).
 
 Adreno 750 ladder, 15 levels: 999 / 948 / 902 / 834 / 770 / 719 / 681 / 630 /
 578 / 500 / 421 / 365 / 311 / 231 / 155 MHz. `initial(-min)-pwrlevel = 0x0d`
-(**155 MHz idle floor** — deep but slow-to-climb; gammas supplied by ACD).
+(231 MHz at index 13 on this ladder — 155 MHz is index 14; the in-tree KGSL fixture bottoms at 80 MHz — deep but slow-to-climb; gammas supplied by ACD).
 Full parsed list: `out/.../keys/power_thermal_extract.txt`.
 
 ### 2.3 PowerHAL hints — FACT (`/vendor/etc/powerhint.xml`)
@@ -183,7 +183,7 @@ duration.
 3. HBM budgeted by time-window (§1.3) instead of clipping brightness peaks.
 4. LTPO uses one MIPI lane clock forever (§1.2), so thermal overhead of rate
    changes ≈ zero; only porch + DCS bytes change.
-5. GPU floors at 155 MHz — meaningful savings vs typical 305 MHz governors.
+5. GPU floors at 231 MHz (index 13; 155 MHz is index 14) — meaningful savings vs typical 305 MHz governors.
 
 ---
 
@@ -257,7 +257,7 @@ timing matrix serves both (verified in both `ent15`/`ent20` overlays).
 
 ## What an implementation agent MUST take from this
 
-(Prescription from the mining; the shipped `galaxy-s24-ultra` row sets none of these keys — its defaults are in `host_device.rs`.)
+(Prescription from the mining; the shipped `galaxy-s24-ultra` row sets none of the literal prescribed values/mechanisms below (902 MHz cap, 155/231 MHz floor, fps ladder, clock/bank keys) — it does set thermal/GPU hold keys (`thermal-cap-uclamp-max=640`, `thermal-cap-dwell-ms=30000`, `gpu-level=hold`); its defaults are in `host_device.rs`.)
 
 1. Fix the byte/lane clock ONCE (0x512fb100 + PHY `[00 2c…]`) and switch LTPO
    exclusively via panel DCS + vfp/porch rewrites — chasing "modes" in the
@@ -266,6 +266,6 @@ timing matrix serves both (verified in both `ent15`/`ent20` overlays).
    banks eagerly to avoid first-jump flicker.
 3. Emulate thermal->fps policy at the *framework* layer first
    (144→120→90→60 ladder) before touching DVFS; pair with 902 MHz little-cap
-   and 155 MHz GPU floor for the stock thermal envelope.
+   and 231 MHz GPU floor (index 13) for the stock thermal envelope.
 4. Camera: bring up CCI-0 (HP2) + the slot-6 IMX854 module (sharing the slot
    with IMX754-x10) first; `vendor.camera.unihal.enable=true` gates Samsung UniHAL.
