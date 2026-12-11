@@ -67,10 +67,12 @@ Check the **model number and chipset**, not just the phone name. A device profil
 |---|---|---|
 | [Galaxy S24 Ultra](docs/hardware.md) (`SM-S928B`, Snapdragon) | 27.0.1, 27.2.1 | **Primary test device.** Home Screen, GPU acceleration, and return to One UI tested. |
 | [Galaxy S25 Ultra](docs/s25.md) (`SM-S938B`, `SM-S938U`) | 27.0.1, 27.2.1 | Community reports confirm Home Screen and return to One UI on those variants. |
-| [Galaxy S26 Snapdragon](docs/s26.md) (`SM-S942U1`, `SC-51G`) | 27.0.1, 27.2.1 | Home Screen on `SM-S942U1` with 27.2.1; Home Screen and return to One UI reported on `SC-51G` with 27.0.1. These results don't cover Exynos. |
-| [Galaxy S25](docs/s25.md) (`SM-S931B`) | 27.0.1 | Experimental. Fork boot reported; stability on current main is unverified. |
+| [Galaxy S26 Snapdragon](docs/s26.md) (`SM-S941*`, `SM-S942U1`, `SC-51G`, `SCG36`) | 27.0.1, 27.2.1 | Home Screen on `SM-S942U1` with 27.2.1; Home Screen and return to One UI reported on `SC-51G` with 27.0.1. These results don't cover Exynos. |
+| [Galaxy S25](docs/s25.md) (`SM-S931B`) | 27.0.1; 16.5 (this fork) | Experimental. This fork targets iOS 16.5 (20F66) on SM-S931B; on-device proof of the packaged runtimes is still pending. |
 | [Galaxy S25+](docs/s25.md) (`SM-S936B`) | 27.2.1 | Experimental. On-device sessions are documented; heat and graphics have been reported as problems. |
 | [Galaxy S26 Ultra](docs/s26.md) (`SM-S948B`) | 27 | Experimental. A fork reached the first frame with 3D acceleration; return to One UI is unverified. |
+| Galaxy S26+ Snapdragon (`SM-S947*`, `m2q`, SM8850) | 27 target | Profile only (clones the S26 Ultra row). No boot confirmed through this tree's switch. |
+| Galaxy S26+ Exynos (`m2s`, s5e9965) | 27 target | Profile only. Defaults to 2D; no boot confirmed. |
 | [Galaxy A56](docs/a56.md) (`SM-A566E`, Exynos 1580) | 16.5 | Experimental. Reached past the Lock Screen with touch on v0.1.24; stability is still limited. |
 | [Galaxy A55](docs/a55.md) (`SM-A556E`, Exynos 1480) | 16.5 | Experimental. A fork reached SpringBoard. The merged build defaults to 2D and still needs an on-device retest. |
 | [Xiaomi Mi A3](docs/laurel-sprout.md) (`laurel_sprout`) | 27.0.1, 27.2.1 | Experimental standalone Treble port. First frames on both versions; Metal acceleration verified on 27.2.1. Lock Screen and a responsive UI remain unverified. |
@@ -160,7 +162,7 @@ Full documentation and keyboard shortcuts: [tools/oneios-gui/README.md](tools/on
 | **Audio & Safari video** | Speaker, volume keys, and HEVC encode work; slight audio crackles and Safari YouTube preroll stalls still being tuned | [docs/hardware.md](docs/hardware.md) §6 |
 | **Motion sensors** | Auto-brightness & flashlight work; general motion sensors bridge is still WIP | [docs/hardware.md](docs/hardware.md) §7 |
 | **Galaxy A56 GPU (`AMFI`)** | Boots iOS 16.5 to Lock Screen/SpringBoard; `OneiOSRadeonGL` `AMFI ns25/0xdd` fix tracked in [#98](https://github.com/akshaynexus/OneiOS/issues/98) | [docs/a56.md](docs/a56.md) |
-| **Out of scope** | Face ID, Apple Wallet / Apple Pay, and native cellular calls/SMS are not planned | — |
+| **Out of scope** | Face ID and Apple Wallet / Apple Pay are not planned; native cellular is in progress (Stage-2 IRadio built — real calls/SMS still need baseband emulation) | [docs/cellular.md](docs/cellular.md) |
 
 Resolved historical bringup issues and per-release test notes are tracked in [docs/releases.md](docs/releases.md) and [docs/hardware.md](docs/hardware.md).
 
@@ -174,9 +176,9 @@ Resolved historical bringup issues and per-release test notes are tracked in [do
 | [`kernel/`](kernel) | Hosted XNU 12377 build, `oneios-hosted/` patch series, device profiles, and `kernel.kc` prelink scripts |
 | [`drivers/`](drivers) | iOS-side kernel drivers for the host bridges (CPU, Wi-Fi/AWDL, Bluetooth, haptics, audio, brightness, camera) |
 | [`userland/`](userland) | iOS 27 root/Data tweaks, guest helpers, Metal (`metal2vulkan-rt` / Xclipse) and camera plug-ins |
-| [`tools/`](tools) | `oneios-tool` Rust CLI (`phone`, `log`, `ioslog`, `kernel`, `image`, `switches`, `json`), standalone Rune desktop app [`oneios-gui`](tools/oneios-gui/README.md), and hardware probes |
+| [`tools/`](tools) | `oneios-tool` Rust CLI (`phone`, `log`, `ioslog`, `kernel`, `image`, `switches`, `json`, `build`, `cycle`, `prelink`, `devices`, …), standalone Rune desktop app [`oneios-gui`](tools/oneios-gui/README.md), and hardware probes |
 | [`profiles/`](profiles) | Pinned IPSW manifests and per-device host profiles (`host-*.toml`) |
-| [`scripts/`](scripts) | Apple CDN fetchers, image assembly, release pipeline, and `tracker/sync-readme.sh` |
+| [`scripts/`](scripts) | Release pipeline, `tracker/sync-readme.sh`, and phone/CI helpers (fetch and image assembly are Rust `oneios-tool build` commands) |
 | [`oneos/`](oneos) & [`app/`](app) | ABI contract and submodule for the OneOS companion app (`akshaynexus/OneOS`, branch `oneios`) |
 | [`docs/`](docs) | Architecture, build guide, hardware bringup, GPU stack, switches, device ports, and fork backport runbook |
 
