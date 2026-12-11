@@ -24,8 +24,8 @@ procs` (section 6). Built since (2026-11-23, host-tested): the session setting t
 ### 1.1 What the repository documents [F]
 
 A session stops zygote, zygote_secondary and with them system_server and every app; the stop loop keeps zygote, its
-second one and the boot animation stopped (`oneios_switch.sh --stop-loop`). Everything else that init started stays
-(`oneos/interface.md` 4, `docs/hardware.md` head, `docs/architecture.md`).
+second one and the boot animation stopped (`oneios_switch.sh --stop-loop`). Everything else that init started stays, except the services stage 2b stops in takeover mode
+(`oneos_switch.sh --takeover-stops`, `oneos/interface.md` 4, `docs/hardware.md` head, `docs/architecture.md`).
 
 | Process (init service) | Why it runs in a session | Needed by | Direct kernel interface instead | Verdict |
 |---|---|---|---|---|
@@ -116,8 +116,8 @@ part). A service marked `critical` is never stopped.
 | GPU | drm2kgsl on `/dev/kgsl-3d0`, guest pages by udmabuf | already direct | nothing of Android's is used |
 | Touch, keys, pen | evdev; takeover grabs `sec_touchscreen` only, never keys | already direct | nothing used (the input HAL only woke the touch IC: the brightness bridge does that) |
 | Backlight, touch IC power | `/sys/class/backlight/panel0-backlight/brightness`, `/sys/class/sec/tsp/enabled` | already direct | nothing used |
-| Light sensor | `als_rear` by evdev | already direct | nothing used [I: the sensors HAL is not in the path] |
-| Haptics | the CS40L26 force-feedback evdev device (`/dev/input/event5`) | already direct (`hw-backend=samsung`) | the vibrator HAL is not used |
+| Light sensor | `als_rear` by evdev today as fallback (default `sensors=auto` prefers the hub feed; evdev opens only with no external feed) | already direct | nothing used [the sensors HAL is not in the path then] |
+| Haptics | the CS40L26 force-feedback evdev device (found by name/caps, node number varies) | already direct (`hw-backend=samsung`) | the vibrator HAL is not used |
 | Battery, thermal | `power_supply` and thermal-zone sysfs | already direct | not used by us; **kept for safety** |
 | Display | surfaceflinger layer through `app_process` | **DRM/KMS** | **yes: stage 3, built as takeover+`display=drm`** (below) |
 | Audio | AAudio: `oneios-audio` -> audioserver -> the audio HAL -> the ADSP | ALSA PCM nodes exist, but see below | **no** |
@@ -160,18 +160,19 @@ could replace the surfaceflinger path:
 3. **Atomic commits** [I: expected from 2]: `DRM_CLIENT_CAP_UNIVERSAL_PLANES` and `DRM_CLIENT_CAP_ATOMIC`, one or
    two planes on the panel's CRTC with the standard properties (`FB_ID`, `CRTC_ID`, `SRC_*`, `CRTC_*`) and the SDE
    ones the probe lists.
-4. **Two buffers and a flip per frame.** One buffer written while the panel reads it tears. The flip's event is the
-   frame's "shown": it answers the guest's held flush (today the helper's `XHDA`), and it gives the panel's real
-   vsync time (today `sheng-vsync` is a free timer).
+4. **Buffers and a flip per frame.** One buffer written while the panel reads it tears; the back end makes four
+   dumb buffers (two needed, two spares). The flip's event is the frame's "shown": it answers the guest's held
+   flush (today the helper's `XHDA`) and paces commits, but the guest vsync tick stays the kernel's
+   `sheng-vsync` work-loop timer, not the panel's real vsync.
 5. **The mode.** Today the helper asks surfaceflinger for the native mode. With KMS xnuhost picks 1440x3120 at
-   120 Hz from the connector's list itself (the code takes the `PREFERRED` mode: [U] which one that is while One UI
+   120 Hz from the connector's list itself (the code takes the largest mode, then the fastest, then the preferred one: [U] which one that is while One UI
    is set to FHD+).
 6. **Panel power and brightness.** Brightness is already sysfs. iOS's display off becomes a real CRTC off (today: a
    black frame and the backlight at its floor). [U] what Samsung's panel driver does at the next on (whether the
    level must be written again).
 7. **A boot picture of xnuhost's own.** The OneOS boot screen is a surfaceflinger layer: it is gone with
    surfaceflinger. xnuhost shows the boot from its first modeset (the boot console's frames exist already). The
-   fork's `display_up` rule needs another marker than the helper's `first frame posted` (`session/ready` alone).
+   fork's `display_up` needs the helper pid plus `session/ready` plus the `layer up` log line (ready alone never suffices).
 8. **Later, no copy at all.** Today the helper copies 24 to 43 % of the rows of a frame while iOS moves [F]. With
    KMS the guest's scanout surface can be the plane's buffer: its pages as a dma-buf (udmabuf, as the GPU path
    already makes them), imported with `PRIME_FD_TO_HANDLE`, `ADDFB2`. [U]: whether SDE's IOMMU maps a udmabuf, and
@@ -194,7 +195,7 @@ it watches only the stoppable list, and surfaceflinger/composer are not on it).
 **RAM.** `ram=auto` gives the guest `(MemAvailable at the start - ram-session-reserve - 256 MiB for the GPU) / 1.08`
 in 256 MiB steps (`docs/booter.md` 2.2). Today [F]: (8,618 - 2,048 - 256) / 1.08 = 5,846 -> **5,632 MiB**.
 **Since 2026-11-23** the formula counts the tasks on their own (`docs/booter.md` 2.2, "The terms of 2026-11-23"):
-`(MemAvailable - 1536 MiB headroom - 256 MiB - 400 tasks * 4 MiB) / 1.07`, 4,608 MiB from 8,561; two sessions with
+`(MemAvailable - 1536 MiB headroom - 256 MiB - 400 tasks * 4 MiB) / 1.07`, 4,608 MiB from 8,561 (since superseded: the task term is now trim-aware, 150 awake x 4 MiB + 250 idle x 1 MiB with trim on, and the reserve is 1536 MiB locked / 1792 MiB unlocked before any device-row override); two sessions with
 5,632 MiB ran out of host memory. The paragraphs below are of the formula before that (the current `ram_fit` also adds the pagetable percentage and awake/idle task terms, unrounded); a MiB freed before xnuhost
 starts now raises the guest by 0.93 (1 / 1.07) as before, and the headroom is the measured swap-in floor. Stage 4 as judged for the
 takeover (section 5b): the stops free their RAM before xnuhost starts; the headroom stays until stage 3.
@@ -207,7 +208,7 @@ takeover (section 5b): the stops free their RAM before xnuhost starts; the headr
   one 256 MiB step for the guest, perhaps two.
 - The larger term in the same formula is the headroom. The image's 2 GiB (2026-11-16) leaves 1,763 MiB available
   six minutes into this session. With the processes of sections 1 and 2 gone and a measured list of what the host
-  still needs, the headroom can go back toward the default 768 MiB: (8,618 - 768 - 256) / 1.08 = 7,031 ->
+  still needs, the headroom can go back toward the old-terms default 768 MiB (the pre-2026-11-23 terms; today's locked default is 1536 MiB): (8,618 - 768 - 256) / 1.08 = 7,031 ->
   **6,912 MiB**, five steps more. That is a decision for after the measurement, with the 2026-11-16 kill in mind:
   the capture `procs-session-busy.raw` shows who held the host's RAM at such a moment.
 - **The host's floor.** `ram-host-floor` (1.5 GiB) is not the binding term today and stays. The real floor of a
@@ -243,7 +244,7 @@ Rules for everything this plan stops:
 1. Only `setprop ctl.stop NAME` by the fork's switch, after zygote's stop, never by xnuhost. Nothing persistent is
    written (no `persist.` property, no file of One UI's). A reboot therefore always brings every service back.
 2. Before each stop the switch appends the service's name to `control/base/stopped`. The return starts what that
-   file names and the list above does not, in reverse order, before zygote.
+   file names and the list above does not, in file order (stoppable-filtered), before zygote.
 3. Never a service whose `.rc` says `critical`, never one of section 0's list.
 4. The stop loop keeps the stopped services stopped (another service's `onrestart` can start them), as it does
    zygote.
@@ -264,9 +265,9 @@ so each candidate needs the same "nobody calls it" proof as a stop.
 | **2a** (built, section 5b) | the fork's stop loop without 15 `getprop` a second: one long-lived wait on the three properties (a small `propwait` in the runtime: `__system_property_wait`, as `usb.c` reads serials), or the same loop at 1 s | a zygote that starts is stopped up to 1 s later | the fork's script tests; `phone procs`: the fork's group at about 0 % | the old loop |
 | **2b** (built for `session-mode=takeover`, section 5b) | the switch stops zygote's restart list where no bridge uses it: `cameraserver`, `mediaextractor`, `media.tuner`, `perfmond`, `wificond` (mediametrics only when named); then `netd` (after a session's Wi-Fi join without it) and `media` (after one HEIC encode without it) | a kept HAL waits for a stopped service and spins or blocks [U] | stand-in tests of the fork's scripts (the record, the return's starts); a session: `phone procs` before and after, Wi-Fi join, a sound, a photo tile, the return in place | the return starts them; take the name off the list |
 | **3a** (built) | `displayctl drm [PATH]`: the read-only probe of 2.1 step 2, beside One UI (`runtime/display/src/drm_probe.rs`) | none: no master, nothing set | unit tests + `displayctl` test; one run on the phone (`displayctl drm`) | - |
-| **3b** (built) | the fork's part: takeover+`display=drm` stops surfaceflinger and the composer, no helper/boot screen | the panel stays dark for the session (the dead-man timer and the chord return); the composer or surfaceflinger does not come back: the failsafe reboot | the fork's script tests; one session: `return.log` shows the composer and surfaceflinger started, One UI's screen back | `display=shm` (today's path) stays the default |
+| **3b** (built) | the fork's part: takeover+`display=drm` stops surfaceflinger and the composer, no helper/boot screen | the panel stays dark for the session (the dead-man timer and the chord return); the composer or surfaceflinger does not come back: the failsafe reboot | the fork's script tests; one session: `return.log` shows the composer and surfaceflinger started, One UI's screen back | `display=shm` (the generic default; the S24 Ultra takeover profile auto-selects `display=drm`) |
 | **3c** (built) | xnuhost's KMS back end (non-blocking atomic, pipelined), `display=drm` | a dark or wrong picture: return by the chord or the timer; nothing persists | host tests against a stand-in DRM device (vkms in the Linux container [U]); a session: the Apple logo, touch to frame, `display:` lines | `display=shm` |
-| **3d** (partial) | real vsync done; panel power-off and zero-copy scanout import still open | as 3c | as 3c, the `display: 10 s` line with 0 rows copied | the copy path |
+| **3d** (partial) | real vsync not done (guest tick is the kernel timer; DRM events pace commits only); panel power-off and zero-copy scanout import still open | as 3c | as 3c, the `display: 10 s` line with 0 rows copied | the copy path |
 | **4** (judged, section 5b: no change of the headroom until stage 3) | the RAM that is now free: `ram-session-reserve` from the measured floor; any HAL that `phone procs` shows large and idle (rule 6, or park) | the host runs short: the valve, then the OOM kill of xnuhost, then the return (existing) | a long session with `memory:` lines; `phone procs` at the tightest moment | the image's `xnuhost.conf` |
 
 Stage 2 and stage 3b need changes in the fork (`akshaynexus/OneOS`, branch `oneios`) and then lines in
@@ -280,10 +281,10 @@ of the iOS hosted session / Android takeover option we have". Built (port-opt-in
 **not run on a phone**): the session setting the stages above asked for. `oneos/interface.md` 4a has the contract,
 `docs/booter.md` 2.9d xnuhost's side, the fork's `docs/oneios.md` "Android takeover" its side.
 
-- `session-mode=hosted` (the built-in default; 8 Snapdragon rows default takeover instead) is today's session and stays the one stages 2-4 compare against: stage 2a's stop-loop runs in both modes, the other stages are takeover-only.
-- `session-mode=takeover` (the app's box on the Switch sheet, or the image's `xnuhost.conf`; the host table's 8 takeover Snapdragon rows: S23, S24 Ultra, S25, S25+, S25 Ultra, S26, S26+, S26 Ultra) is where each stage goes in, behind the same switch. It holds what YMGPwcca/OneOS's S26
+- `session-mode=hosted` (the built-in default; the 8 takeover Snapdragon rows supply a takeover default only when nothing explicit is given, the session is takeover and input is on) is today's session and stays the one stages 2-4 compare against: stage 2a's stop-loop runs in both modes, the other stages are takeover-only.
+- `session-mode=takeover` (the app's box on the Switch sheet, the image's `xnuhost.conf`, the stage `config/xnuhost.conf`, or `ONEIOS_SESSION_MODE`; the host table's 8 takeover Snapdragon rows: S23, S24 Ultra, S25, S25+, S25 Ultra, S26, S26+, S26 Ultra) is where each stage goes in, behind the same switch. It holds what YMGPwcca/OneOS's S26
   experiment had that fits the way-back rules: iOS gets the touchscreen alone (`EVIOCGRAB` of `sec_touchscreen`, never a
-  key), and a CPU cap of the switch's own, put back by the return (since takeover-stages: cell 50/52/55 C plus case 45/47/50 C, stricter wins,
+  key), and a CPU cap of the switch's own, put back by the return (since takeover-stages: cell 50/52/55 C plus case 45/47/50 C, stricter wins \u2014 except base S25, where the case cap is off by default and opt-in `s25-lrp` gives 45/47 C only,
   section 5b). Since takeover-stages (2026-11-23) also stage 2b's stops (section 5b). Its way back is section 4's: the
   chord and the in-place return first, the restart only when the in-place return cannot put One UI back.
 - Done in this mode: **3a** (probe), **3b/3c** (built as takeover+`display=drm`: surfaceflinger and the composer stopped), then the
@@ -304,15 +305,15 @@ known yet [U]: the first takeover session measures them (below).
 
 **2a, both modes.** `oneios_switch.sh --stop-loop XNUHOST` (the switch passes the staged xnuhost) runs `XNUHOST
 --prop-wait 60 init.svc.zygote=running init.svc.zygote_secondary=running init.svc.bootanim=running [init.svc.NAME=running
-for each of control/base/stopped]` (`runtime/xnuhost/src/propwait.rs`, `docs/booter.md` 2.9d): a futex wait on init's
-property area, no process while nothing starts, woken by any property change for one look at its names. A name that
+for each of control/base/stopped, stoppable-filtered only]` (`runtime/xnuhost/src/propwait.rs`, `docs/booter.md` 2.9d): a futex wait on init's
+property area (a spawned waiter process while waiting), woken by any property change for one look at its names. A name that
 runs is stopped at once (it was up to 0.2 s), and looked at again 0.2 s later. A runtime without `--prop-wait`
 answers 2 and the loop looks once a second (3 `getprop` a second instead of 15). `control/stop-loop.log` has a line for
 each stop; the return kills the wait by its pid file so the loop ends at once, and logs `stop loop: N stops of a
 service that ran again; keeps ... stopped: waits on ...`.
 
 **2b, takeover only.** After zygote's stop, system_server's end and the cap's start, before the stop loop and
-xnuhost, the switch's `takeover_stops` stops `takeover-stops=` of the image's `xnuhost.conf` (default `cameraserver
+xnuhost, the switch's `takeover_stops` stops `takeover-stops=` read from the image, overlay and stage `config/xnuhost.conf` (last wins; default `cameraserver
 mediaextractor media.tuner perfmond wificond` — mediametrics only when named; `netd` and `media` only when named, as section 5's table
 says: a Wi-Fi join and an encode without them are not yet checked; `none`). Rule 3 is checked on the phone: a service
 whose `.rc` (of `/system`, `/system_ext`, `/product`, `/vendor`, `/odm`, `/apex/*/etc`) has `critical`, or that no
@@ -324,9 +325,9 @@ fails safe (the restart) before One UI's framework starts if one does not run; a
 on zygote's list. The switch's line: `Android takeover: stopped NAMES (from ...; control/base/stopped)[; not stopped:
 NAME(why) ...]; host MemAvailable A -> B MiB`; the return's: `Android takeover: its stops run again: NAMES`.
 
-**4, judged.** The stops come before xnuhost and the switch waits (5 s at most) for each to end, so their RAM is in
+**4, judged.** The stops come before xnuhost and the switch waits (one collective 25 x 0.2 s loop for all of them) for them to end, so their RAM is in
 `MemAvailable` when `ram=auto` reads it: 0.93 MiB of guest per MiB, through the formula on `main` (not forked: the
-RAM helpers keep changing its task terms). The headroom is not lowered for the mode: 1,536 MiB is the measured
+RAM helpers keep changing its task terms). The headroom is not lowered for the mode (the built-in floor is 1,536 MiB locked / 1,792 MiB unlocked, and the takeover rows override it to 2048M): 1,536 MiB is the measured
 swap-in floor of 2026-11-23 (heavy swap-in at 1,077-1,265 MiB available, none from 1,503 MiB up), and that working set
 (surfaceflinger, the composer, the display helper, xnuhost's code, the page cache) is the same in a takeover until
 stage 3; the stopped daemons are idle. `docs/booter.md` 2.9d, "The RAM in `takeover`".
@@ -334,7 +335,7 @@ stage 3; the stopped daemons are idle. `docs/booter.md` 2.9d, "The RAM in `takeo
 **The CPU cap, re-judged.** The first cap (the case at 46/48/50 C, the cell at 46/47/48 C) would have cut the clocks at
 once in the sessions above and ended them at the case's 50 C. Hosted has no cap of ours either and runs on the
 kernel's trips; the case is the skin, the SoC has its junction trips. The cap now acts on two sensors, stricter wins: cell 80 % at
-50 C, 60 % at 52 C, a return at 55 C (cell-only level 3); case 80/65/50 % at 45/47/50 C, case-only never returns, above any hosted reading and under a Li-ion cell's usual 60 C [a guess];
+50 C, 60 % at 52 C, a return at 55 C (cell-only level 3); case 80/65/50 % at 45/47/50 C, case-only never returns, above any hosted reading and under a Li-ion cell's usual 60 C [a guess] (base S25 excepted: case cap off by default, opt-in `s25-lrp` 45/47 C at 80/60 % only);
 `oneos/interface.md` 4a.
 
 **Tests** (the build laptop, 2026-11-23): xnuhost `cargo test -p xnuhost` (`propwait::tests`, 6;
@@ -353,13 +354,13 @@ or `oneios-tool cycle`'s `collect`), xnuhost's `memory: ram=auto: ... MemAvailab
 loop: ...` and `Android takeover: its stops run again: ...`, then `getprop init.svc.NAME` = `running` for each name of
 `control/base/stopped`.
 
-**3b/3c built** (takeover+`display=drm`, atomic KMS); 3d partial (vsync done, panel-off/zero-copy open). The step was 3a, read only, beside One UI: `displayctl drm` (section 2.1 step 2: the
+**3b/3c built** (takeover+`display=drm`, atomic KMS); 3d partial (real vsync open, panel-off/zero-copy open). The step was 3a, read only, beside One UI: `displayctl drm` (section 2.1 step 2: the
 driver's name and version, `DRM_CAP_DUMB_BUFFER`, connectors and modes, CRTCs, planes with types, formats and property
 names), one run on the phone, its output in this file. Then 3b, the fork's part alone: with `session-mode=takeover`
 and the image's `display=drm`, the switch adds `surfaceflinger` and the composer (`init.svc` of its `COMPOSER_SVC`)
-to `control/base/stopped` after the boot screen ends, starts no display helper and no boot screen, and the return's
+to `control/base/stopped` before the stop loop (the boot screen never starts in takeover+`display=drm`), starts no display helper and no boot screen, and the return's
 existing composer and surfaceflinger restarts (Gate B) put them back; one 60 s session with the automatic return,
-`return.log` showing both started. 3c (xnuhost's KMS back end, atomic, two buffers) followed 3a's output.
+`return.log` showing both started. 3c (xnuhost's KMS back end, atomic, four buffers) followed 3a's output.
 
 **The RAM, takeover-ram (2026-11-23; the owner: "at least 10 GB of RAM for iOS").** The full judgement and the
 numbers are `docs/booter.md` 2.9d, "More RAM in the takeover": 10 GB locked does not fit on this phone (it needs 12.5
@@ -370,7 +371,7 @@ guest is 5,376 MiB today and about 6.4 GiB with every way below [estimate]. Buil
 xnuhost's `memory: the host at the start ...` and `... at its lowest MemAvailable ...` lines (every kernel part and the
 processes by name: they give stage 2's next stops and stage 3's gain: surfaceflinger's, the composer's and the display
 helper's anonymous memory), and `ram-ondemand=1` (option C, off: a guest above what fits, backed on demand and never
-swapped while it fits, for the owner to choose). Stage 3 stays as above: 3a first.
+swapped while it fits, for the owner to choose). Stage 3 as built above (3a, then 3b/3c); 3d stays partial.
 
 ## 6. Stage 1 as built: `oneios-tool phone procs`
 
@@ -378,7 +379,7 @@ swapped while it fits, for the owner to choose). Stage 3 stays as above: 3a firs
 (`tools/oneios-tool/crates/oneios-phone/src/procs.rs`, `tools/oneios-tool/README.md` "phone"). Read only, with or
 without a session, root needed (the phone hides other users' `/proc` entries from the shell user).
 
-- It reads, by name: `/proc/stat` and every `/proc/PID/stat` twice, `--seconds` apart (the pids from `ps -A`); then
+- It reads, by name: `/proc/stat` and every `/proc/PID/stat` twice, `--seconds` apart (`--seconds 0` reads once; the pids from `ps -A`); then
   six keys of every `/proc/PID/status`, the command lines (`ps`), init's services (`getprop`), `/proc/meminfo`, and
   the stage's `session/xnuhost.pid` and `control/display.pid`. No glob, no walk, no `smaps` (a page-table walk under
   the process's mmap lock would stall iOS's tasks).
@@ -392,7 +393,7 @@ without a session, root needed (the phone hides other users' `/proc` entries fro
 - Tested on the Mac, 2026-11-23: 7 unit tests (`cargo test -p oneios-phone procs`: the script's words, the parser,
   the groups, the report's figures, a shell loop's ended commands, the roles) and 38 checks on the stand-in phone
   (`tests/phone/procs.sh` from `run.sh`: a made-up `/proc`, `ps`, `sleep` and `getprop`; the whole suite: 265 ok, ALL
-  OK, `hw-backend.sh` skipped there as before). **Not run on the phone**: toybox's `ps -A -w -o PID=,ARGS=` and
+  OK, `hw-backend.sh` skipped there as before \u2014 it now runs unconditionally in `run.sh`). **Not run on the phone**: toybox's `ps -A -w -o PID=,ARGS=` and
   `grep -H -E`, and `init.svc_debug_pid.*` being readable, are assumed, as `phone cpu` assumes its `ps` fields. If the
   phone's `ps` refuses `ARGS`, the report still comes, with the 15-character names of `/proc/PID/stat`.
 
