@@ -1,18 +1,27 @@
 #!/bin/sh
-# Host tests of the guest helpers' logic (CI runs every executable */tests/host.sh): userland/helpers/*.c built for
-# this machine with cc and -DONEIOS_HOST_TEST (they are plain POSIX C; the guest's Darwin parts, notify, libproc and
-# the bootstrap port, are left out of a host build and are not run here). Linux or macOS.
+# Host tests of the guest helpers' logic (CI runs the tracked */tests/host.sh files, kernel's separately):
+# userland/helpers/*.c built for this machine with cc and -DONEIOS_HOST_TEST. They are mostly plain POSIX C;
+# under -DONEIOS_HOST_TEST the guest-only Darwin hooks are left out and not run (oneios-init's notify/libproc/
+# bootstrap-port code and its __APPLE__ mach include, oneios-bootstat's notify/libproc parts, and
+# oneios-thermal's CoreFoundation/IOKit/notify path). oneios-seed's <sys/xattr.h>/setxattr use is compiled in
+# the host build. Linux or macOS.
 #
-#   userland/tests/host.sh            one line per check, then the counts; status 1 when one fails
+#   userland/tests/host.sh            one line per check (plus == test-name lines), then the counts; status 1
+#                                     when one fails; early FAIL exits (tool build, cc) print no counts; with
+#                                     no C compiler it prints skip and exits 0
 #
-# The cases began as the eleven of userland/tests/test_helpers.py (Python, ported 2026-11-21 and deleted), fourteen test functions now: oneios-init's
-# services (run once, kept alive with a throttle, a second manager refused, SIGHUP, the bootstrap port, files it
-# ignores, a program that is not there, and a 0121-style service addon beside a seed service), oneios-bootstat's
-# stages, oneios-thermal's level, and oneios-seed's unpack,
-# extended attributes and refusals. The seed archives are written by `oneios-tool debug mktar` (the bytes Python's
-# tarfile wrote for the old test, checked: tools/oneios-tool/README.md "debug"); the tool is found or built as the
-# build scripts do (scripts/lib/oneios-tool.sh; ONEIOS_TOOL=PATH for another). Needs cc; CC=... for another.
-# Extended attributes are read back with getfattr (Linux) or xattr (macOS); without either that check says so.
+# The cases began as the eleven of userland/tests/test_helpers.py (Python, ported 2026-11-21 and deleted),
+# fourteen test functions now: oneios-init's services (run once, kept alive with a throttle, a second manager
+# refused, SIGHUP, the bootstrap port, files it ignores, a program that is not there, and three 0121-style
+# service-addon cases beside seed services), oneios-bootstat's stages, oneios-thermal's level, and oneios-seed's
+# unpack, extended attributes, refusals and damaged-archive case. The seed archives are written by
+# `oneios-tool debug mktar` (the bytes Python's tarfile wrote for the old test, checked:
+# tools/oneios-tool/README.md "debug"); the tool is found or built as the build scripts do
+# (scripts/lib/oneios-tool.sh; ONEIOS_TOOL=<executable path> for another — a bare name is not PATH-searched).
+# CC=... picks the C compiler (default cc; a missing compiler skips with exit 0); an auto-build of the tool also
+# needs cargo/Rust 1.95+ in practice. TMPDIR picks the scratch parent; the tests themselves set the
+# ONEIOS_FAKE_* helper variables. Extended attributes are read back with getfattr when present, else xattr,
+# else that check is counted with a said-so line.
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
@@ -326,7 +335,7 @@ test_thermal() {
 }
 
 # ---- oneios-seed -------------------------------------------------------------------------------------------
-# tar FORMAT < SPEC: T/data.seed (debug mktar: pax or gnu, numeric owners, xattrs as LIBARCHIVE.xattr records)
+# tar FORMAT < SPEC: T/data.seed (debug mktar: pax or gnu, numeric owners; xattr records are pax-only)
 mktar() { "$TOOL" debug mktar --format "$1" "$T/data.seed"; }
 # unpack ARGS...: oneios-seed ARGS T/data.seed T/volume; stdout in UO, stderr in UE, status in UC
 unpack() {
