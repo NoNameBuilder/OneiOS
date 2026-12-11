@@ -2,7 +2,8 @@
 # clang in the toolchain's CommandLineTools/usr/bin: what xnu's makefiles get from `xcrun -find clang`.
 # UniXNU's own wrapper (scripts/linux/clang) takes one fixed triple from the environment, set by its driver for a
 # plain arm64 iOS 17 kernel. OneiOS builds arm64e (PAC: the S24 Ultra's cores have it), so this one chooses the
-# triple from -arch and adds what Apple's clang does by itself for an arm64e kernel:
+# triple from -arch, -target arm64e-* or --target=arm64e-* (default arm64; the original -arch/-target stays in the
+# arguments after the wrapper's own -target) and adds what Apple's clang does by itself for an arm64e kernel:
 #   -fptrauth-function-pointer-type-discrimination   on for -mkernel in Apple clang, opt-in upstream
 #   -fptrauth-intrinsics -fptrauth-calls -fptrauth-returns   the arm64e PAC ABI itself. Upstream clang implies them
 #        for an arm64e Darwin triple only in newer releases: clang 23 passes cc1 the same flags with or without them
@@ -11,10 +12,12 @@
 #   -mllvm -disable-atexit-based-global-dtor-lowering  C++ static destructors go to __mod_term_func
 #   -D__ARM_ARCH_8_2__ .. 8_5__                       Apple clang predefines them for its CPUs
 # Dropped: -mno-implicit-sme (Apple-only; upstream emits no SME here).
-# -w: stock clang 23 has diagnostics Apple's clang of Xcode 27.1 does not, on nearly every kernel header; with 20
-# jobs the log reached 2.8 million lines in three minutes. Warnings are off for the kernel's own sources (errors still
-# stop the build), as in iOSPlus10's Linux kernel builds. The driver archives are compiled by UniXNU's builders with
-# their own -Wall -Wextra -Werror and are not affected. ONEIOS_KERNEL_WARNINGS=1 keeps the warnings.
+# -w: stock clang 23 has diagnostics Apple's clang (Xcode 27.1 at the time; the pin is 27.2 now) does not, on nearly
+# every kernel header; with 20 jobs the log reached 2.8 million lines in three minutes. -w is appended to every
+# compile through this wrapper unless ONEIOS_KERNEL_WARNINGS=1 (exactly), kernel sources and driver-archive replays
+# alike (their -Wall -Wextra -Werror then warn nothing; errors still stop the build), as in iOSPlus10's Linux builds.
+# The compiler exec is $CROSS_CLANG (clang++ when invoked as such), not XNU_LINUX_CLANG directly — that variable only
+# reaches here through the layout's llvm/bin/clang symlink, which the UniXNU driver sets as CROSS_CLANG.
 real=${CROSS_CLANG:-clang}
 case "$(basename "$0")" in *++) real=${real%clang}clang++ ;; esac
 arch=arm64
