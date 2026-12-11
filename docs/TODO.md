@@ -11,9 +11,10 @@ but leaves the vendor HALs and `surfaceflinger`/`audioserver`/`cameraserver` run
 their clients ([hardware.md](hardware.md)). Today the bridges are a mix:
 
 - **Through the vendor HAL (Treble-standard), keep as is:** Bluetooth (HIDL `android.hardware.bluetooth@1.1`
-  over hwbinder), camera (provider HAL + Camera2 NDK), GPU (KGSL), display (surfaceflinger).
-- **Direct to a kernel node (below the HAL), because the owning HAL lives in the dead framework:** haptics (evdev
-  FF), backlight (`/sys/class/backlight`), light sensor (evdev `als_rear`), touch/buttons (evdev), network
+  over hwbinder), camera (provider HAL + Camera2 NDK), GPU (KGSL on Snapdragon; 2D/amdgpu where there is no
+  KGSL), display (surfaceflinger).
+- **Direct to a kernel node (below the HAL), because the owning HAL lives in the dead framework:** haptics (Treble
+  IVibrator where the row selects it, evdev FF fallback), backlight (`/sys/class/backlight`), light sensor (evdev `als_rear`), touch/buttons (evdev), network
   (`/dev/tun`).
 
 **To do:** audit each direct-node bridge and move it onto a vendor HAL that stays up in a session where one exists,
@@ -23,7 +24,8 @@ so the path is Treble-correct and portable to other devices. Known concrete case
   data goes through the sensor hub / SSC, not that evdev node; the front ALS is hub-only). The correct path is a
   direct client of the vendor sensors HAL (AIDL `android.hardware.sensors`), which keeps running when
   system_server is gone. See [hardware.md](hardware.md) section 7a and the `als_rear` facts. This is also what
-  auto-brightness needs to reach CoreBrightness.
+  auto-brightness needs to reach CoreBrightness. (Update: the hub route shipped — QRTR/SEE front ALS feeds
+  auto-brightness via `sensors-light=auto`; the AIDL/FMQ sensors-HAL client itself is still absent.)
 - [ ] Audit haptics, backlight, touch and network the same way: is there a vendor HAL that stays up in a session,
   and is the HAL or the kernel node the right surface for each? Record the verdict per bridge in `hardware.md`.
 - [ ] Where a bridge must stay on a kernel node (no HAL survives the framework), note why in `hardware.md`, so the
@@ -74,15 +76,15 @@ stops changing every day.
   Tools on iOS 27's page open **Make iOS image**; root's `begin image`, the tool's `make-image` into
   `image.new` with its work in `<stage>/make`, root's `finish image`; the screen shows the tool's steps, progress,
   time left, space and refusal; the downloads' pause, resume and net as the tool's README has them;
-  [../oneos/interface.md](../oneos/interface.md) section 9). Left: the tool's
-  `make-image` command (the steps above in one request; `tweaks` is still `not-ported`), then a run on the phone.
+  [../oneos/interface.md](../oneos/interface.md) section 9). Done since: the tool's
+  `make-image` command and the `tweaks` serve request both run (neither answers `not-ported` any more).
 - [ ] **Nothing has to stay on a PC or a Mac** (the owner, 2026-11-15): every step above runs on the phone itself,
   and fast. A PC or a Mac stays an option for developers, never a need.
 - [ ] **User docs: build it and change it for your phone.** A short guide in plain steps, separate from the
   developer docs:
   - install the APK, download the runtime, make the iOS image in the app, switch, return;
   - the same steps on a PC or a Mac for those who want to (`docs/building.md` shortened);
-  - change it for another phone: the hardware backends (`hw-backend=samsung|treble`, `docs/hardware.md` 7e), the
+  - change it for another phone: the hardware backends (`hw-backend=samsung|treble|auto`, `docs/hardware.md` 7e), the
     device profile (what a new phone needs: SoC, GPU, kernel features, the side keys, the touch screen), the
     `xnuhost.conf` settings (RAM, the display, the S Pen), and how to report a session's logs (`oneios-tool phone
     log`, `cycle --only collect`);
@@ -98,8 +100,9 @@ the gains and the stages are in [plan-ios-first-session.md](plan-ios-first-sessi
 - [ ] The three captures on the phone (One UI idle, a session idle, a session in use): the plan's section 1.3.
 - [ ] Stage 2: the fork's stop loop without 15 `getprop` a second; the switch stops zygote's restart list where no
   bridge uses it (the return restarts those services already).
-- [ ] Stage 3: the display on DRM/KMS with surfaceflinger and the composer stopped (a read-only probe first).
-- [x] Stage 4: `ram-session-reserve` from the measured floor (2026-11-23: 1536 MiB with the lock, the swap-in floor of two sessions; with the tasks counted on their own, docs/booter.md 2.2 "The terms of 2026-11-23").
+- [ ] Stage 3: the display on DRM/KMS with surfaceflinger and the composer stopped (a read-only probe first;
+  the DRM backend is built — it is just not the S24 Ultra default).
+- [x] Stage 4: `ram-session-reserve` from the measured floor (2026-11-23: 1536 MiB with the lock, the swap-in floor of two sessions; with the tasks counted on their own, docs/booter.md 2.2 "The terms of 2026-11-23"; the S24 Ultra row overrides to 2048M).
 - [ ] **Thermals, the S24 Ultra (2026-12-03, from the saved sessions):** the session's sustained burn is
   ~740% of 800 host CPU (sys ~340%) for tens of minutes under ordinary app use; the case climbs 37 -> 50 C to the
   SLEEPING gate; the SoC junctions plateau at 94-96 C while the kernel's own first passive trip is 108 C, so the
@@ -107,7 +110,9 @@ the gains and the stages are in [plan-ios-first-session.md](plan-ios-first-sessi
   although the silicon is not throttling; and the case rides 47-50 C at the SLEEPING edge, a cap toggle every 60-90 s
   (15 in, 12 out). Candidates measured into switches, awaiting an A/B phone boot each:
   `ONEIOS_THERMAL_SOC_TRIPS=1` (+ `ONEIOS_THERMAL_SOC_SAMPLES=2/3`, the SM8750 phones' rule raised to the kernel's
-  own trips, docs/hardware.md 7h) and `thermal-cap-dwell-ms` (the ride, runtime/bridges/thermal/README.md). The
+  own trips, docs/hardware.md 7h) and `thermal-cap-dwell-ms` (the ride, runtime/bridges/thermal/README.md;
+  since shipped as an S24 Ultra row default, 120000 — `ONEIOS_THERMAL_SOC_TRIPS` is default-on on the
+  S25/S26 rows but not set on the S24 Ultra). The
   guest side's top resident is backboardd (average ~90% over 901 `oneios-cpu` windows, six logs) and spawn storms
   pay ~70 us/fault on the host (`oneios-top`'s vm_fault lines) — the display and memory agents' side.
 - [ ] **The thermal listener's cool-down gates, generalized:** if the A/B accepts `thermal-cap-dwell-ms`, consider
