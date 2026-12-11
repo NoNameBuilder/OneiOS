@@ -19,8 +19,11 @@ sed_i() {
 
 # xcode_setup NAME: the Xcode of a Mac kernel build (NAME is the caller, for messages). Needs XCODE_VERSION
 # (pins.sh). Env: XCODE_APP (default /Applications/Xcode.app), ALLOW_XCODE=1 (accept another Xcode version than the
-# pin). Exports DEVELOPER_DIR, XNU_BUILD_WERROR=0 and CCC_OVERRIDE_OPTIONS; installs Homebrew's cmake, ninja, unifdef, llvm and lld when
-# missing (the archive builders take llvm-ar, llvm-nm and llvm-objcopy from /opt/homebrew/opt/llvm/bin).
+# pin). Exports DEVELOPER_DIR (first, before the checks), XNU_BUILD_WERROR=0 and CCC_OVERRIDE_OPTIONS (after them);
+# installs Homebrew's cmake, ninja, unifdef when not on PATH, llvm when llvm-objcopy is absent from both /opt/homebrew
+# and /usr/local llvm bins, and lld when ld.lld is absent from their lld/llvm bins (no llvm-ar/llvm-nm probe or PATH
+# prepend here — the archive builders find those on PATH or in the Homebrew bins themselves). The iphoneos SDK is
+# probed for existence only (its path is discarded; no SDKROOT is exported).
 xcode_setup() {
   local name=$1 app have t
   app=${XCODE_APP:-/Applications/Xcode.app}
@@ -40,10 +43,12 @@ xcode_setup() {
   # Xcode's clang warns on every kernel header; without this the log grows to gigabytes (iOSPlus10
   # scripts/ios26/build-kernel.sh). UniXNU's script appends its own flags to CFLAGS_EXTRA.
   export XNU_BUILD_WERROR=0
-  # The board's archive builders replay xnu's compile records with -Wall -Wextra -Werror (`oneios-tool kernel drivers`). On Linux
-  # kernel/linux/clang-wrapper ends every compile with -w, so no warning there is an error; Xcode 27.2's clang warns on
-  # Apple's own headers (EXTERNAL_HEADERS/corecrypto: -Wextern-c-compat). The same rule here: warnings stay in the
-  # archive logs and do not stop the build. The clang driver reads CCC_OVERRIDE_OPTIONS ('#': quietly; '+': append).
+  # The board's archive builders replay xnu's compile records with -Wall -Wextra -Werror -Wno-unused-parameter
+  # (`oneios-tool kernel drivers`). On Linux kernel/linux/clang-wrapper ends every compile with -w unless
+  # ONEIOS_KERNEL_WARNINGS=1, so no warning there is an error by default; Xcode 27.2's clang warns on
+  # Apple's own headers (EXTERNAL_HEADERS/corecrypto: -Wextern-c-compat). The same rule here: warnings do not stop
+  # the build (board compiles keep them in per-object logs; the drivers replay discards stderr on success). The clang
+  # driver reads CCC_OVERRIDE_OPTIONS ('#': quietly; '+': append).
   export CCC_OVERRIDE_OPTIONS='# +-Wno-error'
   echo "$name: $(xcodebuild -version | tr '\n' ' ')SDK $(xcrun --sdk iphoneos --show-sdk-version)"
 }
