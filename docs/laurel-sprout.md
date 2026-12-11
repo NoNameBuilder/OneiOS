@@ -64,7 +64,7 @@ Stock **iOS 27 (`24A446`, `iPhone18,2`)** ships an **`arm64e`** userland compile
 2. **PAC-lowered `arm64e` userland (future research)**:
    Running `arm64e` iOS 27 on ARMv8.0 hosts requires lowering/stripping non-NOP PAC instructions and LSE/RCpc encodings
    in the dyld shared cache and executables (similar to the no-PAC research noted in `iOSPlus10` / `UniXNU-zeta`):
-   offline as `oneios-tool a64 lower` ([a64-lowering.md](a64-lowering.md), host-tested only), or at run time with the
+   offline as `oneios-tool a64 lower` ([a64-lowering.md](a64-lowering.md); the offline `--out` mode is host-tested only, the `--runtime-table` mode is phone-booted), or at run time with the
    stock image as `non-pac-emu` (xnuhost rewrites and emulation), the route the phone boots of section 7 took.
 
 ## 4. Bring-Up and Read-Only Verification Commands
@@ -94,7 +94,7 @@ adb shell su -c '/data/local/tmp/bridgectl treble'
 
 ```sh
 ONEIOS_HOST_PROPS=out/mi-a3-hw/props.txt \
-ONEIOS_HOST_ROOT=out/mi-a3-hw/root \
+ONEIOS_HOST_ROOT=out/mi-a3-hw \
 cargo run --manifest-path runtime/Cargo.toml --bin bridgectl -- treble
 ```
 
@@ -181,7 +181,7 @@ When first run on the physical Mi A3, verify these proof lines:
   `runtime/xnuhost/src/arm64_emu.rs` `pages_of_a_signed_header_range_keep_apples_words` and
   `code_past_a_one_page_header_is_lowered_and_named_in_the_stub_split` (section 7: the signed header range), `fp16_fmov_immediate_and_compare` (FEAT_FP16 scalar emulation).
 - `runtime/xnuhost/src/config/tests.rs` `two_d_metal_off_adds_once_and_keeps_an_explicit_value` (no Metal accelerator
-  in a 2D session); `runtime/xnuhost/src/sysreg.rs` `gic_and_sysreg` (PAC words are left to `emulate_kernel`).
+  in a 2D session); `runtime/xnuhost/src/gic.rs` `gic_and_sysreg` (which calls `sysreg::tests::run_sysreg`; PAC words are left to `emulate_kernel`).
 - `runtime/bridges/cpu/test_cpu.rs` `cpu`: Xiaomi Mi A3 Kryo 260 Silver (`0x51af8014`, `part 0x801`, capacity `572`) +
   Kryo 260 Gold (`0x51af8002`, `part 0x800`, capacity `1024`) -> `4 E + 4 P` (preserving Oryon `part < 0x800` as all-P),
   and `Topology::core_ctl_mask()` detecting active Qualcomm `core_ctl` isolation (`enable=1`, `min_cpus < max_cpus`).
@@ -258,9 +258,9 @@ and scoped strictly to `non-pac-emu` / `xiaomi-mi-a3`, leaving Galaxy S24 Ultra 
    (353,248 words) covering LSE `bl`/stub sites, FP16 `fcmp`/`fcmpe`/`fmov-imm`, and `objc_msgSend` bucket-race guards
    without modifying Apple's sealed `os.img`/`systemos.img` or disabling AMFI. Reserving every subcache's 16 KiB-aligned
    header prefix (`lower.rs`) and skipping `dyld_v1 ` header pages (`user_text_fixup`) keeps dyld's `pread`/`mmap`
-   preflight intact; skipping `MH_DYLIB_IN_CACHE` (`words[6] & 0x8000_0000`) and keying `signed_heads` per
-   `(task_handle, va)` on `exec_map` only (with content-fingerprinted `protected_pas` eviction on recycled physical
-   frames) prevents shared-cache trampoline pages from ever being rolled back or skipped.
+   preflight intact; lowering DSC dylib code past the load commands (`min_word_idx` in `user_text_fixup`; the `words[6] & 0x8000_0000` skip only avoids recording a signed head) and keying `signed_heads` per
+   `(task_handle, va)` on runs over 4 KiB (`exec_map` gates the give-back; with content-fingerprinted `protected_pas` eviction on recycled physical
+   frames) keeps shared-cache trampoline pages from being rolled back or skipped.
 2. **In-stub fast-path scalar FP16 + `FJCVTZS` (`runtime/xnuhost/stub/src/fp16.rs`, `main.rs`)**: freestanding
    integer-only scalar FP16 and `FJCVTZS` emulation inside the task stub's `SIGILL` handler (0 `fp16` traps reaching
    `xnuhost`), backed by ARMv8.1–v8.4 A13 ISA fallbacks (`runtime/xnuhost/src/arm64_emu_a13.rs`: `FCMA`, `FHM`,
@@ -276,7 +276,7 @@ and scoped strictly to `non-pac-emu` / `xiaomi-mi-a3`, leaving Galaxy S24 Ultra 
    (`1,804.8` / `2,016 MHz`), restoring them cleanly on `stop`.
 5. **Mi A3 locked-RAM host defaults (`host_device.rs`, `profiles/host-xiaomi-mi-a3-sm6125.toml`)**:
    `ram-gpu-reserve=1024M` (since 2026-12-01, for the KGSL SVM renderer's buffers; was 0), `ram-tasks=200`, `ram-tasks-awake=100`, `ram-task-cost=2M`, `ram-session-reserve=512M`
-   (`384M` in standalone mode), enabling fixed, locked `mlock` RAM with 0 MiB swapped out.
+   (`384M` in standalone mode only when `--ram` is omitted; GSI init uses `256M`), enabling fixed, locked `mlock` RAM with 0 MiB swapped out.
 
 Verified live on the Mi A3 (`514dc63dc64d`, Android + `vendor.hwcomposer-2-4` stopped, `--display drm --cpus 8`,
 `A64T` v1 table staged, `xnuhost` with all fixes above, AMFI enforcing):
