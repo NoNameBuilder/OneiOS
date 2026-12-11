@@ -1,6 +1,6 @@
 # Native-display benchmarks
 
-Build `oneios-tool`. Use an explicitly selected S24 Ultra (the benchmark refuses other models, `SM-S928*`), the same guest frame (1440 × 3120 at 120 Hz only with `width`/`height`/`hz` overrides — the S24 host row sets none), brightness, ambient temperature, network, charging state, page and app content for each build. Start close to the same case temperature. Do not change thermal protections.
+Build `oneios-tool`. Use an explicitly selected S24 Ultra (the benchmark refuses other models, `SM-S928*`), the same guest frame (1440 × 3120 at 120 Hz by panel fallback when no `width`/`height`/`hz` overrides are set — the S24 host row sets none), brightness, ambient temperature, network, charging state, page and app content for each build. Start close to the same case temperature. Do not change thermal protections.
 
 ```sh
 oneios-tool phone --serial SERIAL benchmark run out/bench-lock lock-wake --boot
@@ -21,17 +21,17 @@ Keep raw run artifacts private. Never upload raw device logs without redaction.
 ## S24 Ultra: 1080×2340 guest render at 120 Hz
 
 This is a separate comparison from the generic protocol above. Keep the **guest framebuffer at
-1080×2340 and the S24 Ultra panel in its native 1440×3120 mode at 120 Hz in both baseline and candidate runs** (both are operator-set via `conf` below; the benchmark's `ready()` checks neither guest size nor panel mode — it only needs the last KMS atomic modeset line). This
-measures the requested 1080×2340 guest render; a 720p guest image is not stretched to fill the screen on the DRM path (it is centered at native size; 720×1560 defaults exist only for A55/A56 rows) and is not a passing result for this comparison.
+1080×2340 and the S24 Ultra panel in its native 1440×3120 mode at 120 Hz in both baseline and candidate runs** (the guest size is operator-set via `conf` below; the panel mode is picked by DRM `pick_mode` — largest, then fastest — and `ready()` requires the last modeset token to be `1440x3120@120` plus the guest-ready line, but does not check guest size). This
+measures the requested 1080×2340 guest render; a 720p guest image is not stretched to fill the screen on the DRM path (it is centered at native size; 720×1560 defaults exist only for A55/A56/Mi A3 rows) and is not a passing result for this comparison.
 
 DMA-BUF scanout is outside this change. The default `display=drm` path copies guest pixels into panel-sized DRM dumb
-buffers; the opt-in GPU-blit path does import DMA-BUFs (PRIME export, default off, takeover-gated, `display.rs`), but no RMFB/KMS-fb-from-prime scanout exists. The S25 capture with zero
+buffers; the GPU-blit path does import DMA-BUFs (PRIME export, takeover-gated; on by default for S24 Ultra takeover+DRM — `display-drm-gpu-blit=1` injected, `display.rs`), but no RMFB/KMS-fb-from-prime scanout exists. The S25 capture with zero
 DMA-BUF frames therefore does not validate such a path. Keep any DMA-BUF scanout implementation separate until a
 compatible device reports successful scanned-out frames.
 
 Use DRM for both runs when evaluating the KMS `SETCRTC` fallback. Hold the display backend and selected presentation
 path (`atomic`, `PAGE_FLIP`, or `SETCRTC`) constant; if the selected path differs, the runs do not isolate the candidate
-change. Note the benchmark's `ready()` gate requires an atomic modeset line — a `PAGE_FLIP`/`SETCRTC` start fails that gate before any workload runs, so those paths cannot be measured this way. Keep the image and guest plug-in hashes the same; the candidate runtime should be the only changed component.
+change. Note the benchmark's `ready()` gate requires an atomic modeset line with token `1440x3120@120` — a start that logs the modeset but fails its test flip falls back to `PAGE_FLIP` with that line retained and still passes `ready()`; only a start with no such line fails the gate before any workload runs. Keep the image and guest plug-in hashes the same; the candidate runtime should be the only changed component.
 Keep the app, preloaded page, scroll sequence and coordinates, brightness, network state, unplugged charging state,
 ambient temperature, and thermal configuration identical. Start each run at comparable case, SoC, and battery
 temperatures, and allow the phone to cool back to those temperatures between runs. Do not disable or change thermal
