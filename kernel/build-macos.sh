@@ -1,16 +1,20 @@
 #!/bin/bash
 # Build the OneiOS XNU (xnu-12377.121.6, arm64e with PAC, iOS 27 / iPhone18,2 profile) on a Mac. The fallback
 # of kernel/build-linux.sh: the same sources, series, configuration and build record, with Apple's clang.
-#   scripts/bg.sh kernel kernel/build-macos.sh          (always in tmux)
-#   STAGE=prepare ...      sources, profile and the patched XNU tree only
-#   CLEAN=1 ...            remove the build tree first
-#   KDK_HEADERS=1 ...      add a headers-only KDKROOT (`oneios-tool kernel kdk-headers`, about 200 headers read over HTTP from the
+#   scripts/bg.sh kernel kernel/build-macos.sh          (in tmux; bg.sh forwards only HOSTED_* vars — put other
+#                                                      vars after `env`, e.g. `bg.sh kernel env STAGE=prepare ...`)
+#   STAGE=prepare ...      sources, profile and the patched XNU tree only (no XNU compile; Xcode setup, the
+#                          defconfig and a stale oneios-tool still run)
+#   CLEAN=1 ...            remove the build tree ($KERNEL_OUT/unixnu/oneios) after staging, before compiling
+#   KDK_HEADERS=1 ...      add a headers-only KDKROOT (`oneios-tool kernel kdk-headers`, about 28 headers read over HTTP from the
 #                          KDK of pins.sh; no 1.2 GB download). UniXNU's series replaces those headers with public
 #                          ones, so the default build needs no KDK; this is for comparing against Apple's.
 # Needs: macOS 27 with the Xcode of pins.sh (27.2) at /Applications/Xcode.app (XCODE_APP=...), the iphoneos SDK it ships, and
-# Homebrew's cmake, ninja, unifdef and llvm (lld). Missing brew packages are installed.
-# Env: XCODE_APP, JOBS, KERNEL_DEFCONFIG, KERNEL_OUT, KDKROOT, ALLOW_XCODE=1 (accept another Xcode version).
-# Output: out/kernel/builds/<build id>/ and out/kernel/current, as on Linux. The build stops before the prelink:
+# Homebrew's cmake, ninja, unifdef and llvm (lld). Missing brew packages are installed. Also git, python3 (the driver) and,
+# when oneios-tool is stale, cargo (Rust 1.95+ in practice).
+# Env: STAGE, CLEAN, KDK_HEADERS, XCODE_APP, JOBS, KERNEL_DEFCONFIG, KERNEL_OUT, KDKROOT, ALLOW_XCODE=1 (accept another
+# Xcode version), ONEIOS_OS_PROFILE, ONEIOS_TOOL.
+# Output: $KERNEL_OUT/builds/<build id>/ and $KERNEL_OUT/current, as on Linux. The build stops before the prelink:
 # no kernelcache is read. Bash 3.2 (macOS /bin/bash) runs this file.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -37,11 +41,11 @@ stage_tool
 [ "${CLEAN:-0}" = 1 ] && rm -rf "${UNIXNU_OUT_DIR:?}/oneios"
 
 # The macOS release this XNU ships in (pins.sh). darwin-xnu-build reads MACOS_VERSION to choose its patch set
-# (iOSPlus10 scripts/ios26/build-kernel.sh); UniXNU's driver takes the versions from the OS profile instead, so here
-# it is checked against the profile and written to the log.
+# (iOSPlus10 scripts/ios26/build-kernel.sh); UniXNU's driver takes the versions from the OS profile instead. Here
+# MACOS_VERSION is only exported and logged; what is checked against the staged profile is XNU_VERSION.
 export MACOS_VERSION
 grep -q "xnu_version = \"$XNU_VERSION\"" "$UNIXNU/profiles/os/$OS_PROFILE/profile.toml" \
-  || { echo "build-macos: the OS profile is not for xnu-$XNU_VERSION (MACOS_VERSION $MACOS_VERSION)" >&2; exit 1; }
+  || { echo "build-macos: the OS profile is not for xnu-$XNU_VERSION" >&2; exit 1; }
 if [ "${KDK_HEADERS:-0}" = 1 ]; then
   export KDKROOT=${KDKROOT:-${KERNEL_OUT:-$ROOT/out/kernel}/kdk-25F84-headers}
   if [ ! -f "$KDKROOT/.kdk-headers" ]; then

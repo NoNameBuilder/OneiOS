@@ -182,8 +182,8 @@ the board's archive builders, which replay the compile records with `-Werror` (`
 on Apple's own `EXTERNAL_HEADERS/corecrypto/ccchacha20poly1305.h` (`-Wextern-c-compat`). The warnings stay in the
 archive logs.
 
-`build-macos.sh` exports `MACOS_VERSION=26.5` (the macOS release of xnu-12377.121.6) and checks it against the OS
-profile. `KDK_HEADERS=1` adds a headers-only `KDKROOT` (`oneios-tool kernel kdk-headers`: about 200 headers of KDK 26.5.2 25F84 read
+`build-macos.sh` exports `MACOS_VERSION=26.5` (the macOS release of xnu-12377.121.6, logged but not checked; the
+gate checks `XNU_VERSION` against the OS profile). `KDK_HEADERS=1` adds a headers-only `KDKROOT` (`oneios-tool kernel kdk-headers`: about 28 headers of KDK 26.5.2 25F84 read
 over HTTP, no 1.2 GB download), as iOSPlus10's `scripts/ios26/build-kernel.sh` does; off by default because UniXNU's
 series replaces those headers with public ones.
 
