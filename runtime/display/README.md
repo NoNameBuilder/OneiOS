@@ -139,7 +139,7 @@ The hosted AHardwareBuffer path waits for a release fence or completion notifica
   xnuhost hands it guest RAM and a table of frame descriptions (`XHDM`), and a `frame` message (`XHDS`) makes the
   helper read that frame's rows straight from the guest's pages (the compositor's surface, scattered over RAM; the
   table has its segments) into its snapshot and answer `done` (`XHDA`) at once (under the default `display-ack=done` that is when
-  xnuhost answers the guest's flush; device rows default `display-ack=send`, where xnuhost answers at send
+  xnuhost answers the guest's flush; the S23, S24 Ultra, S25 family and S26 host rows default `display-ack=send` (other host rows take the `done` default), where xnuhost answers at send
   and `done` only times the copy); then it fills and posts a buffer from the snapshot. Until 2026-11-23 `done` went after the post, so
   the guest's next frame also waited for `ANativeWindow_lock` (a free buffer: to the panel's vsync when the queue is
   full, "buffer wait mean 4.1 ms" on the phone, 2026-11-22) and the fill; now it is drawn while the helper posts
