@@ -34,7 +34,7 @@ signs from then on). Nothing runs on a host computer.
 The reference engine (`ipatool/internal/sap`, MIT) runs Apple's **x86-64 CoreFP** from a macOS 10.9
 update in the **Unicorn emulator** (which translates x86-64 to arm64 while it runs), and does SAP's setup
 handshake with Apple once, then signs whatever it is given. This is the `tools/sapd` Rust crate — a
-byte-compatible port of that state machine: the same phases (assets → machine open → certificate →
+byte-compatible port of that state machine: the same phases (certificate → assets → machine open →
 initialize → exchange → sign), the same numbers, the same boundary. The port is a from-scratch Rust
 implementation of the protocol (not a copy of the Go code), verified against the reference's own image
 data on this host.
@@ -107,7 +107,7 @@ CoreFP kit and writes `fairplay-kit.json` beside the guest addon unless `--no-fa
 **Build-host requirements:** cargo/rustc, clang + llvm tools, cmake, ninja, curl and network to Apple for
 host/assets. The iOS component additionally needs the repo's ld64 SDK toolchain and Rust target; injection
 needs ldid (found in `PATH` or the iOS cctools directory). Missing tools for an explicitly selected
-component are errors. A phone boot remains a separate Mac-driven test.
+component are errors, except ldid for the iOS sapd component (warning, left unsigned); a missing inject ldid is an error. A phone boot remains a separate Mac-driven test.
 
 ## Staging into the image
 
@@ -125,7 +125,7 @@ mapping is:
   asset cache read-only from flash and sets its own `HOME` to `sapd-home`.
 - **the overlay** (`overlay/userland/sapd`) — the same files for the runtime to hand the guest.
 - **the launchd compiled cache** (optional, `--os-root`): adds
-  `EnvironmentVariables: DYLD_INSERT_LIBRARIES=/private/var/oneios/sapd/lib/libhakios-mescal.dylib` to
+  `EnvironmentVariables: DYLD_INSERT_LIBRARIES=/System/Library/Extensions/libhakios-mescal.dylib` to
   the store/AMS daemons (`--procs`, default `appstored amsaccountsd accountsd itunesstored itunescloudd
   jetpackassetd com.apple.weatherd weatherservicesd`). The inject library only hooks processes that carry the AMS
   Mescal classes and does nothing in the others; when sapd does not answer, the patched sync hooks fail with a
@@ -152,8 +152,7 @@ other seed services remain visible and Apple's launchd cache is untouched. Servi
 2026-12-06 on the S24 Ultra (all four mounts stage 5 status 0).
 
 On the phone the same add-on is assembled by `oneios-tool image sapd-place --stage STAGE --out DIR --kit KITDIR`
-(`oneios-imagebuild/src/sapdplace.rs`): `KITDIR` is an `out/sapd`-shaped folder plus the signed arm64e
-`oneios-init` (and `oneios-oslog` beside it when there is one), verified by `verify_materials`, and packed by the
+(`oneios-imagebuild/src/sapdplace.rs`): `KITDIR` is an `out/sapd`-shaped folder (materials verified by `verify_materials`) plus `oneios-init` (and `oneios-oslog` beside it when there is one; only presence is checked for the manager, it is not part of `verify_materials`), and packed by the
 same `service_addon_files` the PC path uses, so an existing sidecar keeps its Metal, camera and unrelated service
 members. A set that has no sidecar of its own starts from the staged runtime's add-on
 (`runtime/kernel/<build>/gpuaddon`, else `runtime/kernel/gpuaddon`, with xnuhost's `oneios-target` rule), so the
@@ -206,7 +205,7 @@ union-mounts them at `/System/Library/Extensions/` (where Apple's Sandbox and Sy
     active, they stay honestly refused with `KERN_FAILURE`.
 
 The companion is also the kernel relay's handler (2026-12-10): it opens the FairPlay service with the type
-`0x4f4e45` and services `OneiOSFairPlayRelayUserClient` (0 register, 1 next, 2 answer), so every call the
+`0x4f4e45` and serves the `FairPlayIOKitUserClient` leaf class (0 register, 1 next, 2 answer), so every call the
 bridge does not implement in software is relayed to user space, where shapes with no handler yet get
 `kIOReturnNotReady` with 0 bytes
 (kernel/patches/oneios-hosted/fairplay/README.md, "The user-space relay").
@@ -290,7 +289,7 @@ pinned commit is the guest builder's `HAKIOS_INJECT_COMMIT` / `--hakios-inject-c
 1. `cargo test` in `tools/sapd` — config/protocol validation, the cpio + XAR readers, the Mach-O loader
    and its dyld rebase/bind decode (the host test cross-checks the decoded lists against the pinned
    Apple files; the port's lists matched go-macho's exactly), and the HTTP surface.
-2. the four pinned Apple files (fetched and SHA-256 verified when the cache misses them; a present cache is only listed).
+2. the Apple assets (fetched and SHA-256 verified only when `CoreFP` is absent from the cache; a present cache is only listed, the other three files are not individually gated).
 3. the **full engine against Apple's real servers**: signer build (cert from `s.mzstatic.com`, setup
    exchange to `fpinit.itunes.apple.com`) and a real `/sign` — the script asserts HTTP 200 and a
    non-empty `X-Apple-ActionSignature` (the byte count is printed, not asserted; 501 bytes on 2026-12-04).
@@ -364,17 +363,16 @@ addon).** Verified live on the phone:
      `OneiOSFairPlay.cpp` demanded `out >= 104` / `out >= 24`, while `fairplaydeviceidentityd` flooded selector 40
      `(in=32 out=32)` (~35x `0xe00002c7`). `OneiOSFairPlay.cpp` now answers 4-byte wire queries on selectors 22/23
      alongside the full 104/24-byte structs (verified `0x0` in boot 13), keeps hardware-keyed selectors 21 (`in=552`)
-     and 40 (`in=32`) refused in that boot (`0xe00002c7`, zero DRM bypass; since 2026-12-10 both are routed to the
-     user-space relay (below) instead of refused outright), and raises `kMaxSelector` to 48 to deduplicate
+     and 40 (`in=32`) refused in that boot (`0xe00002c7`, zero DRM bypass; since 2026-12-10 selector 40 takes the default relay and non-OneiOS-shaped selector 21 frames relay too, while OneiOS-shaped selector 21 stays kernel-handled in software), and raises `kMaxSelector` to 48 to deduplicate
      selector 40 logs.
   2. When real `fairplayd.H2` returned from `main()` (~2–5 s after startup), dyld's `libSystemHelpers->exit()` bypassed
      `__DATA,__interpose` on `exit`/`_exit` and caused a 10.5 s respawn loop that left `com.apple.fairplayd.versioned`
      unserviced and stalled Apple Music's Radio tab. `fairplay_serve.c` now arms `atexit()` + `__attribute__((destructor))`
-     plus receive-right validation and invalid-port exit in `serve_one_port()`, verified live in boot 13 (`destructor(0)`
+     plus receive-right validation (`fairplay_serve()` re-checks checked-in ports hold a receive right before reuse; `serve_one_port()` only breaks out on an invalid receive), verified live in boot 13 (`destructor(0)`
      caught `fairplayd.H2`'s exit at 4,993 ms and cleanly served `com.apple.fairplayd*` with zero respawn loop).
 
 Before Wi-Fi connects sapd retries warm-up up to 90 times (1 s while warming; 3 s after a failure) without spinning up Unicorn until the
-certificate fetch succeeds. After a successful warm-up, requests reuse the same signer held by the listener,
+certificate fetch succeeds. After a successful warm-up, requests reuse the same signer held by the listener (a failed sign drops and rebuilds it once; exhausted warm-up retries defer to the first request),
 handling concurrent client connections on per-connection worker threads. The listener binds before starting the
 warm-up so a failed bind does not start a setup exchange. The App Store open on Today with its stories and
 Weather showing a forecast are the acceptance proxies.
