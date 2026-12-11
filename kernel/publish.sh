@@ -1,15 +1,20 @@
 #!/bin/bash
-# Pack the built kernel for a release, and (with --upload) publish it as the release kernel-<build id> of this
-# repository, from where the release workflow takes it (docs/releases.md, "The kernel in a release").
-#   kernel/publish.sh                    pack out/kernel/current (the VM kernel, kernel/build-linux.sh)
-#   kernel/publish.sh --hosted NAME      pack out/kernel/current-hosted-NAME (kernel/build-hosted.sh HOSTED_OUT=NAME;
+# Pack the built kernel for a release, and (with --upload) publish it as the kernel-<build id> GitHub release of the
+# hardcoded upstream repo akshaynexus/OneiOS (prerelease); the release workflow takes it only after a human pins it
+# in kernel/release-kernel.txt (docs/releases.md, "The kernel in a release").
+#   kernel/publish.sh                    pack out/kernel/current (the VM kernel, kernel/build-linux.sh — its default
+#                                        defconfig links source corecrypto, so this normally fails the check below)
+#   kernel/publish.sh --hosted NAME      pack out/kernel/current-hosted-NAME (env HOSTED_OUT=NAME kernel/build-hosted.sh;
 #                                        NAME lead: out/kernel/current-hosted). The kernel xnuhost runs, and the one
-#                                        the OneOS app prelinks on the phone; only ONEIOS_CRYPTO=original is releasable
-#   KERNEL_DIR=DIR kernel/publish.sh     pack DIR (a folder with xnu.macho, xnu.macho.build.json and series.txt)
+#                                        the OneOS app prelinks on the phone. Releasability is the record's
+#                                        restricted_sources being empty (normally: ONEIOS_CRYPTO=original builds)
+#   KERNEL_DIR=DIR kernel/publish.sh     pack DIR (needs xnu.macho + xnu.macho.build.json; series.txt optional;
+#                                        KERNEL_DIR with --hosted is refused)
 #   ... --upload                         the same, then create the GitHub release and upload the archive (asks
 #                                        nothing: only run it when the build is the one to release)
-# Output: out/kernel/publish/<build id>.tar.zst (xnu-12377...-<hex>.tar.zst), its SHA-256 and the line for kernel/release-kernel.txt.
-# The archive holds xnu.macho, xnu.macho.build.json and series.txt, and nothing else. Before packing, the same
+# Output: out/kernel/publish/<build id>.tar.zst (xnu-12377...-<hex>.tar.zst); its SHA-256 and pin line are printed
+# (not written anywhere). Archive members: xnu.macho, xnu.macho.build.json and series.txt when present, nothing else
+# (crypto-hmac sidecar excluded). Env read: JOBS (zstd threads), ONEIOS_TOOL. Before packing, the same
 # check as the runtime package runs (`oneios-tool package check`, tools/oneios-tool/crates/oneios-package): a kernel
 # that is prelinked, has kernelcache kexts, links a non-redistributable source (the record's restricted_sources),
 # has no record of this builder or a record of other bytes is refused.
@@ -50,7 +55,7 @@ ARCHIVE=$OUT/$ID.tar.zst
 if tar --version 2>/dev/null | grep -q 'GNU tar'; then
   tar -C "$STAGE" --format=ustar --owner=0 --group=0 --numeric-owner --mtime="@$EPOCH" -T "$OUT/.members" -cf - | zstd -q -19 -T"${JOBS:-0}" -f -o "$ARCHIVE"
 else
-  # macOS's bsdtar has no --mtime: the same ustar layout from oneios-tool (runtime/package.sh does the same)
+  # macOS's bsdtar has no --mtime: the same ustar layout from oneios-tool (the runtime packager does the same)
   "$ONEIOS_TOOL" package archive "$STAGE" "$OUT/.members" "$EPOCH" "$OUT/.archive.tar"
   zstd -q -19 -T"${JOBS:-0}" -f "$OUT/.archive.tar" -o "$ARCHIVE"; rm -f "$OUT/.archive.tar"
 fi
