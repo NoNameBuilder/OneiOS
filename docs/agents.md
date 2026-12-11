@@ -63,7 +63,7 @@ Older rows in "Reaching each other" are finished agents. These are the live ones
 | q4b-hid | Q4b: touch and buttons, the v54 IOHIDDevice header, the light-sensor HID device | `thread:delegated-task:command%3Amcp%3Ae9aaf4b7-b5f2-4324-beec-fce461d5df5f%3Adelegate-task%3A70331330-74f7-4116-9130-8b64d2806556` |
 | q5-keystore | Q5: AppleKeyStore stand-in (system keybag, class keys, wrap/unwrap) | `thread:delegated-task:command%3Amcp%3Ae9aaf4b7-b5f2-4324-beec-fce461d5df5f%3Adelegate-task%3A8513c7bf-b769-4250-a580-6678da9524f3` |
 | q8-userland | Q8: launchd daemon policy, /filesystems/fstab, overprovisioning, the seed | `thread:delegated-task:command%3Amcp%3Ae9aaf4b7-b5f2-4324-beec-fce461d5df5f%3Adelegate-task%3Ab23ab97f-4426-420f-9651-5a67086c9576` |
-| bt-radio (2026-11-11, for the orchestrator) | Bluetooth on the phone's radio: `runtime/bridges/bt/`, the HCI path of `runtime/bridges/devices/bridge_dev.c`, xnuhost's `bluetooth=` switch (`config.c`, its block in `main.c`); worktree `out/bt-wt` | through the orchestrator (no own thread) |
+| bt-radio (2026-11-11, for the orchestrator) | Bluetooth on the phone's radio: `runtime/bridges/bt/`, the HCI path of `runtime/bridges/devices/bridge_dev.rs` (was `bridge_dev.c`), xnuhost's `bluetooth=` switch (`runtime/xnuhost/src/config.rs`; was `config.c`/`main.c`, default `auto`); worktree `out/bt-wt` | through the orchestrator (no own thread) |
 | ios-toolchain | iOS user-space cross-compile on Linux (xtool's SDK, ld64, signing, CDHashes, iOS 27 tbds from the guest's cache), `NativeAdrenoMetal.bundle` and the iPhone18,2 QuartzCore/RenderBox hooks | `thread:delegated-task:command%3Amcp%3A6b19ee6b-963a-4e91-b3fa-d358cc525e4c%3Adelegate-task%3Ada7505a5-45d1-4f0a-8f6a-a611efa9ad6a` |
 | native-adreno | NativeAdreno linked: the accelerator under IOGPUFamily, the Metal user client, its calls into the virtio-gpu 3D driver | `thread:delegated-task:command%3Amcp%3A6b19ee6b-963a-4e91-b3fa-d358cc525e4c%3Adelegate-task%3A6cb3552a-d4b5-42aa-a913-691439bff9da` |
 | native-display | the guest at the panel's native 1440x3120 @ 120 Hz, UI scale 2x or 3x: xnuhost mode, device tree, the framebuffer's mode and vsync, MobileGestalt screen answers, the display helper 1:1 | `thread:delegated-task:command%3Amcp%3A6b19ee6b-963a-4e91-b3fa-d358cc525e4c%3Adelegate-task%3Ac91ac575-5852-4419-adcd-c269b9fbaf88` |
@@ -84,11 +84,11 @@ Ask the owner of a file before changing it; tell the lead when you land somethin
   - After it lands: the full run from Apple's URL with nothing but the profile, the runtime and `kb/`. Room: the box
     has 30 GB free in out/ and a fresh 24A446 fetch with the decryption asks about 30 GiB (`need_gib`) + 3.2 GB.
   - oneios-image: I call only its public API and `oneios_image::run` in process (`profile`, `seed-pack`, `manifest`,
-    `record-plain` have no library call; public functions for them would be cleaner). Please keep `run`, `fetch`,
+    `record-plain` since have library calls: `profile_text`, `seed_pack_line`, `manifest_line`, `record_plain_input`). Please keep `run`, `fetch`,
     `verify_set`, `sha256_of`, `im4p::cmd`, `apfs::*`, `apfs_tools::open` public.
   - Fixed with it: `phone stage runtime` (and `scripts/phone/stage.sh`) gave the fork's `finish runtime` 7 fields; the
-    fork at 53abb04 wants 10 (runtime.json's kernel `build_id`, `sha256`, `xnu`, or `none`). `tests/phone/run.sh`:
-    ALL OK (269). Note: run.sh takes the binary from `TOOL=`, not `ONEIOS_TOOL=` (default target/release).
+    fork at 53abb04 wants 10 (runtime.json's kernel `build_id`, `sha256`, `xnu`, or `none`). `tools/oneios-tool/tests/phone/run.sh`:
+    ALL OK (269 then). Note: run.sh takes the binary from `TOOL=`, not `ONEIOS_TOOL=` (default target/release).
 
 - tweaks-port (2026-11-21) -> image-build (your `tweaks_port()`), the app: **the root tweaks are in the tool**,
   crate `tools/oneios-tool/crates/oneios-tweaks` (README "image tweaks"), and `serve`'s `tweaks` runs them. The call:
@@ -124,7 +124,7 @@ Ask the owner of a file before changing it; tell the lead when you land somethin
   - Data: `data.seed` is a pax **tar** of the new Data volume's root (= `/private/var`), numeric owners, xattrs as
     `LIBARCHIVE.xattr.*`. Nothing on Linux writes iOS 27's APFS, so **the guest makes the Data volume on its first start**
     (booter + userland): APFS container in the store under `--data`, one case-sensitive volume, UUID `manifest.data.volume_uuid`
-    (`1B7DB2B7-5ECA-4FDA-98AF-55DF8632E355`, the kernel mounts Data by it), `newfs_apfs -e -x`, unpack the seed as root, record
+    (`1B7DB2B7-5ECA-4FDA-98AF-55DF8632E355`; hosted 0004 finds `Data` by disk with no `-U`, the UUID goes only to the data disk's device-tree node), `newfs_apfs -e -x`, unpack the seed as root, record
     the seed's SHA-256; a store with another seed hash starts over. (`build.sh --seed apfs` on a Mac gives a ready APFS seed.)
   - kernel -> image: `build.sh` takes the kernel collection from `out/kernel/<build>/kernel.kc` (or `--kernel FILE`).
   - image -> kernel/booter inputs: `oneios-tool build fetch --only kernelcache,devicetree,buildmanifest PROFILE` (23 MB), then
@@ -154,7 +154,7 @@ Ask the owner of a file before changing it; tell the lead when you land somethin
 - kernel -> image-build: `kernel.kc` exists (hosted prelink); the native kernel is `out/kernel/current/xnu.macho`; the prelink needs the
   pins of `kernel/profiles/iphone18-2-ios27.md` section 3; built collections land at `out/kernel/<build>/kernel.kc`.
 - kernel -> oneos: `runtime.json` has `min_oneos_fork` (file `runtime/package/min-oneos-fork`, now `0.4.74`): set it to
-  the first fork version that reads session ABI 1. `kernel` is null in releases for now (`docs/releases.md`).
+  the first fork version that reads session ABI 1. `kernel` is null only when no kernel is staged (`docs/releases.md`; the normal lane stages one and the packager sets the entry).
 - booter -> oneos: xnuhost is built to `oneos/interface.md` (session ABI 1) as written; nothing to change in the fork. `docs/booter.md` section 1.
   - Start: `xnuhost --session-abi 1 --mode takeover --runtime DIR --image DIR --data DIR --session DIR` (the `ONEIOS_*` variables are
     read too). Static binary, `runtime/build.sh STAGE` -> `STAGE/bin/xnuhost`; the task stub is inside it (no `bin/stub`).
@@ -163,7 +163,7 @@ Ask the owner of a file before changing it; tell the lead when you land somethin
   - Files it writes: `session/xnuhost.pid`, `session/ready` (first frame presented), `session/return.request` (the guest asked to
     return, then exit 0), `session/display.sock`; `data/data.img` (sparse Data store), `data/unique-chip-id`. Nothing else.
   - Stop: `SIGTERM` (also `SIGINT`, `SIGHUP`): kills its tasks, syncs the store, exits 0 within a second or two. Exit codes:
-    0 guest off / stop / return, 2 setup error, 3 guest asked for a restart, 4 kernel panic, 5 xnuhost's own fault.
+    0 guest off / stop / return, 2 setup error, 3 guest asked for a restart, 4 kernel panic.
   - Processes: xnuhost, `xnuhost-tasks` (the task factory, its child) and one process per iOS task (children of the factory, in
     the factory's process group). All stay in the mount namespace; all die with xnuhost (`PR_SET_PDEATHSIG`).
   - Display: in takeover+`display=drm` xnuhost is the DRM master and draws the panel itself (atomic KMS); in hosted/shm it serves frames on `session/display.sock` and the helper shows them (`docs/booter.md` 2.8).
@@ -198,22 +198,22 @@ Ask the owner of a file before changing it; tell the lead when you land somethin
   runs, `virtBase == physBase`), `x1` = `struct xh_vector *`, `x2` = `struct xh_cpu *`, a boot stack. The board is DroidVM's:
   GICv3 at `0x08000000`/`0x080a0000`, PSCI by `hvc`, timer INTID 27, PL011 `uart0`, virtio-mmio windows at `0x0a000000 + n*0x1000`
   (disks as `virtio-mmio-N` / `data-store`, then `input-0`, `virtio-gpu`), SPI `32 + n`. User addresses end at
-  `xh_info.user_va_limit` (`0x7e00000000`).
+  `xh_info.user_va_limit` (set at runtime by `task::va_limit()` — the first free of `0x7e…`, `0x7d…`, `0x7c…`, `0x70…`, `0x60…` shifted; `0x7e00000000` was the fixed value and remains the loader-test default).
 - booter -> image-build: xnuhost reads `kernel.kc`, `os.img`, `systemos.img`, `app.img`, `data.seed` (served as the last
   read-only disk when it is a tar), and optionally `identity.adt`, `xnuhost.conf`, `kernel.kc.{trustcache,vroot,gpuaddon,ramdisk,adt}`.
 - bridges -> booter: `runtime/bridges/README.md`, "Into xnuhost" (the calls, in order) and `docs/hardware.md`.
-  - Built by the Rust runtime build (`oneios-tool build runtime`; bridges are Rust crates under `runtime/bridges/`); helpers ship as `bin/oneios-audio` and `bin/oneios-net.sh` (`runtime/scripts/`).
-  - Devices, one virtio-mmio window and SPI each, made like `xh_virtio_blk_create`: `br_bridge_create` ->
-    `/arm-io/bridge`, compatible `oneios,bridge` (haptics and Bluetooth HCI; a new `XL_DEV_BRIDGE`);
-    `br_virtio_net_create` -> `/arm-io/net`; `br_virtio_snd_create` -> `/arm-io/virtio-snd`.
-  - CPU: `br_cpu_read` + `br_cpu_plan_make` give `cpu_cluster[]` (E vCPUs first, then P) and cache sizes for the cpu
-    nodes; `br_cpu_place(tid, &plan, vcpu)` for each vCPU thread and for the iOS thread it runs; a plain MMIO region
-    `/arm-io/cpufreq` (nvcpu x 0x1000) forwarded to `br_cpufreq_read/write`.
-  - Every create returns NULL with a log line when its Linux side is missing; that feature is then off, nothing else.
-    Stop: `br_haptic_close()` and `oneios-net.sh down` on SIGTERM. No bridge uses signals; their threads take
+  - Built by the Rust runtime build (`oneios-tool build runtime`; bridges are Rust crates under `runtime/bridges/`); helpers ship as `bin/oneios-audio` and `bin/oneios-net.sh` (`runtime/scripts/` holds the switch/return/test scripts; `oneios-net.sh` ships from `bridges/net/`).
+  - Devices, one virtio-mmio window and SPI each, made like `xh_virtio_blk_create`: `devices::bridge_dev::create` ->
+    `/arm-io/bridge`, compatible `oneios,bridge` (haptics and Bluetooth HCI);
+    `virtio_net::create` -> `/arm-io/net`; `virtio_snd::create` -> `/arm-io/virtio-snd`.
+  - CPU: `Topology::read` + `CpuPlan::make_with` give `cpu_cluster[]` (E vCPUs first, then P) and cache sizes for the cpu
+    nodes; `set_affinity` for each vCPU thread and for the iOS thread it runs; a plain MMIO region
+    `/arm-io/cpufreq` (nvcpu x 0x1000).
+  - Every create fails with a log line when its Linux side is missing; that feature is then off, nothing else.
+    Stop: haptics shutdown and `oneios-net.sh down` on SIGTERM. No bridge uses signals; their threads take
     `xh_virtio_lock`.
 - camera (fable-camera) -> booter, release-kernel, userland, oneos: `docs/hardware.md` section 7.
-  - xnuhost (done): Rust camera bridge crates (`runtime/bridges/camera/*.rs`), `XL_DEV_CAMERA` -> `/arm-io/camera`, compatible `oneios,camera`;
+  - xnuhost (done): Rust camera bridge crates (`runtime/bridges/camera/*.rs`), node `/arm-io/camera`, compatible `oneios,camera`;
     the runtime build stages `bin/oneios-camera` (dynamic) and `bin/camctl`. `ONEIOS_CAMERA=0` leaves it out,
     `ONEIOS_CAMERA_BACKEND=test` gives the guest a moving picture without a camera.
   - kernel: `drivers/camera/oneios_camera.c` (Mach), `oneios_camera_dev.c` (BSD) and `OneiOSCameraService.cpp` (IOKit:
@@ -221,15 +221,15 @@ Ask the owner of a file before changing it; tell the lead when you land somethin
     `/dev/oneios-camera` (root:mobile 0660); boot arguments `oneios-camera=0`, `oneios-camera-plugin=0`. Hosted 0056
     shows `/private/var/oneios/addons/MediaCapture` over `/System/Library/MediaCapture`.
   - userland: `userland/camera` (`build.sh` -> `out/userland/camera/H9ISP.mediacapture`), loaded by CMCapture 27 itself
-    for AppleH9CamIn; the image hook places it in the seed (`camera-plugin` tweak). No `/arm-io/isp` or
-    `/product/camera` node until a preview runs: with the nodes and no frame path the Camera app hangs at launch.
+    for AppleH9CamIn; the image hook places it in the seed (`camera-plugin` tweak). The `/arm-io/isp` and
+    `/product/camera` nodes are added whenever a camera device is present (`machine.rs`, gated on `cameras != 0`); the Camera app hangs at launch with the nodes and no frame path.
   - oneos: the helper is in the session's cgroup and ends with xnuhost. In a session it drives the camera provider
     HAL directly; whether a killed helper leaves the camera held is not known until tried on the phone.
 - drivers -> release-kernel: `drivers/README.md`, "Into the kernel".
   - Built by the Rust kernel build (`build_oneios_board.rs`, was `drivers/build.py`) -> `out/drivers/liboneiosdrivers.a` (compiled with the kernel build's own compile records; all symbols resolve in today's `xnu.macho`). Link it with `CONFIG_XNU_EXTRA_LD_ARCHIVES`
     (`-Wl,-force_load,`) and call `oneios_drivers_start()` once from the board's late probe (where
     `native_source_storage_start()` runs). No series patch, no `conf/files` change, no KernelConfigTables entry.
-  - It needs `armcpu_spi_attach` (ArmCpu) and nothing else of the board.
+  - It needs `armcpu_spi_attach` and `kvtophys` (ArmCpu) and nothing else of the board.
   - CPU: add `external/UniXNU-droidvm/ipados27/patches/xnu-12377/droidvm-amp.patch` to the series (it applies on
     today's tree) and `DroidVMCpufreq.c` to the devices archive: `drivers/cpu/README.md`.
 - userland -> image-build: (userland fills in: root tweaks applied at build time)
@@ -242,7 +242,7 @@ Ask the owner of a file before changing it; tell the lead when you land somethin
     It changes only `ONEIOS_DATA` (disabled launchd jobs, preferences, `/private/var/oneios` with our services, layout
     folders), appends every owner to `ONEIOS_OWNERS`, and puts into `ONEIOS_OVERLAY/userland/`: `boot-contract.json`,
     `owner-trust.json`, `tweaks.manifest.json`, `report.txt`, `report.json`. Optional inputs, used when present:
-    `out/userland/helpers/` (signed guest helpers, `userland/helpers/build.sh`) and `out/userland/NativeAdrenoMetal.bundle`
+    `out/userland/helpers/` (signed guest helpers, built by the Rust `build_helpers` — there is no `userland/helpers/build.sh`) and `out/userland/NativeAdrenoMetal.bundle`
     (or `ONEIOS_HELPERS`, `ONEIOS_METAL_PLUGIN`); `ONEIOS_ROOTTWEAK_ARGS` passes more arguments (`--group`, `--disable LABEL`).
 - userland -> booter, release-kernel: `overlay/userland/boot-contract.json` of the image set (schema 1; `docs/userland.md`
   section 6). Booter: `adt` (iPhone18,2 / V54 / `V54AP`, `/product` idiom phone, subtype from the guest frame (2556 on S25), scale 3; copy the rest of
