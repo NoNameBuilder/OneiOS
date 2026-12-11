@@ -1,20 +1,23 @@
 #!/bin/bash
 # Build the OneiOS XNU (xnu-12377.121.6, arm64e with PAC, iOS 27 / iPhone18,2 profile) on x86_64 or arm64 Linux,
 # without a Mac and without Xcode: UniXNU's build driver, the toolchain of Allenwdk/xnu-linux-toolchain (cctools-port
-# ld64, mig, iig) and the host's clang. Always in tmux:
+# ld64, mig, iig) and the host's clang. In tmux (bg.sh forwards only HOSTED_* vars; put other vars after `env`):
 #   scripts/bg.sh kernel kernel/build-linux.sh
-#   STAGE=prepare ...     sources, toolchain, profile and the patched XNU tree only (no compile)
-#   CLEAN=1 ...           remove the build tree first
+#   STAGE=prepare ...     sources, toolchain, profile and the patched XNU tree only (no XNU compile; the toolchain
+#                         and a stale oneios-tool still build)
+#   CLEAN=1 ...           remove the build tree ($UNIXNU_OUT_DIR/oneios) after staging, before compiling
 #   KERNEL_DEFCONFIG=...  kernel/device/configs/NAME (default oneios_defconfig)
-# Output: out/kernel/builds/<build id>/ (xnu.macho, xnu.macho.build.json, logs), linked as out/kernel/current.
-# Nothing of Apple's that is not open source is fetched: no SDK, no KDK, no kernelcache (the build stops before
-# the prelink; that step belongs to the image build, on the owner's machine).
+# Also read: JOBS, XNU_LINUX_PREFIX, KERNEL_OUT, ONEIOS_OS_PROFILE, ONEIOS_TOOL, ONEIOS_KERNEL_WARNINGS.
+# Output: $KERNEL_OUT/builds/<build id>/ (xnu.macho, xnu.macho.build.json, series.txt), linked as
+# $KERNEL_OUT/current; build logs under $UNIXNU_OUT_DIR/oneios/<profile>/<stem>/logs.
+# No SDK, KDK or kernelcache is fetched (the build stops before the prelink; that step belongs to the image build).
+# The default defconfig does link Apple's internal-use source corecrypto (CONFIG_XNU_SOURCE_CORECRYPTO14=y).
 # kernel/README.md has the host packages and what the steps do.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 [ "$(uname -s)" = Linux ] || { echo "build-linux: this is the Linux build; on a Mac use kernel/build-macos.sh" >&2; exit 1; }
-# python3: only for other projects' scripts the build runs as they are (UniXNU's ./unixnu driver and its seal script,
-# xnu-linux-toolchain's iig); this repository has no Python of its own.
+# python3: only for other projects' scripts the build runs as they are (UniXNU's ./unixnu driver,
+# xnu-linux-toolchain's iig; the seal is Rust now, unixnu patch 0004); this repository has no Python of its own.
 for t in clang git make cmake ninja python3 flex bison m4 dsymutil; do
   command -v $t >/dev/null || command -v llvm-$t >/dev/null || { echo "build-linux: missing host tool $t" >&2; exit 1; }
 done
