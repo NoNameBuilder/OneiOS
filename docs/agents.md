@@ -1,7 +1,13 @@
 # Agents: who owns what (read before every commit)
 
+> **Historical team log (2026-11-10 onward).** The dated notes below are kept as the record; the binding
+> current rules are [`AGENTS.md`](../AGENTS.md) (build laptop, one Rust build interface, no Python, no
+> qemu boots, fmt/clippy, same-worktree parallel subagents). Where this file and AGENTS.md disagree,
+> AGENTS.md wins.
+
 Everyone works on **`ios16-s25`** in `/home/signalss/oneios-s25/OneiOS` (this fork). Commit often, small:
-`git add <your paths>` (never `git add -A`), `git commit`, then `git pull --rebase origin main` and `git push origin main`.
+`git add <your paths>` (never `git add -A`), `git commit -- <paths>`, then push `ios16-s25` (shared-worktree
+parallel agents per AGENTS.md; `main` is upstream's).
 If a rebase conflicts in a file you do not own, keep the owner's version and write a note below.
 
 Goal (owner, 2026-11-10): iOS 27 (iPhone18,2, 27.0.1 userland) booting as a OneOS-style guest on the Galaxy S24 Ultra
@@ -12,7 +18,7 @@ repo, with the Mi A3 / laurel_sprout work), UniXNU, Droid-VM, OneOS (`/home/aksh
 
 | Area | Owner (agent) | Paths |
 |---|---|---|
-| Image set (IPSW fetch, image build, manifest) | image-build | `profiles/`, `scripts/fetch/`, `scripts/image/`, `docs/image-format.md` |
+| Image set (IPSW fetch, image build, manifest) | image-build | `profiles/`, `scripts/image/`, `docs/image-format.md` (fetch is `oneios-tool build fetch`; there is no `scripts/fetch/`) |
 | xnuhost booter: shim loader, kernel collection load, boot args, device tree, machine layer for XNU as a process | booter | `runtime/xnuhost/`, `runtime/loader/`, `docs/booter.md` |
 | XNU kernel: UniXNU + iOSPlus10 patches, iOS profile, the build (Linux toolchain where possible) | release-kernel | `kernel/`, `.github/`, `tools/oneios-tool/crates/oneios-package/`, `docs/releases.md` |
 | iOS 27 userland: root layout, cryptexes, launchd/daemon tweaks, iOS (not iPadOS) identity, display @3x, Metal plugin | userland | `userland/`, `docs/userland.md` |
