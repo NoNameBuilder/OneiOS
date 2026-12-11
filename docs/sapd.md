@@ -34,8 +34,8 @@ signs from then on). Nothing runs on a host computer.
 The reference engine (`ipatool/internal/sap`, MIT) runs Apple's **x86-64 CoreFP** from a macOS 10.9
 update in the **Unicorn emulator** (which translates x86-64 to arm64 while it runs), and does SAP's setup
 handshake with Apple once, then signs whatever it is given. This is the `tools/sapd` Rust crate — a
-byte-compatible port of that state machine: the same phases (assets → machine open → initialize →
-certificate → exchange → sign), the same numbers, the same boundary. The port is a from-scratch Rust
+byte-compatible port of that state machine: the same phases (assets → machine open → certificate →
+initialize → exchange → sign), the same numbers, the same boundary. The port is a from-scratch Rust
 implementation of the protocol (not a copy of the Go code), verified against the reference's own image
 data on this host.
 
@@ -53,7 +53,7 @@ verified to match go-macho's lists exactly for CoreFP/CommerceKit/CommerceCore),
 API FFI), `machine` + `shims` (the SAP guest: memory regions, scratch, SysV calls, the entry points, and
 the shim services the Apple binaries import), `httpc` (the HTTP client under the asset fetch and the SAP
 protocol), `protocol` (the SAP setup certificate GET + exchange POST),
-`signer`, `service` (the HTTP `/sign` + `/healthz` surface on the loopback).
+`signer`, `service` (the HTTP `/sign` + `/healthz` + `/readyz` surface on the loopback).
 
 One port from [DenialOfGravity/ios-redfin](https://github.com/DenialOfGravity/ios-redfin) (MIT, (c) 2026
 dipa-studio), which builds its own store chain on this crate: `Xar::open_file_at` opens the payload's
@@ -95,8 +95,8 @@ is `host,assets`. `build guest all` requires the **complete** kit (`host,ios,ass
    `inject_store.c` (fetched from a pinned hakios commit), OneiOS's `tools/sapd/fairplay_serve.c`, and the
    in-tree `BSD-2-Clause-Patent` compatibility shims under `tools/sapd/compat/` (`OneiOSAppleID.mm`,
    `OneiOSActivation.mm`, `OneiOSLocation.mm`, ported from `brunostjohn/ios-on-switch-lmao` `9f681c3358`),
-   compiled with `scripts/ios/ios-clang` / `ios-clang++`; the Mescal/store/fairplay dylibs are signed with
-   `ldid -S`, the four compat shims by the Rust signer (ldid only as fallback), into
+   compiled with `scripts/ios/ios-clang` / `ios-clang++`; the Mescal/store dylibs are signed with
+   `ldid -S`, the fairplay companion and the four compat shims by the Rust signer (ldid only as fallback), into
    `out/sapd/lib/libhakios-mescal.dylib`, `libhakios-store.dylib`, `liboneios-fairplay.dylib`,
    `liboneios-appleid.dylib`, `liboneios-activation.dylib`, and `liboneios-location.dylib`.
 
@@ -186,8 +186,9 @@ union-mounts them at `/System/Library/Extensions/` (where Apple's Sandbox and Sy
     driver classes, and returns from the constructor so **Apple's real `fairplayd.H2`** runs unmodified against
     our kernel `0118` bridge (never artificially denying legitimate signed-in Apple ID, Music, or App Store
     flows by itself; since 2026-12-10 the companion is also the kernel relay's user-space handler (below), so a
-    call the bridge does not implement in software is answered there — `kIOReturnNotReady` when no handler is
-    registered within the wait — not by Apple's `fairplayd.H2` alone). Because `24B156` `fairplayd.H2` returns from `main()` via `retab` into dyld -> `libSystem`'s `exit()`
+    call the bridge does not implement in software is relayed there — the handler answers
+    `kIOReturnNotReady` (0 bytes) for every shape it does not yet implement, and the kernel returns that
+    to the caller — not by Apple's `fairplayd.H2` alone). Because `24B156` `fairplayd.H2` returns from `main()` via `retab` into dyld -> `libSystem`'s `exit()`
     (bypassing `__DATA,__interpose` on `exit`/`_exit`, as proved in S24 Ultra boot12), the constructor arms an
     **`atexit()` handler + `__attribute__((destructor))`** alongside `__DATA,__interpose` on `bootstrap_check_in`,
     `exit`, and `_exit`. If real `fairplayd.H2` exits prematurely within 15 s of startup, the fallback catches the
@@ -206,7 +207,8 @@ union-mounts them at `/System/Library/Extensions/` (where Apple's Sandbox and Sy
 
 The companion is also the kernel relay's handler (2026-12-10): it opens the FairPlay service with the type
 `0x4f4e45` and services `OneiOSFairPlayRelayUserClient` (0 register, 1 next, 2 answer), so every call the
-bridge does not implement in software is decided in user space
+bridge does not implement in software is relayed to user space, where shapes with no handler yet get
+`kIOReturnNotReady` with 0 bytes
 (kernel/patches/oneios-hosted/fairplay/README.md, "The user-space relay").
 
 The gate is `oneios-sapd-inject` (default on; `oneios-sapd-inject=0` is the opt-out) plus 0121's
@@ -232,12 +234,13 @@ and its completion handler `@?`, `-[SSVFairPlaySAPSession signData:completionBlo
 and `+[AMSPurchaseProtocolHandler reversePushSamplingPercentageForTask:]` carries three arguments (class,
 selector, task). Fixed on 2026-12-10; the hooks are still not phone-proven on 24B156. Every hook of an activator
 is tried whatever the others did (`oneios_try_hook`): a selector whose ABI a build does not have no longer keeps
-the remaining hooks of the same activator from being installed, and the activator reports the first refusal.
+the remaining hooks of the same activator from being installed, and the activator reports the first refusal
+(the AppleID activator's hooks go through `oneios_try_hook`; the activation/location activators do not).
 
 - `/System/Library/Extensions/liboneios-appleid.dylib` (`tools/sapd/compat/OneiOSAppleID.mm`) -> `akd`, `adid`,
   `accountsd`, `appstored`, `itunesstored`, `amsaccountsd`, and `AppStore` (colon-joined as
   `libhakios-mescal.dylib:/System/Library/Extensions/liboneios-appleid.dylib` when `sapd` is also active):
-  - In `akd` and `accountsd`: interposes `SecItemAdd` / `SecItemUpdate` and hooks `ACDKeychain` /
+  - In `akd`, `adid`, and `accountsd`: interposes `SecItemAdd` / `SecItemUpdate` and hooks `ACDKeychain` /
     `ACDKeychainManager` to downgrade passcode-bound (`akpu` / `kSecAttrAccessControl`) writes to
     `kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly` (`cku`) and clear `requiresTouchID`.
   - In `appstored`, `itunesstored`, `amsaccountsd`, and `AppStore`: hooks `ISAMSBagShim` (`arrayForKey:` and
@@ -287,14 +290,15 @@ pinned commit is the guest builder's `HAKIOS_INJECT_COMMIT` / `--hakios-inject-c
 1. `cargo test` in `tools/sapd` — config/protocol validation, the cpio + XAR readers, the Mach-O loader
    and its dyld rebase/bind decode (the host test cross-checks the decoded lists against the pinned
    Apple files; the port's lists matched go-macho's exactly), and the HTTP surface.
-2. the four pinned Apple files fetched and SHA-256 verified (network, cached).
+2. the four pinned Apple files (fetched and SHA-256 verified when the cache misses them; a present cache is only listed).
 3. the **full engine against Apple's real servers**: signer build (cert from `s.mzstatic.com`, setup
-   exchange to `fpinit.itunes.apple.com`) and a real `/sign` — a 501-byte `X-Apple-ActionSignature`.
+   exchange to `fpinit.itunes.apple.com`) and a real `/sign` — the script asserts HTTP 200 and a
+   non-empty `X-Apple-ActionSignature` (the byte count is printed, not asserted; 501 bytes on 2026-12-04).
 4. the HTTP surface over the loopback (`POST /sign` 200, `GET /healthz` ok).
 
 The migrated Rust guest build was also host-verified on 2026-12-04: the complete three-lane kit produced a
 signed Mach-O arm64 `sapd-ios` with the expected three entitlements and both signed arm64e injection dylibs.
-The direct Cargo fallback (no `SAPD_UNICORN_LIB`) passed the same 20 unit tests. **Not covered here:** a phone
+The direct Cargo fallback (no `SAPD_UNICORN_LIB`) passed the same unit tests (20 then; 26 `#[test]`s now). **Not covered here:** a phone
 boot (the Mac drives the phone).
 
 ### What a staged boot on the phone must show
@@ -369,7 +373,7 @@ addon).** Verified live on the phone:
      plus receive-right validation and invalid-port exit in `serve_one_port()`, verified live in boot 13 (`destructor(0)`
      caught `fairplayd.H2`'s exit at 4,993 ms and cleanly served `com.apple.fairplayd*` with zero respawn loop).
 
-Before Wi-Fi connects sapd retries warm-up up to 90 times (3 s interval) without spinning up Unicorn until the
+Before Wi-Fi connects sapd retries warm-up up to 90 times (1 s while warming; 3 s after a failure) without spinning up Unicorn until the
 certificate fetch succeeds. After a successful warm-up, requests reuse the same signer held by the listener,
 handling concurrent client connections on per-connection worker threads. The listener binds before starting the
 warm-up so a failed bind does not start a setup exchange. The App Store open on Today with its stories and
