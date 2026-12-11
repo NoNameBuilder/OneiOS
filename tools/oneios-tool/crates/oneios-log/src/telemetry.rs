@@ -116,10 +116,10 @@ pub fn extract(text: &str) -> Telemetry {
                 } else if let Some(rest) = line.strip_prefix("thermal: ") {
                     if let Some(end) = rest.find(" (was ") {
                         let lvl = rest[..end].trim();
-                        if !lvl.contains(' ') {
-                            if peak_level.as_deref().map_or(true, |cur| thermal_rank(lvl) > thermal_rank(cur)) {
-                                peak_level = Some(lvl.to_string());
-                            }
+                        if !lvl.contains(' ')
+                            && peak_level.as_deref().is_none_or(|cur| thermal_rank(lvl) > thermal_rank(cur))
+                        {
+                            peak_level = Some(lvl.to_string());
                         }
                         let soc_c = parse_number_after(rest, "SoC ");
                         let case_c = parse_number_after(rest, "case ");
@@ -149,8 +149,7 @@ pub fn extract(text: &str) -> Telemetry {
                             let tail = &rest[b_idx + "; battery ".len()..];
                             if let Some(c_idx) = tail.find(" C, ") {
                                 let after_c = &tail[c_idx + 4..];
-                                let state =
-                                    after_c.split(|c: char| c == ' ' || c == ',').next().unwrap_or("").to_string();
+                                let state = after_c.split([' ', ',']).next().unwrap_or("").to_string();
                                 let ma = parse_number_after(after_c, " ").and_then(|v| {
                                     if after_c.contains("mA") {
                                         Some(v.round() as i64)
