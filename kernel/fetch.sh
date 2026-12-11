@@ -1,11 +1,14 @@
 #!/bin/bash
-# Fetch the kernel's sources into external/ at the commits of pins.sh (shallow: one commit each, about 40 MB in all).
-#   kernel/fetch.sh            every row of pins.sh
+# Fetch the kernel's sources into external/ at the commits of pins.sh (shallow: one commit each, with a depth-200
+# branch fallback when a server refuses a commit fetch).
+#   kernel/fetch.sh            every PINS_SOURCES row of pins.sh (UniXNU, Droid-VM-UniXNU, UniXNU-droidvm,
+#                              xnu-linux-toolchain; the PINS_TOOLCHAIN rows go to out/toolchain/src/ via
+#                              linux/setup-toolchain.sh, not here)
 #   kernel/fetch.sh -l         the pins and the state on disk
-#   kernel/fetch.sh NAME...    only these
-# UniXNU's own sources (the XNU tag, Apple's open-source references, its driver and kit submodules) are fetched by
-# its driver during the build (`unixnu fetch`), pinned by its feeds.toml and the profile.
-# Nothing here is Apple firmware, and external/ is git-ignored.
+#   kernel/fetch.sh NAME...    only these (unknown names are silently skipped)
+# UniXNU's own sources (the XNU tag, Apple's open-source references) are pinned by its feeds.toml and the profile;
+# its kit submodules are checked out by lib/stage.sh (UNIXNU_SUBMODULES=keep stops the driver re-fetching them).
+# Nothing fetched here is Apple firmware, and external/ is git-ignored.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 . "$ROOT/kernel/pins.sh"
