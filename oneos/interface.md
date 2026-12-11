@@ -125,9 +125,9 @@ A tool the package lacks is shown as "Not in this runtime", not as a failure.
 | `runtime.sha256` | `sha256sum` list of `runtime/` | root at staging |
 | `image/` | the unpacked image set, `manifest.json` included; read-only in a session | app, as root |
 | `image.sha256`, `image.ids` | `sha256sum` list of `image/`; `dev:inode:size:mtime` of each file | root at staging |
-| `config/xnuhost.conf` | optional mutable user/session config, outside `image/` and `manifest.json` (2026-11-29); overrides `image/xnuhost.conf` and `image/overlay/userland/xnuhost.conf`, survives image/runtime restaging. Visible to xnuhost as `/data/config/xnuhost.conf` | `oneios-tool phone conf` (and follow-up app `do_conf`) |
+| `config/xnuhost.conf` | optional mutable user/session config, outside `image/` and `manifest.json` (2026-11-29); overrides `image/xnuhost.conf` and `image/overlay/userland/xnuhost.conf`, survives image/runtime restaging. Visible to xnuhost as `/data/config/xnuhost.conf` | `oneios-tool phone conf` (and the app's `do_conf`, which now edits this file) |
 | `data/` | the guest's writable state (Data store, anything xnuhost keeps). Survives a new runtime or image | xnuhost |
-| `session/` | this session: `xnuhost.pid`, `xnuhost.log`, `xnuhost.exit` (how xnuhost ended, the inner shell's record, section 4), `ready`, `return.request`, `tmp/`, the baseline | switch, xnuhost |
+| `session/` | this session: `xnuhost.pid`, `xnuhost.log`, `xnuhost.exit` (how xnuhost ended, the inner shell's record, section 4), `ready`, `return.request`, `tmp/` (the baseline is `control/base/`, section 5) | switch, xnuhost |
 | `logs/` | earlier sessions' `xnuhost-<epoch>.log` (the last 5; the next switch moves `session/xnuhost.log` there, so the epoch is that switch's time and the file's own time is its session's last line) | switch |
 | `switch.log`, `return.log`, `return.outcome`, `control/display.log`, `control/watchdog_feeder.log`, `control/usb.log` | the fork's own logs: the switch, the return with the watcher and the key readers, how the last return ended, the display helper's output, the watchdog feeder, the session's USB watcher (section 6a) | switch, return |
 | `tool/` | `TMPDIR` of `runtime/bin/oneios-tool serve` (section 9) | root's `tool` |
@@ -253,16 +253,15 @@ edits never break verification. For backward compatibility with OneOS app `<= 0.
 also inserts a missing `overlay/userland/xnuhost.conf` entry when repairing a `v0.1.54` manifest. Done in the
 `app/` (`akshaynexus/OneOS`) submodule now:
 (a) `oneios_switch.sh`'s preflight (`session_mode_pick`, `display_back_pick`, `takeover_stops_pick`, `takeover_conf`,
-`takeover_checks`, `--stop-loop`) still reads only `$STAGE/image/xnuhost.conf` and `$STAGE/image/overlay/userland/xnuhost.conf`
-(it should append `$STAGE/config/xnuhost.conf` last, and bind-mount `/data/config` read-only in `--inner`);
-(b) `oneios_root.sh` `do_conf` (`CONF_REL=overlay/userland/xnuhost.conf`, `conf_lists`, `manifest_refile`) still edits
-`$STAGE/image/overlay/userland/xnuhost.conf` and requires it in `manifest.json` (it should switch to
-`$STAGE/config/xnuhost.conf` and drop the manifest/list rewrites, and `OneiosSwitchesActivity.kt` /
-`OneiosConfEditActivity.kt` should show the specific error rather than the generic `"oneios-tool did not start"` header).
+`takeover_checks`, `--stop-loop`) now reads `$STAGE/config/xnuhost.conf` last, and `--inner` bind-mounts
+`/data/config` read-only;
+(b) `oneios_root.sh` `do_conf` now edits `$STAGE/config/xnuhost.conf` (`CONF_REL=config/xnuhost.conf`, no
+manifest/list rewrites).
 All other xnuhost settings in `$STAGE/config/xnuhost.conf` already work immediately without a fork update because
 `--inner` binds `$STAGE` to `/data`.
 
-`hosted` is the session of sections 4 to 6 exactly as it was: no file, no line, no step, the same xnuhost command line.
+`hosted` is the session of sections 4 to 6 as it was: no file, no line, no step (the switch always adds
+`--set session-mode=hosted`, line 166).
 Another word is refused by the preflight (`session-mode 'X' (from SOURCE) ... is not hosted or takeover`).
 
 **`takeover`, before anything changes** (the switch's preflight; each a `PREFLIGHT REFUSED` line, One UI untouched):
@@ -386,8 +385,9 @@ be written back`). At level 0 a node that cannot be written back is logged only,
    /data/local/tmp/oneios/session/wifi.state`: it puts wlan0's GRO and `disable_ipv6` back and removes the file.
    Without it nothing breaks (`docs/hardware.md` section 3, "Return": IPv6 off is how One UI's framework itself
    leaves wlan0 between networks, GRO off only costs receive speed); a clean stop of xnuhost does it itself.
-3. Checks that nothing of the session is left and One UI's vold, keystore2, surfaceflinger and SELinux mode
-   are as they were at the switch, on the same boot. Then starts One UI's zygote in place.
+3. Checks that nothing of the session is left and One UI's vold, keystore2 and SELinux mode are as they were
+   at the switch, on the same boot (surfaceflinger is logged only here; its stopped state fails Gate B below).
+   Then starts One UI's zygote in place.
 4. Any failed check: reboot (the failsafe). A reboot is always a correct way back.
 
 The Volume Up + Volume Down chord is read on the host side with `getevent` (which does not grab), so it
@@ -467,7 +467,7 @@ it builds (the command line wins per setting):
 | Setting | Values | Default |
 |---|---|---|
 | `hw-backend` | `samsung`, `treble`, `auto` | `samsung` |
-| `hw-backend-<bridge>` | `samsung`, `treble`; bridge: `backlight`, `battery`, `thermal`, `haptics`, `touch`, `keys`, `audio`, `camera`, `wifi`, `bluetooth`, `display`, `encoder` | `hw-backend`'s |
+| `hw-backend-<bridge>` | `samsung`, `treble`, `auto`; bridge: `backlight`, `battery`, `thermal`, `haptics`, `touch`, `keys`, `audio`, `camera`, `wifi`, `bluetooth`, `display`, `encoder` | `hw-backend`'s |
 | `hw-backend-fallback` | `0` (a missing treble interface leaves the bridge off), `1` (it uses its samsung form) | `0` |
 
 On the command line: `--hw-backend treble`, `--hw-backend-battery samsung`, `--hw-backend-fallback 1` (or `--set
@@ -480,7 +480,7 @@ session's log view. The fork's own scripts keep their Samsung paths (the backlig
 Since 2026-11-21 xnuhost also finds the host phone itself (`docs/hardware.md` 7h): it reads `ro.product.model`,
 `ro.product.device`, `ro.board.platform`, `ro.soc.model`, `ro.soc.manufacturer` and takes that phone's defaults from one
 table (`runtime/bridges/hw/host_device.rs`), under every setting the fork passes. Nothing changes for the fork: on the
-S24 Ultra the entry holds no defaults, and the session's command line is unchanged. A device profile may pass
+S24 Ultra the entry's defaults (pen/encoder auto, `ram-session-reserve=2048M`, holds) apply under the fork's settings. A device profile may pass
 `--host-device NAME` (force a row) or `--host-device none` (today's defaults on any phone); a name that is not in the
 table ends xnuhost at start (exit 2) with `xnuhost: host-device=NAME is not a known phone (...)`. xnuhost's log says
 the result in one line after its first, `host: NAME (...), matched by ro.product.model=...; read: ...; defaults: ...`.
@@ -528,8 +528,8 @@ same files, redacted. It reads these lines and nothing else, so change one only 
   the inner shell's `oneios inner: DATE TIME xnuhost PID ended: exit N | killed by signal S (NAME)` (section 4),
   the last line of every log from the OneOS app after 0.5.80.
 
-An exit with code 2 (setup) prints `exit 2` (`exit_code()` in the session path); the fork shows the last `xnuhost E` line of a log that never
-entered the kernel.
+An exit with code 2 (setup) prints `exit 2` directly at the refusal site (`exit_code()` itself returns only
+0/3/4); the fork shows the last `xnuhost E` line of a log that never entered the kernel.
 
 ## 9. oneios-tool in the app (fork branch `app-oneios-tool`, 2026-11-15; not run on the phone yet)
 
