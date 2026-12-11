@@ -4,7 +4,7 @@ Owner: userland. Code: `userland/`. Date: 2026-11-11.
 
 **State: run on the real root, booted on the PC, and since booted on phones (the 2026-11-11 PC record below is
 historical).** `oneios-tool build image` with
-the hook builds the image set of 24A446 from the real images, and the hosted kernel boots that set under
+the hook builds the image set it is pointed at (24A446 in that record; direct `build guest` defaults to 24B156, `build_guest.rs:61`) from the real images, and the hosted kernel boots that set under
 qemu-aarch64 to launchd and about 120 processes. In that boot launchd applies the daemon policy (section 10 has
 the numbers and how to check a run). The guest helpers are built by the Rust builder (`oneios-tool build helpers`;
 six CORE helpers in `build_helpers.rs`: init, bootstat, seed, mg, thermal, oslog), so `/private/var/oneios/bin`
@@ -567,7 +567,7 @@ not been rebuilt.
 - The refresh rate: the framebuffer's refresh attributes and `IOMFBDisplayRefresh` (minimum interval 1/120 s,
   maximum 1/24 s), as a ProMotion panel reports them (`kernel/patches/oneios-hosted/display/README.md`). No
   MobileGestalt answer is written for it; [U] whether anything consults one.
-- `ArtworkDeviceSubType` stays 2868 and `artwork-device-idiom` phone: the subtype names the Pro Max's set of
+- `ArtworkDeviceSubType` is 2868 by loader default (2340 on a 1080x2340 panel; S25 Ultra/Plus and S26 host rows override to 2556 via `artwork-subtype=2556`, `host_device.rs:194,301,415`) and `artwork-device-idiom` phone: the subtype names the Pro Max's set of
   artwork and its layout metrics, and nothing in an iPhone's OS image is made for a 3120 subtype [I].
 
 **The artwork answers (fix-artwork-traits, 2026-11-22).** CoreUI picks each image of an asset catalog (`Assets.car`) by
@@ -744,7 +744,7 @@ scale (3.27 would give 440 points) is not something UIKit has. So 3 stays the de
 |---|---|
 | `oneios-init` | Our service manager outside launchd. Reads `services.d/NAME.conf` (`arg=`, `env=`, `uid=`, `keepalive=`, `throttle=`, `bootstrap=`), starts what `enabled/` names, restarts with a throttle, logs to `log/`, writes `state/status`. Ignores a service file that others can write |
 | `oneios-bootstat` | `ONEIOS-GUEST stage=backboardd-up|springboard-process|springboard-up ...` on the console and in `state/boot` |
-| `oneios-mg` | Asks MobileGestalt and compares with `identity.expect` (ProductType iPhone18,2, DeviceClass iPhone, main-screen 1440x3120 at the image's scale, subtype 2868) |
+| `oneios-mg` | Asks MobileGestalt and compares with `identity.expect` (ProductType iPhone18,2, DeviceClass iPhone, main-screen 1440x3120 at the image's scale, subtype 2868 — the `device-iphone18,2.toml` profile; `identity.expect` is generated from the entered device's `mobilegestalt.expect`, `oneios-tweaks/src/tweaks.rs:600`) |
 | `oneios-thermal` | Service `thermal`: copies the kernel's `OneiOSThermal` `ThermalPressureLevel` (the phone's thermal pressure, `drivers/thermal`) into the notify state `com.apple.system.thermalpressurelevel` every 5 s, and sets it again when thermalmonitord (which has no sensors here) changed it. `ONEIOS-GUEST thermal level=N name=... step=... case=... soc=...` on the console |
 | `oneios-oslog` | Service `oslog` (`bootstrap=1`, staged alongside `oneios-init` via 0121): reads iOS `os_log` via `LoggingSupport.framework` (`OSLogEventStore.localStore` + `OSLogEventStream` polled every 5 s by default, probing `OSLogEventProxy` selectors via `class_respondsToSelector` because iOS 27's `-[OSLogEventProxy respondsToSelector:]` returns `NO` unconditionally; zero `diagnosticd` CPU; `--live` / `oneios-oslog=live` opts into `OSLogEventLiveStream`; `oneios-oslog=0` disables; `oneios-oslog=all` includes Info/Debug) and streams formatted `ioslog show -f text` lines through `/dev/oneios-oslog` (`OB_CH_OSLOG`, channel 8) to `session/ioslog.log` (64 MiB rotation). S24 Ultra boot12 proved `hasMsg=1` and real formatted output, but revealed that early-boot pre-`timed` `.tracev3` chunks carry future timestamps (~38 h ahead): `activateStreamFromDate:[now - 30s]` scanned ~10 prior boots (66–86% CPU for ~80 s) and early-boot future timestamps poisoned the `(sec, usec)` watermark and `source.newestDate` short-circuit so post-`timed` live boot12 events were dropped. Fixed to read `kern.bootsessionuuid`, start via `activateStreamFromLastBoot`, filter `OSLogEventProxy.bootUUID` before touching watermarks, deduplicate intra-boot via monotonic `machContinuousTimestamp` (immune to wall-clock steps backwards), guard `(sec, usec)` and `source.newestDate` against future timestamps (`> now + 60 s`), and preserve `activateStreamFromPosition:` EOF across idle 0-event sweeps. Read live via `oneios-tool phone ioslog`, `phone log --file ioslog`, `phone pull-log --live`, or the GUI's `ioslog` chip |
 | `oneios-seed` | First start: unpacks `data.seed` (pax tar) into the new Data volume as root, with owners, modes, links and extended attributes; marks it with the seed's SHA-256; refuses `..`, absolute paths, links out of the volume, devices and hard links |
@@ -763,8 +763,8 @@ kills arm64 platform binaries at exec (ownervisor `build.py`). A debug shell (dr
 
 ### 7.1 The Metal plug-in
 
-Built by `userland/metal/build.sh` on macOS (Xcode) or Linux (`docs/gpu.md` section 7 has the pieces, the pins, what
-differs from upstream and the sizes and CDHashes of each host's build), placed by this part. The build leaves `out/userland/NativeAdrenoMetal.bundle` (`Info.plist`,
+Built by `userland/metal/build.sh` — a compatibility launcher forwarding to `oneios-tool build guest metal` (its defaults differ: iPhone18,2 24A446, legacy 624bab3, output `out/userland[-<build>]` (`out/userland-rt[-<build>]` for rt); direct Rust defaults to 24B156, rt, `out/guest-<build>`) — on macOS (Xcode) or Linux (`docs/gpu.md` section 7 has the pieces, the pins, what
+differs from upstream and the sizes and CDHashes of each host's build), placed by this part. That launcher build leaves `out/userland/NativeAdrenoMetal.bundle` (`Info.plist`,
 `NativeAdrenoMetal`, `libvulkan_freedreno.dylib`, `oneios-target`) and beside it `NativeAdrenoMetal.build.json`:
 the SDK used, the source pins, each binary's size and the CDHash the build signed it with. The hook picks the
 bundle up, reads each Mach-O's CDHash from its signature into `owner-trust.json`, and compares them with the build
