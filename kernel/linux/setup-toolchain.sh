@@ -1,12 +1,15 @@
 #!/bin/bash
-# Build the Linux XNU toolchain (Allenwdk/xnu-linux-toolchain at the pin) into out/toolchain, without root:
-# cctools-port (Apple's ld64, ar, nm, strip, libtool), mig, lzfse, unifdef, tcsh and the shims (iig, xcrun, plutil).
-# The compiler is the host's clang. About 5 minutes; run it in tmux:
+# Build the Linux XNU toolchain (Allenwdk/xnu-linux-toolchain at the pin) into out/toolchain (XNU_LINUX_PREFIX
+# relocates it), without root: cctools-port (Apple's ld64, ar, nm, strip, libtool, otool, lipo, nmedit, ranlib,
+# codesign_allocate), mig, lzfse, unifdef, tcsh (when its configure files are present) and the toolchain's shims
+# (iig, xcrun, plutil, target/host clang, codesign and more). The compiler is the host's clang by default
+# (XNU_LINUX_CLANG overrides the later shims; the toolchain's own builds use the default CC). About 5 minutes; run it in tmux:
 #   scripts/bg.sh toolchain kernel/linux/setup-toolchain.sh
-# Host packages: git cmake make clang flex bison autoconf automake pkg-config python3 libncurses-dev, and libdispatch
-# with BlocksRuntime (Arch: libdispatch or swift; Debian/Ubuntu: libdispatch-dev libblocksruntime-dev; Ubuntu 26.04:
-# swiftlang libblocksruntime-dev). python3 is for the toolchain's own scripts (its iig) and UniXNU's driver, not for any
-# script of this repository.
+# Host packages (Debian names; Arch differs, e.g. pkgconf for pkg-config): git cmake make clang flex bison autoconf
+# automake pkg-config python3 libncurses-dev, and libdispatch with BlocksRuntime (Arch: libdispatch or swift;
+# Debian/Ubuntu: libdispatch-dev libblocksruntime-dev; Ubuntu 26.04: swiftlang libblocksruntime-dev).
+# python3 is for the toolchain's own scripts (its iig and plutil) and UniXNU's driver (invoked from
+# kernel/lib/stage.sh), not for any script owned by this repository.
 # The upstream bootstrap clones branch heads; this script puts the commits of kernel/pins.sh there first.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -49,8 +52,8 @@ if ! [ -e /usr/include/dispatch/dispatch.h ]; then
     fi
   done
 fi
-# unifdef 2.12 uses "constexpr" as a variable name, a keyword in C23 (the default of GCC 15 and clang 23): build it as
-# C11 here; bootstrap.sh's own make then finds it up to date.
+# unifdef 2.12 uses "constexpr" as a variable name, a keyword in C23 (a newer GCC/clang default): build it with
+# -std=gnu11 here; bootstrap.sh's own make then finds it up to date.
 make -C "$PREFIX/src/unifdef" -j"${JOBS:-$(nproc)}" CFLAGS="-O2 -std=gnu11" unifdef >/dev/null
 # bootstrap.sh tests `ldconfig -p | grep -q libdispatch` under pipefail: with a long library list grep leaves early,
 # ldconfig dies of SIGPIPE and the test fails though the library is there. Give it a short answer.
