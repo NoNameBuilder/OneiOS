@@ -3,8 +3,9 @@
 #   . scripts/ios/env.sh          (returns 1 and says what is missing when the SDK or ld64 is not there)
 #
 # macOS: Xcode's own toolchain (xcrun): its clang, its ld and its iPhoneOS SDK. Linux: the host's clang, Apple's ld64
-# built for Linux and the SDK xtool extracted from Xcode (a cross toolchain). Either way the link is against IOS_TBD.
-# What it sets (each can be given in the environment instead):
+# built for Linux and the SDK xtool extracted from Xcode (a cross toolchain). This file only sets variables; ios-ld
+# is what prefers IOS_TBD over the SDK when IOS_TBD holds libSystem.B.tbd.
+# What it sets (each can be given in the environment instead, except the "Also" ones noted below):
 #   IOS_SDK      the iPhoneOS SDK (headers, and .tbd stubs as a fallback). Default on macOS:
 #                `xcrun --sdk iphoneos --show-sdk-path`. On Linux: the newest iPhoneOS*.sdk that
 #                `xtool sdk install Xcode.xip` extracted under ~/.config/swiftpm/swift-sdks/darwin.artifactbundle.
@@ -17,8 +18,10 @@
 #   IOS_TARGET   the clang target. Default arm64e-apple-ios$IOS_MIN.
 #   IOS_CLANG    the clang to run (clang++ is "${IOS_CLANG}++"). Default on macOS: Xcode's (xcrun --find clang).
 #                On Linux: clang.
-# Also: IOS_SDK_VERSION, IOS_LD_VERSION (ld64's version; Xcode's ld-prime has none: empty), IOS_CCTOOLS (the folder
-# of the linker's sibling tools: strip, codesign_allocate), IOS_DIR (this folder), IOS_REPO, IOS_HOST (Darwin|Linux).
+# Also: IOS_SDK_VERSION (derived here, environment value overwritten), IOS_LD_VERSION (ld64's version; Xcode's
+# ld-prime has none: empty. A preset value is preserved), IOS_CCTOOLS (dirname of IOS_LD, overwritten here; the
+# folder holding strip/codesign_allocate), IOS_DIR (this folder), IOS_REPO, IOS_HOST (Darwin|Linux; any other value
+# takes the non-macOS paths).
 IOS_DIR=${IOS_DIR:-$(cd "$(dirname "$(readlink -f "${BASH_SOURCE:-$0}")")" && pwd)}
 IOS_HOST=${IOS_HOST:-$(uname -s)}
 case "$IOS_DIR" in */scripts/ios) ;; *) echo "env.sh: set IOS_DIR to scripts/ios before sourcing it from this shell" >&2; return 1 2>/dev/null || exit 1 ;; esac
