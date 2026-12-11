@@ -17,12 +17,13 @@
 #   <!-- tracker:SLUG:start --> ... <!-- tracker:SLUG:end -->     SLUG = the devices.tsv row whose role is `home`
 #                                                                  (s24-ultra): per-area table, GPU, features
 #   <!-- tracker:devices:start --> ... <!-- tracker:devices:end -->   the devices table, every devices.tsv row
-# A README without a pair (or with one twice, or end before start) is refused (exit 2), nothing is written.
+# In --write/--check modes a README without a pair (or with one twice, or end before start) is refused (exit 2),
+# nothing written; --dry-run/--status never read it.
 #
 # Environment:
 #   TRACKER_URL    the tracker (default https://hackios.appaiproxy.com); devices are read from TRACKER_URL/api/devices/SLUG
 #   ONEIOS_TOOL    the oneios-tool binary (default: oneios-tool on PATH, then tools/oneios-tool/target/{release,debug})
-#   ONEIOS_JSON    jq or oneios-tool: force that JSON reader (the tests run both)
+#   ONEIOS_JSON    jq or oneios-tool: force that JSON reader (the tests run whichever readers are found)
 #   ONEIOS_REPO    the repo whose support tier is shown (default akshaynexus/OneiOS; a fork sets its own)
 #
 # Exit: 0 done (or up to date), 1 README drifted (--check), 2 usage, missing markers, a fetch or JSON error.
@@ -123,7 +124,8 @@ badge() {
     unknown|'') printf 'unknown' ;; *) cell "$1" ;;
   esac
 }
-# srclink SOURCE: a link for an http(s) source (label: PATH@SHA7 for a GitHub blob, else the host), else the text.
+# srclink SOURCE: a link for an http(s) source (label: PATH@SHA7 for a GitHub blob, owner/repo for other GitHub
+# URLs, else the host), else the text.
 srclink() {
   local s=$1 rest host label
   case $s in
@@ -191,7 +193,8 @@ for s in "${SLUGS[@]}"; do fetch "$s"; done
 have() { [ -f "$WORK/$1.json" ]; }
 dget() { jget "$WORK/$1.json" "device.$2"; }
 
-# areas SLUG: one line per iOS status, "RANK<tab>NAME<tab>STATE<tab>DETAIL<tab>DAY<tab>SOURCE", cells escaped, sorted
+# areas SLUG: one line per iOS status, "RANK<tab>NAME<tab>STATE<tab>DETAIL<tab>DAY<tab>SOURCE", name/detail escaped
+# (state and the source URL are emitted raw), sorted
 # (works, in progress, broken, unknown; then by name: LC_ALL=C, the same order on every machine).
 areas() {
   local f=$WORK/$1.json i=0 os state name rank
@@ -243,7 +246,8 @@ render_home() {
   [ "$b" -eq 0 ] || printf '| **Not working (%s)** | %s |\n' "$b" "$broke"
   [ "$u" -eq 0 ] || printf '| **Unknown / out of scope (%s)** | %s |\n' "$u" "$unknowns"
 
-  # GPU: compact one-line summary of the accel record and open GPU issues.
+  # GPU: compact one-line summary of the accel record's label/method/fps and open GPU issues (stack is fetched but
+  # only triggers the row; it is never printed).
   local label method stack lo hi gpu f=$WORK/$s.json i=0 open=0 all=0 gpu_cell=
   gpu=$(dget "$s" gpu); label=$(dget "$s" gpu_accel.method_label); method=$(dget "$s" gpu_accel.method)
   stack=$(dget "$s" gpu_accel.stack); lo=$(dget "$s" gpu_accel.fps_low); hi=$(dget "$s" gpu_accel.fps_high)
