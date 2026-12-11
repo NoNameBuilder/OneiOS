@@ -10,7 +10,7 @@ The Android build (`encctl`, the helper, the device library) builds on the Linux
 runtime package. **2026-11-22, on main (0081, 0082) on the Mac:** `runtime/host-tests.sh` passes (`test_standin`
 173/173, `test_encoder` 214/214), ffmpeg 9.0.2 on the Mac decodes all 16 stand-in streams to exactly the picture
 given, `runtime/build.sh` stages `bin/oneios-encoder` (28,184 bytes) and `bin/encctl` (32,840 bytes) with NDK
-28.2 and its ELF check passes, `runtime/package.sh` packs both (its Apple-file and ELF checks pass), and the image
+28.2 and its ELF check passes, the packer packs both (its Apple-file and ELF checks pass), and the image
 set's `encoder=auto` now applies (it was dropped before). **Not yet
 run on the phone** ("On the phone", below): that is the next step.
 
@@ -22,7 +22,8 @@ encoder bridge, one module per C file, log lines byte for byte. The test counts 
 cd runtime
 cargo test -p oneencoder    # the stand-in's 16 streams (tests/standin.rs, and tests/decode.sh: ffmpeg decodes all 16 to
                             # the picture given; skipped with a line without ffmpeg), the device through the helper
-                            # process and in-process (tests/encoder.rs), MediaCodec's session logic against a fake codec,
+                            # process and in-process (tests/encoder.rs), decoder (tests/decoder.rs), hung-helper and
+                            # interrupt/wake tests, MediaCodec's session logic against a fake codec,
                             # the NDK's numbers (tests/headers.rs)
 ./build.sh STAGE            # STAGE/bin/oneios-encoder and STAGE/bin/encctl (dynamic), with the rest of the runtime
 cargo build --release --target aarch64-linux-android -p oneencoder --bins   # the two alone
@@ -33,12 +34,12 @@ cargo build --release --target aarch64-linux-android -p oneencoder --bins   # th
 | Module | What |
 |---|---|
 | `proto.rs` | the wire layout of the `droidvm,virtio-media` device: the commandq (OPEN/CLOSE/IOCTL/MMAP), the eventq (DQBUF/EVENT), and the V4L2 structs (`v4l2_buffer`, `v4l2_format`) as UniXNU-droidvm's `DroidVMVirtioMedia.c`/`DroidVMVTHost.cpp` read them (the C's `media_proto.h`; no C side any more: checked by `tests/encoder.rs`'s round trips) |
-| `media_device.rs` | xnuhost's stateful V4L2 **encoder** device (and decoder, 2026-11-24: "The decoder") on `xh_core::virtio` (`create`, `stats`): OUTPUT = tightly packed NV12 or P010 (2026-11-23), CAPTURE = HEVC/H.264 Annex-B. Each guest session gets a slice of the media pool (`media-host-pool`); a worker thread turns coded access units into CAPTURE DQBUF events. Linked statically into xnuhost |
+| `media_device.rs`, `link.rs`, `switches.rs` | xnuhost's stateful V4L2 **encoder** device (and decoder, 2026-11-24: "The decoder") on `xh_core::virtio` (`create`, `stats`): OUTPUT = tightly packed NV12 or P010 (2026-11-23), CAPTURE = HEVC/H.264 Annex-B (decoder: VP9/AV1 too). Each guest session gets a slice of the media pool (`media-host-pool`); a worker thread turns coded access units into CAPTURE DQBUF events. Linked statically into xnuhost. `link.rs` = the device↔helper socket (v3); `switches.rs` = the encoder/decoder switch set |
 | `backend.rs` | the backend interface (`open`/`feed`/`drain`/`poll`/`close`) as the `Backend` and `Session` traits (the C's `encoder.h`); since 2026-11-23 `open` takes the input format (NV12 or P010), a session says its `Coding` (8-bit, Main10, 10-bit as 8-bit), and `prepare` (a guest's virtio-media OPEN) lets the helper backend start its helper early |
 | `backend_helper.rs` | the device-side backend that runs the real encoder in the **oneios-encoder helper process** (`HelperBackend::new`; xnuhost is static; MediaCodec is a shared library, as for the camera and audio helpers). Spawns the helper, multiplexes sessions over a UNIX socket (`link.rs`, the C's `encoder_link.h`), buffers coded AUs for `poll()`. **Never waits for the helper without a limit** (a vCPU calls it): the HELLO and each write 1 s, an open's reply `OPEN_MS` (2.5 s; `HelperBackend::with_open_ms` for another); a helper that misses one is killed (`encoder: the helper (pid N) did not answer an open in 2500 ms (state S, waiting in W): killed (1 of 2); the next open starts a new one`), the next open starts a new one, twice a session at most (then `encoder: the helper hung 2 times: no more helpers this session ...`, once); `backend_helper::stop()` (xnuhost's stop; `HelperBackend::stop` for one backend) kills it without waiting. Session ids are never reused. `ONEIOS_ENCODER_STUB_HANG_OPEN=1` in the helper's environment makes the stand-in's open hang (`tests/hung_helper.rs`) |
 | `helper.rs` → `bin/oneios-encoder.rs` → `oneios-encoder` | the helper: reads the device's messages, runs the backend, streams the bitstream back. Dynamic. Since 2026-11-23 it starts its binder threads, warms MediaCodec up, and names a slow open's MediaCodec call ("10-bit pictures and the helper's open", below). Since 2026-11-28 `spawn_with_fd3` clears xnuhost's blocked `SIGRTMIN..=SIGRTMIN+3` mask before exec, `warm_up()` isolates its thread from the main thread's global `OPEN_STEP` watchdog state, `register_missing_binder_stubs()` registers lightweight `libbinder_ndk` stubs for `package_native` and `vendor.samsung.frameworks.codecsolution.ISehCodecSolution/default` ONLY when absent (`system_server` stopped in `session-mode=takeover`, preventing 149 s `ServiceManagerCppClient` waits in `AMediaCodec_configure`/`AMediaCodec_start`; live One UI services are never touched and stubs vanish when the helper exits), `backend_ndk::format()` omits zero `width`/`height` so `encctl caps` finds vendor codecs, and `encctl`/`oneios-encoder` flush and exit via `libc::_exit()` on Android to bypass Samsung Android 16 `libmediandk.so`'s Scudo heap corruption inside `std::vector<AMediaCodecInfo>::~vector()` during `__cxa_finalize` |
 | `backend_ndk.rs` | the real backend: the NDK's `AMediaCodec` (`video/hevc` → Codec2 `c2.qti.hevc.encoder`, `video/avc`) behind a `Codec` trait, NV12 ByteBuffer input (P010 with HEVC Main10, 2026-11-23), placed by the codec's own stride and slice height, Annex-B output. Keeps still-image HEIC settings (one keyframe, CQ 90) for default HEVC, and switches to VBR/CBR + inter-frame GOP + `"prepend-sps-pps-to-idr-frames" = 1` + `"low-latency" = 1` + `"max-bframes" = 0` for streaming video (H.264 or explicit V4L2 bitrate/GOP/fps controls), plus `AMediaCodec_setParameters` for `force_key` (`"request-sync" = 1`) and dynamic `"video-bitrate"`. With Android 16's codec store (API 36, dlsym): the vendor encoder by name, its smallest size and alignment (`caps`). Both the `samsung` and `treble` hardware backends use this same path |
-| `backend_stub.rs` | the **stand-in encoder** (`StubBackend`) for a host with no MediaCodec (below). In the library too: xnuhost runs it in its own process on the PC |
+| `backend_stub.rs` | the **stand-in encoder** (`StubBackend`) for a host with no MediaCodec (below). In the library too: xnuhost runs it in its own process on the PC; `ONEIOS_ENCODER_STUB` set forces it on Android too (`helper.rs`) |
 | `encctl.rs` → `bin/encctl.rs` → `encctl` | the phone test: the whole host path in one process (direct MediaCodec, no helper), encoding a test pattern as root (`hevc10`: a P010 one), and `encctl caps` (the encoders' sizes and Main10); on a host the same path with the stand-in; and the in-process guest `Guest` the device test drives |
 | `tests/standin.rs`, `tests/standin_reader/`, `tests/decode.sh` | the stand-in's tests (below; the C's `test_standin.c`, `standin_reader.h`) |
 | `tests/encoder.rs` | the device's test (below; the C's `test_encoder.c`) |
@@ -89,10 +90,8 @@ The first host test's guest was written beside the device. Read against the real
    an error at every poll (1000 a second) for as long as the session lived. It is dropped and counted once.
 
 And the worker's polling: it asked the backend every 20 ms for ever (50 wake-ups a second with nobody using the
-device) and every millisecond while a session was open. Now: every millisecond for 2 s after the guest's last command
-or the backend's last frame, every 50 ms while a session is open and quiet, and **not at all with no session**: it
-sleeps until a command or a kick. Since 2026-11-25 the 1 ms looks are gone too for the helper and the stand-in: "The
-worker waits for the encoder" below.
+device) and every millisecond while a session was open. (Superseded 2026-11-25 — see "The worker waits for the
+encoder" below: idle/sleep waits replace the 1 ms looks for the helper and the stand-in.)
 
 **Tested [F]:** `test_encoder` (C, 214 checks; now `cargo test -p oneencoder --test encoder`, the same cases): the device driven over xnuhost's real transport (`xh_core::virtio`; the C's `virtio.c`) by a guest of
 plain memory that now does MMAP, CLOSE and ENUM_FMT **as `DroidVMVirtioMedia.c` does** (the place in the pool with
@@ -112,13 +111,13 @@ assembly); the PC boot runs its start-up check (OPEN, ENUM_FMT, CLOSE), and a se
 
 ## Into xnuhost
 
-The crate links into xnuhost (static). `runtime/xnuhost/src/session/bridges.rs` carves the media pool (after the GPU pool, inside the 64 MiB
-the hosted kernel lets a task map, `0024-gpu-pool.patch`), creates the device, and publishes `/arm-io/virtio-media-0`
+The crate links into xnuhost (static). `runtime/xnuhost/src/session/board.rs` carves the media pool (after the GPU pool, inside the 64 MiB
+the hosted kernel lets a task map, `0024-gpu-pool.patch`); bridges creates the device and the loader publishes `/arm-io/virtio-media-0`
 with `media-host-pool`; it adds `droidvm-vt-paravirt=1` to the guest's boot arguments when the device exists.
 
 | `encoder=` | What |
 |---|---|
-| `off` | the default (until a phone session proves it): no pool, no device |
+| `off` | the bare default (no device row): no pool, no device. The shipped Galaxy host rows default `auto` |
 | `auto` | in a session (the bridges on): the phone's MediaCodec through `bin/oneios-encoder` (`encoder: on: mediacodec-helper backend, ...`; `encoder: off: no bin/oneios-encoder ...` when the helper is not in the runtime). With the bridges off (a PC boot, `--mode bench`): the stand-in inside xnuhost (`encoder: on: stand-in backend, ...` and `encoder: the stand-in encoder (encoder=auto with the bridges off: no phone): ...`) |
 | `sim` | the stand-in always, also in a session (`encoder: the stand-in encoder (encoder=sim): ...`): iOS gets a hardware encoder whose pictures have few levels |
 
@@ -151,10 +150,10 @@ adb pull /data/local/tmp/enc.hevc && ffmpeg -i enc.hevc -frames:v 1 enc.png   # 
 `encctl` encodes one NV12 test pattern and prints, on a pass: each access unit's size, its buffer's size and the types
 of its NAL units (`encctl: AU 1234 bytes of a 98304-byte buffer, NAL types 32, 33, 34, 19 (keyframe)`; MediaCodec may
 give the parameter sets as a unit of their own first), and `encctl: hevc 256x256: N access unit(s), M bytes, keyframe
-present; ok`. `error:` lines say which step failed (`S_FMT`, `no output buffer`, `MMAP: ... is not in the pool`, or
+present, coded {...}; ok`. `error:` lines say which step failed (`S_FMT`, `no output buffer`, `MMAP: ... is not in the pool`, or
 `N access units, ... key 0`: MediaCodec refused NV12 ByteBuffer input — then try `encctl` with a larger size, since
 `c2.qti` encoders have a 96x96 minimum). It is harmless beside One UI (it opens its own MediaCodec instance; it
-touches nothing of One UI's). It has not been run on the phone yet, nor have the device library and the helper.
+touches nothing of One UI's). (The decoder was run on the phone 2026-12-03, below; the encoder path has not.)
 
 From a staged runtime (`oneios-tool phone stage runtime DIR` of a runtime package that has them; the CLI has no
 `encctl` command, so this is adb):
@@ -164,8 +163,9 @@ adb shell su -c 'cd /data/local/tmp/oneios/runtime/bin && ./encctl hevc'
 adb shell su -c 'cd /data/local/tmp/oneios/runtime/bin && ./encctl h264 640 480'
 ```
 
-Then a session with `encoder=auto`. The OneOS app passes no `--set encoder=`, so the setting goes into the staged
-image set: add the line `encoder=auto` to the phone's `image/overlay/userland/xnuhost.conf` (keep its other lines,
+Then a session with `encoder=auto`. The OneOS app passes no `--set encoder=`; the shipped Galaxy host rows
+default it (above), so the image line is only needed where no row applies. Where needed, add `encoder=auto`
+to the phone's `image/overlay/userland/xnuhost.conf` (keep its other lines,
 `scale=` and `pen=` among them) and stage that file with the new `kernel.kc` and `kernel.kc.hashes`, at their paths in
 one folder, by `oneios-tool phone manifest DIR --stage` (the manifest lists the file, so it must be staged with its
 new entry). Until 2026-11-22 xnuhost read `encoder=` of the image set and then dropped it (the C's `runtime/xnuhost/src/config.c`,
@@ -185,7 +185,7 @@ open").
 
 - **P010 [F, host-tested]:** the device takes `V4L2_PIX_FMT_P010` on OUTPUT (ENUM_FMT index 1; S_FMT answers
   bytesperline 2 W and sizeimage 3 W H; REQBUFS sizes its buffers so; any other format EINVAL). `Backend::open` gets
-  the input format; the helper link carries it (link version 2: the OPEN's payload, the OPEN_REPLY's `b` = the
+  the input format; the helper link carries it (link version 3, the OPEN's payload kept from v2; the OPEN_REPLY's `b` = the
   session's `Coding`).
 - **MediaCodec [I: not run on the phone]:** a P010 HEVC session is configured with `COLOR_FormatYUVP010` (54) and
   `HEVCProfileMain10` (2), at constant quality, then at a bit rate; if both are refused (or Android 16's codec store
@@ -428,7 +428,7 @@ adb shell su -c 'cd /data/local/tmp/oneios/runtime/bin && ./encctl decode /data/
 adb pull /data/local/tmp/t.nv12 && ffmpeg -f rawvideo -pix_fmt nv12 -s 1920x1080 -i t.nv12 -frames:v 1 t.png
 ```
 
-A pass prints the decoder's name and its open time (`encctl: decoder: VP9 1920x1080: c2.qti.vp9.decoder, opened in
+A pass prints the decoder kind and its open time (`encctl: decoder: VP9 1920x1080, opened in
 N ms`), MediaCodec's output format, and `encctl: decode ...: 120 of 120 frames decoded in S s (N a second), pictures
 1920x1080 at a stride of S, decode time avg A ms, dropped 0; ok`. The CLI has no `encctl` command: this is adb.
 
