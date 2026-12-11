@@ -16,17 +16,17 @@ frame with 10 pt corners, inset 8 pt from the window's right/bottom edges (top 1
 
 - **Title bar:** sidebar toggle, the connected phone's **mode badge** (one colour per mode everywhere: green
   `Treble Boot (iOS)` when `ro.oneios.treble.standalone=1`, blue `Samsung / OneOS`, purple `Treble / Android One`
-  while Android runs, amber `Fastboot`), its xnuhost PID or "xnuhost idle", then the command palette, console and
+  while Android runs, amber `Fastboot Mode`), its xnuhost PID or "xnuhost idle", then the command palette, console and
   appearance buttons.
 - **Sidebar:** the five pages as 28 pt rows (their `Ctrl` keycaps fade in on hover, a green dot marks a live log
   stream), the connected devices (click to make one active, Rescan beside the heading), and the repo path.
-- **Pages** (one 48 pt header each, with breadcrumbs and the page's actions):
+- **Pages** (one 48 pt header each, with breadcrumbs and the page's actions; the Logs page header has no breadcrumbs — two bars, files + viewer):
   1. **Home:** a card that says, in one sentence, what the phone is doing and what to press next, with that action as
      the one prominent button (Switch to iOS, Follow live xnuhost.log, Run hardware probe, ...); the phone's serial,
      SoC, slot, root and log count; the Samsung and Treble workflows as steps; the newest phone and saved logs.
   2. **Samsung / OneOS:** Switch to iOS (optional `--version-code`), Return to One UI, status, checksums, image check,
      display restart and `phone pull-log`; `phone stage runtime|runtime-asis` and `phone manifest DIR --stage`;
-     `oneios-tool app install|stage-scripts|version|doctor`; the `xnuhost.conf` switch table (`phone conf
+     `oneios-tool app install|stage-scripts|version|doctor`; the System apps section (`phone system-apps prepare-upgrade|restore|clear`); the `xnuhost.conf` switch table (`phone conf
      show|set|unset|clear` and `oneios-tool switches --json`), filterable, one click per value.
   3. **Treble / Android One:** a live card (mode, slot, xnuhost) with telemetry, follow and pull; then four numbered
      steps: hardware probe (`phone hw`, `bridgectl treble`, `a64 selftest`), the non-PAC A64 table (`a64 lower`, stage
@@ -45,7 +45,7 @@ frame with 10 pt corners, inset 8 pt from the window's right/bottom edges (top 1
      and line counts, Save snapshot, **Copy selected / Copy shown / Copy all** and **Bug report** (Markdown, copied);
      search and the filter chips (All, Errors, GPU, Display, CPU/Perf, Non-PAC, Input) with live counts; Follow; the
      analyzers (`oneios-tool log summary|timeline|gpu|cpu|display|perf|stacks|panic`, and `phone pull-log` plus
-     `Live iOS log` via `phone pull-log --live` and `ioslog health|keyboard|haptics`); a click selects a line, Shift+click a range.
+     `Live iOS log` via `phone log --file ioslog --follow` (the GUI pull-log builder has no `--live`) and `ioslog health|keyboard|haptics`); a click selects a line, Shift+click a range.
 - **Console drawer** (`Ctrl+J`): the phone/hub command's or the build's output, with Stop, Copy and Clear.
 - **Notifications** stack at the bottom right and go by themselves (errors stay longer).
 
@@ -122,7 +122,7 @@ right-click, Open.
 | `src/device.rs` | ADB / Fastboot detection and classification, live `pidof xnuhost`, the phone's log inventory |
 | `src/commands.rs` | Every `oneios-tool` / script invocation, live `phone log --follow`, the direct fallback and `dmesg` |
 | `src/logs.rs` | Log classification, `LogView`, file loading, pulls, snapshots, the Markdown bug report |
-| `src/conf.rs`, `src/paths.rs`, `src/runner.rs` | `xnuhost.conf` parsing, repo paths and `HOSTED_OUT` validation, the streaming runner with cancel |
+| `src/conf.rs`, `src/paths.rs`, `src/runner.rs` | `xnuhost.conf` parsing, repo paths, the streaming runner with cancel (`HOSTED_OUT` validation is in `src/commands.rs`) |
 | `src/ui/mod.rs` | State, worker messages, `poll`, shortcuts, actions |
 | `src/ui/pal.rs`, `src/ui/widgets.rs` | OpenCode's tokens and components (adapted, see below) |
 | `src/ui/shell.rs` | Window, title bar, sidebar, frame, drawer, toasts, command palette |
