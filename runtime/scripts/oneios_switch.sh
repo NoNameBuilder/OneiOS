@@ -2,9 +2,13 @@
 # The OneiOS session: One UI's framework stops and xnuhost (XNU as a process,
 # from the OneiOS runtime package) starts with the staged iOS image set.
 # docs/oneios.md; the contract with xnuhost is OneiOS's oneos/interface.md
-# (session ABI 1). Modelled on oneos_switch.sh: every refusal comes before the
-# first change, One UI's zygote is stopped and kept stopped, and the way back
-# (oneios_return.sh: in place, else a reboot) is armed before the stop.
+# (session ABI 1). Modelled on oneos_switch.sh: the preflight refusals come
+# before the first change. The session folder and baseline are then set up and
+# the helpers started; only once the way back (oneios_return.sh: in place,
+# else a reboot) is armed does the switch stop One UI's zygote, which the stop
+# loop then keeps stopped. A failed arming ends the switch (exit 4) with One
+# UI still running; a few refuse() calls after the folder setup can still end
+# it before the stop, leaving that folder behind.
 #
 #   oneios_switch.sh            the session (preflight, stop, start xnuhost)
 #   oneios_switch.sh --check    the preflight only; changes nothing
@@ -15,47 +19,70 @@
 #   oneios_switch.sh --feed     (internal) Samsung's software watchdog feeder
 #   oneios_switch.sh --stop-loop X (internal) keeps One UI's zygote (and the takeover's stops) stopped; X: xnuhost, for --prop-wait
 #   oneios_switch.sh --bootui   (internal) the boot screen's stage line, from xnuhost's log
-#   oneios_switch.sh --usb-watch (internal) keeps adb on the USB gadget through the session
+#   oneios_switch.sh --usb-watch (internal) keeps adb on the USB gadget through the session (exits at once with USB debugging off; the repair-off snapshot is taken at start)
 #   oneios_switch.sh --cpu-cap  (internal) the Android takeover's CPU cap (session-mode=takeover only)
+#   oneios_switch.sh --mode-check (internal) the session-mode pick and takeover checks only (prints MODE OK)
+#   oneios_switch.sh --clocks-save|--clocks-tops (internal) save One UI's clock caps / write the session clock range
+#   oneios_switch.sh --usb-save (internal) save One UI's USB gadget baseline
+#   oneios_switch.sh --takeover-memory (internal) the takeover's cache/zram/swappiness steps
 #   oneios_switch.sh --takeover-stops (tests only) the Android takeover's stops against a fake phone
 #
 # The session mode (docs/oneios.md, "Android takeover"; OneiOS's oneos/interface.md 4a): session-mode=hosted, the
-# default, is the session below exactly as it was. session-mode=takeover (the app's toggle, or the image's
-# xnuhost.conf) is the opt-in Android takeover: xnuhost takes the phone's touchscreen for iOS alone (never a key
-# device), the switch stops the services of zygote's restart list that no bridge uses (takeover-stops=, recorded in
-# control/base/stopped; the stop loop keeps them stopped, the return starts them again), and a CPU cap of the
-# switch's own combines reversible case-temperature and battery-temperature caps; only a battery limit asks for a
-# return to One UI. The return writes One UI's values back, as for every session. The way back is the same: the chord
-# and the return in place first, a restart into One UI only when the in-place return cannot put One UI back.
+# default, is the session below exactly as it was, with session-mode=hosted recorded for xnuhost.
+# session-mode=takeover (the app's toggle, or the image's xnuhost.conf) is the opt-in Android takeover: xnuhost
+# takes the phone's touchscreen for iOS alone (never a key device), the switch stops the services of zygote's
+# restart list that no bridge uses (takeover-stops=, recorded in control/base/stopped; the stop loop keeps them
+# and bootanim stopped, the return starts the recorded ones again; with display=drm it also stops surfaceflinger
+# and the composer service, which are not recorded and come back through the return's display path), runs the
+# takeover memory steps when configured (cache drop and zram compact, swappiness saved and set), and a CPU cap
+# of the switch's own combines reversible case-temperature (where the phone's policy enables it) and
+# battery-temperature caps; only a battery limit asks for a return to One UI. The return writes One UI's values
+# back, as for every session. The way back is the same: the chord and the return in place first, a restart into
+# One UI only when the in-place return cannot put One UI back.
 #
 # What a session never touches: One UI's /data beyond $STAGE (xnuhost's mount
 # namespace has the stage bound over /data), vold, keystore2, gatekeeper,
 # weaver, the lock-screen files, SELinux's mode, persist.* properties.
-# What it changes, all undone by oneios_return.sh or a reboot: One UI's zygote
-# (and zygote_secondary) stopped, the kernel wakelock oneios_session, Samsung's
-# software watchdog closed and fed, the cgroup oneios_session (xnuhost's own),
-# OneOS's boot screen on a surfaceflinger layer until the guest's first frame,
-# and, with USB debugging on, the USB watcher's repairs (sys.usb.config, adbd
-# and the gadget's UDC, each only back to One UI's own value).
+# What a session changes, undone by oneios_return.sh or a reboot: One UI's zygote
+# (and zygote_secondary) stopped and kept stopped by the stop loop (with bootanim
+# and, in the takeover, the recorded stops), system_server killed with SIGKILL
+# if it is still there 10 s after the zygote stop, the clock caps saved and the
+# session range written (the return restores One UI's), shmem_enabled set to
+# advise where the switch saves its old value first, the kernel wakelock
+# oneios_session, Samsung's software watchdog closed and fed, the cgroup
+# oneios_session (xnuhost's own), the takeover's cache/swappiness steps when
+# configured, OneOS's boot screen on a surfaceflinger layer until the guest's
+# first frame (its log is per-session), and, with USB debugging on, the USB
+# watcher's repairs back to One UI's own values (sys.usb.config again, adbd
+# started, the UDC written with One UI's controller where one was recorded;
+# the re-arm writes configfs none first).
 #
 # The ways back to One UI, none of which needs anything from the guest
 # (docs/oneios.md, "Getting back to One UI"):
 #   1  Volume Up + Volume Down held 3 s: one reader per key device (--keys) and
 #      a poll of the keys' state (--keys-poll) that a grab cannot starve.
-#   2  the watcher (--watch): on a request, when xnuhost ends, when the guest
-#      never reports ready. If it does not act on the keys, the key readers
-#      start the return themselves.
+#   2  the watcher (--watch): on a request, when xnuhost ends, when the switch
+#      ended without starting xnuhost (60 s), when the switch reports it ended,
+#      or when the guest never reports ready. If it does not act on the keys,
+#      the key readers start the return themselves.
 #   3  oneios_return.sh: in place, a reboot on any doubt, and a reboot by its
 #      own guard if it does not finish.
 #   4  Power + Volume Down held: the phone's own forced restart, below all of this.
+#
+# Exit codes: 2 refuse() (preflight and the test-only guards), 3 usage, missing
+# internal arguments, or ONEIOS_TEST_ROOT as root, 4 the way back could not be
+# armed, 70 --inner could not write xnuhost's pid file (and die_inner). 1 is
+# used only by the hard-reboot terminal path and a failed boot_status.sh source.
 
 # Tests (OneiosScriptTest) set ONEIOS_TEST_ROOT to a folder that stands for /:
-# then only the stage checks run, never as root, and no session is started.
-# The watcher and the key readers (--watch, --keys, --keys-poll) can be run
-# there by themselves: against that folder's proc, sys and stage, with its
-# bin/ first on PATH (stand-ins for getevent, getprop, setprop, ...), and with
-# its bin/kill and bin/sleep in place of the shell's, so a test never signals
-# a real process.
+# for the session and --check paths then only the stage checks run, never as
+# root (exit 3), and no session is started. Most internal verbs bypass those
+# stage checks and run their function directly; --inner and --feed refuse
+# under a test root. The watcher and the key readers (--watch, --keys,
+# --keys-poll) can be run there by themselves: against that folder's proc, sys
+# and stage, with its bin/ first on PATH (stand-ins for getevent, getprop,
+# setprop, ...), and with its bin/kill and bin/sleep in place of the shell's,
+# so a test never signals a real process.
 T="${ONEIOS_TEST_ROOT:-}"
 if [ -n "$T" ]; then
     [ "$(id -u)" != 0 ] || { echo "PREFLIGHT REFUSED: ONEIOS_TEST_ROOT is for tests, never as root"; exit 3; }
@@ -88,7 +115,7 @@ OWNER=0
 
 refuse() {
     echo "PREFLIGHT REFUSED: $*"
-    echo "Nothing on the phone was changed; One UI keeps running."
+    echo "One UI keeps running."
     exit 2
 }
 # Owned by root and writable by root only (stat %A: group w is the 6th
@@ -562,14 +589,16 @@ check_list() {
 # on every path that stopped One UI, a killed xnuhost's too. The kernel's thermal
 # zones, trips and cooling devices are never written: they, LMh and xnuhost's own
 # thermal step (OneiOS runtime/bridges/thermal) cap the session. Nothing under
-# /sys/power.
+# /sys/power is written except the oneios_session wake_lock the helpers hold.
 # clocks-top= (OneiOS runtime/xnuhost: xnuhost.conf, else the phone's host row, else hardware), read from
 # xnuhost --host-info:
 #   hardware: One UI's CPU caps are lifted to the hardware's top for the session (every phone before 2026-12-08);
-#   oneui: each policy's scaling_max_freq and Samsung's cpufreq_max_limit stay at One UI's values at the switch (the
-#   S25 Ultra's row: issue 121's v0.1.64 sessions ran its prime pair at 4.47 GHz where One UI held 3.28, the case to
-#   55.7 C). The floors (scaling_min_freq, cpufreq_min_limit) and the GPU are lifted in both. The Android takeover's
-#   cell cap scales from what is written here (its top: the third column of control/base/clocks).
+#   oneui: each policy's scaling_max_freq keeps One UI's ceiling, bounded below by 60% of the hardware top and
+#   never above it (the S25 Ultra's row: issue 121's v0.1.64 sessions ran its prime pair at 4.47 GHz where One UI
+#   held 3.28, the case to 55.7 C); Samsung's cpufreq_max_limit is released (-1) when under 60% of the fastest
+#   cluster's top, else kept. The floors (scaling_min_freq, cpufreq_min_limit) and the GPU are lifted in both.
+#   The Android takeover's cell cap scales from what is written here (its top: the third column of
+#   control/base/clocks).
 CLOCKS_TOP=hardware
 clocks_top_pick() { # <xnuhost to ask>
     ci=$("$1" --host-info $(for f in "$STAGE/image/xnuhost.conf" "$STAGE/image/overlay/userland/xnuhost.conf" "$STAGE/config/xnuhost.conf"; do [ -f "$f" ] && echo "--config $f"; done) 2>/dev/null </dev/null | grep -m1 '^host-info: ')
@@ -862,7 +891,7 @@ takeover_checks() { # <xnuhost to ask>
     [ $n -gt 0 ] || refuse "session-mode=takeover (from $SMODE_FROM): no CPU policy for its CPU cap (/sys/devices/system/cpu/cpufreq/policy*)"
     [ -r "$T/sys/class/power_supply/battery/temp" ] ||
         refuse "session-mode=takeover (from $SMODE_FROM): the battery-cell temperature, the CPU cap's battery-safety input, is not readable"
-    echo "Session mode: Android takeover (session-mode=takeover, from $SMODE_FROM; ${info#host-info: }): iOS gets the touchscreen alone; Android's services stopped for the session: ${TSTOPS:-none} (from $TSTOPS_FROM); battery CPU cap at 50/52/55 C with case policy logged by the watcher (only battery level 3 asks for return); the way back as in every session"
+    echo "Session mode: Android takeover (session-mode=takeover, from $SMODE_FROM; ${info#host-info: }): iOS gets the touchscreen alone; Android's services stopped for the session: ${TSTOPS:-none} (from $TSTOPS_FROM); battery CPU cap at 50/52/55 C (case policy logged by the CPU cap where enabled; only battery level 3 asks for return); the way back as in every session"
 }
 
 # The Android takeover's CPU cap (--cpu-cap) uses two independent readings in tenths of a degree C. The case sensor
@@ -988,7 +1017,8 @@ case "$MODE" in
     --cpu-cap)
         # The Android takeover's CPU cap ("THE SESSION MODE" above), started by the switch once system_server is
         # gone and the hardware's range is written (clocks_tops), in init's mount namespace, outside xnuhost's
-        # cgroup; not the way back, so not out_of_the_way: no OOM score of its own, no renice. Every CAP_EVERY
+        # cgroup; not the way back, so it does not call out_of_the_way itself, but it inherits the switch
+        # shell's -1000 OOM score (set at [1/5]) and is never reset; no renice of its own. Every CAP_EVERY
         # seconds it reads two named files with the shell's own read (no process per reading), and writes only
         # when either sensor's level changes. It ends with the session (a state that is not starting or running), on
         # control/cpu-cap.off, and when the return kills it; the return writes One UI's values back after it is
@@ -1128,7 +1158,8 @@ case "$MODE" in
         # then One UI's: init or the HAL binds it again; twice per debounced
         # plug-in at most, so a charger that never enumerates is left alone). Not
         # with USB debugging off at the switch. Ends on control/usb-watch.off, or
-        # when the session is over. Not the way back: nothing of the return waits
+        # when the session state is returning, returned or failed (a missing or
+        # other state keeps it running). Not the way back: nothing of the return waits
         # for it.
         echo $$ > "$CTL/usb-watch.pid"
         U="$CTL/base/usb"
@@ -1734,10 +1765,10 @@ case "$MODE" in
         # process: init's mount namespace, its own session (setsid), the root
         # cgroup, never the OOM killer's, so nothing the guest does can stop
         # or freeze it. It returns to One UI when: the switch did not get as
-        # far as starting xnuhost (60 s), xnuhost ended, a return was asked
+        # far as starting xnuhost (60 s), xnuhost ended, the switch reported it ended, a return was asked
         # ($SESSION/return.request: the volume keys, the guest, adb), or the
         # guest never said it is up ($SESSION/ready) within ONEIOS_RETURN_MAX
-        # seconds of its start (600; 0 = no limit).
+        # seconds of its start (600, invalid values count as 600; 0 = no limit).
         echo $$ > "$CTL/watcher.pid"
         out_of_the_way
         MAX="${ONEIOS_RETURN_MAX:-600}"
@@ -2061,8 +2092,9 @@ done
 echo oneios_session > /sys/power/wake_lock 2>/dev/null
 # One UI is stopped only with the way back in place: the watcher, a reader
 # for every key device and the poll running, the wakelock held. Otherwise this
-# is where the switch ends, with One UI untouched (the return only ends the
-# helpers: there is no stop mark yet).
+# is where the switch ends, with One UI still running (the stage folder, baseline
+# and helpers are already written/started; the return only ends the helpers: there
+# is no stop mark yet).
 n=0
 while [ $n -lt 25 ]; do
     [ -s "$CTL/watcher.pid" ] && [ "$(grep -c . "$CTL/keys/pids" 2>/dev/null)" = "$readers" ] && break
@@ -2079,7 +2111,7 @@ case " $(cat /sys/power/wake_lock 2>/dev/null) " in
     *) armed="${armed:+$armed, }the wakelock oneios_session is not held" ;;
 esac
 if [ -n "$armed" ]; then
-    echo "!!! The way back to One UI could not be armed ($armed): One UI was not stopped, nothing was changed"
+    echo "!!! The way back to One UI could not be armed ($armed): One UI was not stopped"
     echo failed > "$CTL/state"
     $SH "$STAGE/oneios_return.sh" switch-not-armed
     exit 4
@@ -2159,7 +2191,7 @@ kill -9 $(pidof zygote64) $(pidof zygote) 2>/dev/null
 rmdir "$CTL/stop.lock" 2>/dev/null
 # system_server is gone, so nothing of One UI writes the clock caps any more.
 clocks_tops
-# The Android takeover's CPU cap: case 45/47/50 C, battery 50/52/55 C; only battery level 3 asks for return.
+# The Android takeover's CPU cap: case 45/47/50 C where the phone's case policy is enabled (off on the S25 base unless opted in), battery 50/52/55 C; only battery level 3 asks for return.
 # Not a condition of the session: without it the session runs as a hosted one does (the kernel's trips, xnuhost's
 # thermal step); the return writes One UI's clocks back either way.
 if [ "$SMODE" = takeover ]; then
@@ -2247,8 +2279,8 @@ DH="$STAGE/runtime/bin/oneios-display"
 if [ "$SMODE" = takeover ] && [ "$DISPLAY_BACK" = drm ]; then
     echo "Display helper: skipped (display=drm in takeover; xnuhost is DRM master)"
 elif [ -f "$DH" ] && [ ! -L "$DH" ] && [ -x "$DH" ] && root_only "$DH"; then
-    # This session's log only: the boot screen's hand-off (display_up) reads its markers, and a
-    # "first frame posted" of an earlier session must not end this session's boot screen early.
+    # This session's log only: the boot screen's hand-off (display_up) reads its markers. ($CTL was
+    # remade at [1/5], so this move normally has nothing to move; it stays as a guard.)
     [ -f "$CTL/display.log" ] && mv -f "$CTL/display.log" "$CTL/display.log.1" 2>/dev/null
     "$BB" setsid "$DH" --session "$SESSION" --takeover --wait 60 </dev/null >>"$CTL/display.log" 2>&1 &
     DP=$!
@@ -2261,5 +2293,5 @@ else
 fi
 
 echo "=== [5/5] $(date +%T) Session running ==="
-echo "Auto-return to One UI: when xnuhost ends, on $SESSION/return.request, or without $SESSION/ready after ${ONEIOS_RETURN_MAX:-600}s"
+echo "Auto-return to One UI: when xnuhost ends, on $SESSION/return.request, or without $SESSION/ready within the watcher limit (ONEIOS_RETURN_MAX, default 600s; invalid values count as 600, 0 means no limit)"
 echo "=== ONEIOS SESSION LAUNCHED ==="
