@@ -1,44 +1,50 @@
 #!/bin/sh
-# Fetch the reference repos of docs/references.md into external/ (git-ignored; nothing is built from this script's
-# clones unless an owner's own script says so, and the kernel's four sources stay in kernel/pins.sh).
+# Fetch this script's own tables (below) into external/ (git-ignored; docs/references.md lists more repos than these
+# tables do, and the kernel's four sources stay in kernel/pins.sh; nothing is built from this script's clones unless
+# an owner's own script says so).
 # Usage: get-references.sh            fetch every missing repo of the main table
 #        get-references.sh -a         the main table and the extra one
 #        get-references.sh NAME...    fetch the named repos (either table)
 #        get-references.sh -l         list both tables and the on-disk state
 # A directory that already exists is never changed (-l says "differs" when it is not at the pin).
-# REF_DIR=... puts the clones in another folder. Each fetch is a shallow fetch of the pinned commit; if the
+# REF_DIR=... puts the clones in another folder (builders hardcode external/, so REF_DIR clones are invisible to
+# them). Each fetch is a shallow fetch of the pinned commit; if the
 # server refuses it, a shallow fetch of the branch. Source only: no firmware, no Apple files, no release assets.
 set -eu
 REPO=$(git -C "$(dirname "$0")" rev-parse --show-toplevel 2>/dev/null || (cd "$(dirname "$0")/../.." && pwd))
 DEST=${REF_DIR:-$REPO/external}
 
 # NAME URL COMMIT BRANCH
-# Main table: what the team builds on or reads while building (docs/references.md, "Use this for ...").
+# Main table: what the team builds on or reads while building (mostly docs/references.md, "Use this for ..." — a few
+# entries live in its section 3 instead, AdrenoPM4 appears only there, and ArmSmmu4K is not listed there at all).
 # virglrenderer     drm2kgsl: the msm-protocol server on /dev/kgsl-3d0 (src/drm/drm2kgsl/, MIT). GPU host side.
 # crosvm            the device side of every virtio device the guest's drivers speak (devices/src/virtio/). Reference.
 # NativeAdreno      the guest kernel's GPU user client, execbuf, memory and DroidVMVirtgpuABI.h, at the commit the
 #                   kernel base (Droid-VM-UniXNU 62d0b11) has as drivers/Adreno740.
 # AdrenoPM4, ArmSmmu4K  the two kits NativeAdreno's sources include (PM4 encoder, SMMU page-table types), at the kernel
-#                   base's kits/ submodule commits: for the compile check of kernel/patches/oneios-hosted/gpu.
+#                   base's kits/ submodule commits: linked into the hosted gpu archive (check-only only with
+#                   ONEIOS_GPU_ADRENO=0).
 # NativeMetal       the Metal plug-in (frontend, metal2vulkan bridge, Turnip glue), at the kernel base's drivers/AdrenoMetal.
 # metal2vulkan, mesa-droidvm  the Metal plug-in's translator and Turnip's source, at the pins of the kernel base's
-#                   scripts/data/gpu-metal-vulkan-inputs.json and adreno-compiler-inputs.json. userland/metal/build.sh
-#                   patches copies of them (patches/metal2vulkan, patches/mesa of Droid-VM-UniXNU); these stay as fetched.
+#                   scripts/data/gpu-metal-vulkan-inputs.json and adreno-compiler-inputs.json. oneios-tool/build_metal.rs
+#                   clones and patches staged copies of them (userland/metal/build.sh is a launcher); these stay as fetched.
 #                   metal2vulkan stays at 624bab3 (2026-11-23): upstream development replaced the runtime the bridge and its
 #                   51 patches are written for (5d725aeec); docs/gpu.md section 7, "metal2vulkan's upstream".
 #                   metal2vulkan-rt (userland/metal/rt): its pin, development 89fb42079, is fetched into this same clone by
-#                   userland/metal/rt/build.sh source (a worktree in out/m2v-rt/src); this table keeps 624bab3.
+#                   oneios-tool build_metal.rs (a worktree in out/m2v-rt/src; rt/build.sh is a launcher); this table keeps 624bab3.
 # NativeMobileDisplay  the IOMobileFramebuffer backend (GopFramebuffer fork), at the kernel base's drivers/GopFramebuffer.
 # NativeHidInput    UniXNU/ShengHidInput at the commit UniXNU-droidvm's ipados27 build-droidvm-hid-input.py pins (its
 #                   arm64e source): touch, buttons, keyboard HID. kernel/patches/oneios-hosted/hid compiles it.
 # IOHIDFamily       Apple's source of the family at the OS profile's tag (IOHIDFamily-2238.120.5): the public
 #                   IOHIDDevice.h that kernel/patches/oneios-hosted/hid/OriginalHidDeviceABI.h is reduced from. Read only.
-# ownervisor, applebox  the owner debug shell and tools of the guest (UniXNU-droidvm's feeds.toml pin; applebox head).
+# ownervisor, applebox  the owner debug shell and tools of the guest (ownervisor at UniXNU-droidvm's feeds.toml pin;
+#                   applebox's pin comes from docs/references.md, not feeds.toml).
 # droidvm-meta-repo PROGRESS.md, plans/ (IOS_DRM2KGSL_MIGRATION, IOS_VIRTIO_GPU_SURVEY, IPADOS27_BUMP), todo/: the
 #                   record of iPadOS 27 with Metal on an SM8650 / Adreno 750 phone.
 # macOS-DroidVM     docs/ (TODO-gpu, xnu-12377-port, reims-vgpu-vtpv-contract) and compat/ (Linux toolchain layer).
 # gunyah_host_mod   udmabuf for GKI 6.1 (drm2kgsl needs /dev/udmabuf) and the Gunyah host modules (docs/plan.md 8).
-# XnuPrelink        kernel/prelink/build.sh's matcher and fileset emitter (it prefers external/XnuPrelink to the kernel
+# XnuPrelink        the prelink steps' matcher fixtures/signature source (oneios-tool prelink does the steps now;
+#                   kernel/prelink/build.sh prefers external/XnuPrelink to the kernel
 #                   base's kits/XnuPrelink submodule at b74ed7c). Needed: from 2b7baca it retargets the `<stub>.original`
 #                   branches of the hosted kernel's archives (native_original_branches); b74ed7c leaves all 507 of them
 #                   pointing past the collection and the kernel panics at the GPU's start (phone, 2026-11-12).
@@ -50,7 +56,7 @@ DEST=${REF_DIR:-$REPO/external}
 #                   native context the Rust gpu3d_amdgpu is written from), userland/metal/amdgpu (the guest probe).
 # Apkeep            EFF's APK downloader (MIT): fetches Apple Music's APKs from APKPure (no account) for
 #                   oneios-tool image corefp-place --apk on the phone when Apple Music is not installed.
-#                   Built from source for the host and aarch64-linux-android (bin/apkeep in the runtime).
+#                   Its protocol is re-implemented in Rust (oneios-corefp fetch); no apkeep binary is built here.
 TABLE='
 virglrenderer        https://github.com/Droid-VM/virglrenderer.git        7e17c8e814e963912fc1e4e737137a31b5efa027 wip/hackintosh
 crosvm               https://github.com/Droid-VM/crosvm.git               f82707d2cbd8d1666cd11428157ddb45c4d61282 wip/hackintosh
@@ -73,8 +79,9 @@ Jesvi-iOS            https://github.com/jesvi-eulah/Jesvi-iOS.git         a13e40
 OneiOS-A56           https://github.com/Musicalista/OneiOS-A56.git        c83b9cae30207d8256cdbf1ad6bb4d81405df8cd main
 Apkeep               https://github.com/EFForg/apkeep.git                 3356f137e34b50c3ae198d23d09dd2aab8799310 v1.1.0
 '
-# Extra table (-a or by name): read-only references, nothing to build on.
-# UniXNU-shennong   Xiaomi 14 Pro (SM8650): the only public iPhone iOS 27.0.1 (24A446, iPhone17,1) OS profile. No licence.
+# Extra table (-a or by name): references, mostly read-only — but ios-redfin, ios-guacamole, UniXNU-sheng and
+# hakios-xnu-kernel have been ported or used (see their entries).
+# UniXNU-shennong   Xiaomi 14 Pro (SM8650): the only other public iPhone iOS 27.0.1 (24A446, iPhone17,1) OS profile. No licence.
 # UniXNU-houji      Xiaomi 14 (SM8650): bare-metal Adreno 750 command submission on iOS 16. Mixed licences.
 # hakios-sm8650     HakiOS device layer for the Xiaomi 14 Pro: the SM8650 facts (soc/). No licence.
 # UniXNU-sheng      package/WifiNet.cpp: the Apple80211 request layouts DroidVMWifi.inc follows; hal/ShengAudioPlugIn.c: the
@@ -85,7 +92,8 @@ Apkeep               https://github.com/EFForg/apkeep.git                 3356f1
 # Portsmith-iOS     the catalogue of every UniXNU / HakiOS / ios-sweet device port (ports/catalog/unixnu-devices.toml).
 # pixelios-kernel, pixelios-userland  PixOS-Project, iOS on the Pixel 6a (Mali via Panfrost), MIT: ideas for the A56 GPU port.
 # hakios-xnu-kernel oosexgang, the HakiOS XNU kernel: MIT for its own work, APSL-2.0 for what extends XNU (README
-#                   "Licence"; GitHub detects none). Ideas; Documentation/bluetooth.md read 2026-11-25.
+#                   "Licence"; GitHub detects none). Used for sapd's inject library at pin 507298ae (not this table's);
+#                   Documentation/bluetooth.md read 2026-11-25.
 # ios-redfin        DenialOfGravity, iOS 16.7.16 on the Pixel 5, MIT: phone/sensors/ (a Qualcomm SEE client over QRTR) and the
 #                   sensor and light sensor HID patches (docs/ports-2026-11-25-hw.md sections 1-2).
 # ios-guacamole     coreycusick, iOS 27.2 on the OnePlus 7 Pro, MIT: userland/camera/ (the capture plug-in and graph hooks that
