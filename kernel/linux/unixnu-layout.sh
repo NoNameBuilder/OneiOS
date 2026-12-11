@@ -1,15 +1,18 @@
 #!/bin/bash
-# Arrange out/toolchain (xnu-linux-toolchain: cctools-port, mig, iig, lzfse, tcsh, unifdef) the way UniXNU's Linux
-# kernel step expects its toolchain (scripts/unixnu/kernel.py linux_env, scripts/linux/setup-toolchain.py), in
-# out/toolchain/unixnu, without root and without building LLVM:
-#   llvm/bin/clang                       the host's clang (no __builtin_xnu_type_*: the series carries
-#                                        xnu-linux-toolchain's portable-kalloc-type-builtins.patch instead)
+# Arrange out/toolchain (XNU_LINUX_PREFIX relocates it; xnu-linux-toolchain: cctools-port, mig, iig, lzfse, tcsh,
+# unifdef) the way UniXNU's Linux kernel step expects its toolchain (scripts/unixnu/kernel.py linux_env,
+# scripts/linux/setup-toolchain.py), in out/toolchain/unixnu, without root and without building LLVM:
+#   llvm/bin/clang                       the host's clang (XNU_LINUX_CLANG overrides; no __builtin_xnu_type_*:
+#                                        the series carries the portable-kalloc-type-builtins.patch instead)
 #   CommandLineTools/usr/bin             cctools' ld64 and Mach-O tools, mig, UniXNU's shims (cc, codesign, gm4,
-#                                        install, plutil), our clang wrapper (arm64e), xnu-host-cc
+#                                        install, plutil), our clang wrapper (arm64e when the compile asks for it,
+#                                        arm64 otherwise), xnu-host-cc; CLT/bin/{dsymutil,clang++,tcsh,csh,unifdef}
 #   CommandLineTools/usr/libexec/migcom
 #   XcodeDefault.xctoolchain/usr/bin/iig the Python iig of xnu-linux-toolchain, with the two xnu-12377 fixes
 #                                        (`oneios-tool kernel iig-fix`: Rust, built when missing or stale)
-#   bin/lzfse, usrbin/{xcrun,plutil,codesign}  UniXNU's shims; build-linux.sh binds them into /usr/bin
+#   bin/lzfse, usrbin/{xcrun,plutil,codesign,csh}  UniXNU's shims; build-linux.sh binds them into /usr/bin when
+#                                        missing there (and runs directly when all are already present)
+#   hostbin/{unifdef,tcsh,csh,sw_vers}   prepended to PATH by the caller; CLT/include+lib carry the host headers
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 SRC=${XNU_LINUX_PREFIX:-$ROOT/out/toolchain}
@@ -21,9 +24,10 @@ DST=$SRC/unixnu
 # UNIXNU_LAYOUT_SRC: another UniXNU checkout to take the shims from (kernel/tests/host.sh uses a made-up one)
 UNIXNU=${UNIXNU_LAYOUT_SRC:-$ROOT/external/Droid-VM-UniXNU}
 [ -x "$SRC/cctools/bin/ld" ] && [ -x "$SRC/bin/migcom" ] || { echo "unixnu-layout: run kernel/linux/setup-toolchain.sh first" >&2; exit 1; }
-# Every input is checked before the old layout is removed: a missing one stops here and leaves the layout that worked
-# (YMGPwcca/OneiOS 5d5ed36b: on a clean checkout UniXNU was not fetched yet, and the layout was removed, then failed).
-# Run by hand on a clean checkout, the pin is fetched first (build-hosted.sh fetches it before it calls this).
+# The enumerated inputs are checked before the old layout is removed: a missing one stops here and leaves the layout
+# that worked (YMGPwcca/OneiOS 5d5ed36b: on a clean checkout UniXNU was not fetched yet, and the layout was removed,
+# then failed). The host clang, clang++, dsymutil, cctools/include and the oneios-tool build are not pre-checked.
+# Run by hand on a clean checkout, the pin is fetched first (the hosted build fetches it in hosted_build.rs).
 [ -n "${UNIXNU_LAYOUT_SRC:-}" ] || [ -d "$UNIXNU" ] || "$ROOT/kernel/fetch.sh" Droid-VM-UniXNU
 for need in "$UNIXNU"/scripts/linux/{cc,codesign,gm4,install,plutil,xcrun,setup-toolchain.py} "$ROOT/kernel/linux/clang-wrapper" \
     "$SRC"/bin/{tcsh,mig,iig,lzfse,unifdef} "$SRC/src/cctools-port/cctools/libmacho/.libs/libmacho.a" \
@@ -53,10 +57,12 @@ install -m755 "$SRC/bin/mig" "$CLT/bin/mig"
 ln -s "$SRC/bin/migcom" "$CLT/libexec/migcom"
 for tool in unifdef tcsh csh; do ln -s "$SRC/bin/$tool" "$CLT/bin/$tool"; done
 ln -s "$SRC/bin/lzfse" "$DST/bin/lzfse"
-# Host tools the driver looks for on PATH before it sets its own (unifdef, and csh for xnu's doconf).
+# Host tools for PATH (the driver looks up unifdef before setting its own PATH; csh here is for callers, doconf
+# itself uses its absolute /bin/csh shebang, bound by build-linux.sh).
 mkdir -p "$DST/hostbin"
 for tool in unifdef tcsh csh; do ln -s "$SRC/bin/$tool" "$DST/hostbin/$tool"; done
-# xnu's makefiles ask sw_vers for the host version (only to print it): the macOS release of this XNU.
+# xnu's makefiles ask sw_vers for the host version (it feeds -mmacosx-version-min, not only a print): 26.5, the
+# macOS release of this XNU (pins.sh MACOS_VERSION); the 25F71 build string has no source in this repository.
 printf '#!/bin/sh\ncase "${1:-}" in -productVersion) echo 26.5 ;; -buildVersion) echo 25F71 ;; *) printf "ProductName:\\tmacOS\\nProductVersion:\\t26.5\\n" ;; esac\n' > "$DST/hostbin/sw_vers"
 chmod +x "$DST/hostbin/sw_vers"
 # iig: a copy with the fixes iOSPlus10's scripts/laurel/ios26-iig-fix.py found for xnu-12377's .iig files
