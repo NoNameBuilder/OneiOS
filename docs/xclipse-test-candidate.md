@@ -1,4 +1,4 @@
-# Xclipse RadeonSI test candidate (A56 / A57)
+# Xclipse RadeonSI test candidate (A56; A57 only in its fork)
 
 The source change in [PR #155](https://github.com/akshaynexus/OneiOS/pull/155)
 removes stderr redirection from the Darwin RadeonSI startup path. The A57 fork
@@ -9,8 +9,10 @@ binaries, so swapping runtimes does not test #155's rebuilt code.
 
 Build on a machine with the repository's [iOS tooling](building.md) and
 the existing [Xclipse build prerequisites](a56-gpu.md). Use the linker stubs
-from **your local iOS 16.5 20F66 guest image**; the current hosted Adreno job is
-for iOS 27 and does not have those stubs. Do not upload the stubs, a shared
+from **your local iOS 16.5 20F66 guest image** (the script requires a local
+TBD path; the default hosted Adreno job targets iOS 27, though
+`metal-plugin.yml` can be dispatched for `iPhone10,3 20F66` and derives its
+stubs there). Do not upload the stubs, a shared
 cache, or an Apple image. From a clean checkout of the candidate commit:
 
 ~~~sh
@@ -25,8 +27,9 @@ source, uses the existing signing and Mach-O checks, and assembles a combined
 sidecar and matching CDHash list. The output includes the exact OneiOS commit,
 Mesa commit, #155 patch digest and a SHA-256 manifest. Verification checks
 target and file integrity; it is not a signature attestation or a phone test.
-CI runs a host-only fixture for those integrity checks; it does not build or
-sign the guest binaries.
+The integrity checks are host-only and local (no workflow references
+`build-test-candidate.sh`); CI does not build or sign these guest binaries
+(the Adreno and A55 Radeon jobs build their own plugs-ins separately).
 
 Use only on a matching **iPhone10,3 / 20F66** test install. Keep the known-good
 Metal/GL pair and its sidecar for rollback. Compare the same image, kernel and
