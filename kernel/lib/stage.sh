@@ -1,4 +1,4 @@
-# Sourced by build-linux.sh and build-macos.sh: the sources at their pins and the OneiOS layers staged into them.
+# Sourced by build-linux.sh, build-macos.sh and series-tree.sh: the sources at their pins and the OneiOS layers staged into them.
 # Needs ROOT. Sets UNIXNU (the checkout), DEVICE (the device repository), OS_PROFILE, UNIXNU_OUT_DIR, TREE.
 # shellcheck shell=bash
 . "$ROOT/kernel/pins.sh"
@@ -20,7 +20,7 @@ TREE=$UNIXNU_OUT_DIR/oneios/$OS_PROFILE/${CONFIG_NAME%_defconfig}/tree
 stage_sources() {
   "$ROOT/kernel/fetch.sh"
   # The kernel needs three of UniXNU's submodules. Its driver would check out all of them on every run (and stops when a
-  # submodule commit is not on its server yet, as AppleKeyStoreState's at this pin); kernel/patches/unixnu/0001 lets us
+  # submodule commit is not on its server yet); kernel/patches/unixnu/0001 lets us
   # keep the ones checked out here.
   git -C "$UNIXNU" submodule --quiet update --init --force -- drivers/ArmCpu drivers/ArmDTPlatform kits/XnuPrelink
   # The hosted kernel's software AES archive (kernel/patches/oneios-hosted/aes) compiles NativeAES from this one.
@@ -48,9 +48,10 @@ stage_sources() {
 }
 
 # stage_tool: oneios-tool (tools/oneios-tool) on PATH under that name. The board's archives are its commands
-# (`oneios-tool kernel gen NAME` in board.toml's [kernel] archives: UniXNU's driver runs an entry that is no script as
-# a command, in the build tree), and so is the build record (`oneios-tool kernel build-record`). The binary is built
-# first when it is missing or older than its sources (scripts/lib/oneios-tool.sh: cargo, Rust 1.95 or newer);
+# (`oneios-tool kernel gen NAME`: in the committed board.toml only `board` is listed — the hosted copy carries the
+# rest — and UniXNU's driver runs an entry that is no script as a command, in the build tree), and so is the build
+# record (`oneios-tool kernel build-record`). The binary is built first when it is missing or older than the lib's
+# freshness set (scripts/lib/oneios-tool.sh: cargo; Rust 1.95 or newer in practice, not checked by the script);
 # ONEIOS_TOOL=PATH names another one. PATH gets a link to it in the output root, so any binary's name will do.
 stage_tool() {
   . "$ROOT/scripts/lib/oneios-tool.sh"
