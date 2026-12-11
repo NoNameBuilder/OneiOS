@@ -158,11 +158,11 @@ Full documentation and keyboard shortcuts: [tools/oneios-gui/README.md](tools/on
 | Area | Current status | Details |
 |---|---|---|
 | **Camera preview** | Camera app opens to a black preview; capture bridge & Metal heap work still in progress | [docs/hardware.md](docs/hardware.md) §7 |
-| **App Store / Apple ID** | FairPlay bridge active & App Store launches; compat shims + activation guard in [PR #140](https://github.com/akshaynexus/OneiOS/pull/140) pending phone test | [docs/userland.md](docs/userland.md) |
+| **App Store / Apple ID** | FairPlay bridge active & App Store launches; compat shims + activation guard shipped in-tree (PR #140 merged; browsing/sign-in still unverified on phone) | [docs/userland.md](docs/userland.md) |
 | **Audio & Safari video** | Speaker, volume keys, and HEVC encode work; slight audio crackles and Safari YouTube preroll stalls still being tuned | [docs/hardware.md](docs/hardware.md) §6 |
 | **Motion sensors** | Auto-brightness & flashlight work; general motion sensors bridge is still WIP | [docs/hardware.md](docs/hardware.md) §7 |
 | **Galaxy A56 GPU (`AMFI`)** | Boots iOS 16.5 to Lock Screen/SpringBoard; `OneiOSRadeonGL` `AMFI ns25/0xdd` fix tracked in [#98](https://github.com/akshaynexus/OneiOS/issues/98) | [docs/a56.md](docs/a56.md) |
-| **Out of scope** | Face ID and Apple Wallet / Apple Pay are not planned; native cellular is in progress (Stage-2 IRadio built — real calls/SMS still need baseband emulation) | [docs/cellular.md](docs/cellular.md) |
+| **Out of scope** | Face ID and Apple Wallet / Apple Pay are not planned; native cellular backend built (guest baseband driver + QMUX→QRTR + SMS/call-audio routing, default-on in takeover for matched S24U/S25U/S26); live calls/SMS unvalidated | [docs/cellular.md](docs/cellular.md) |
 
 Resolved historical bringup issues and per-release test notes are tracked in [docs/releases.md](docs/releases.md) and [docs/hardware.md](docs/hardware.md).
 
@@ -232,4 +232,4 @@ OneiOS's own code is licensed under the **MIT License** ([LICENSE](LICENSE)). Th
 
 *OneiOS is an independent open-source project and is not affiliated with Apple Inc. or Samsung Electronics.*
 
-*perf-s24u-120fps (2026-12-03, not booted): native-120 fps opt-in switches built and host-tested for the S24 Ultra — `display-ack=send` (xnuhost conf: a direct frame's flush is answered at the send, the helper's copy beside the guest's next frame) and the `sheng-vsync-grid=1` boot-arg it stages with it (the vsync tick stays on its absolute 1/hz grid after a late fire); defaults untouched until the A/B phone boot (`frame:`/`touch:`/`thermal:` lines, oneios-display-report=10) — docs/switches.md "display-ack", docs/gpu.md "Frame pacing to 120 Hz".*
+*perf-s24u-120fps (2026-12-03, not booted): native-120 fps opt-in switches built and host-tested for the S24 Ultra — `display-ack=send` (xnuhost conf: a direct frame's flush is answered at the send, the helper's copy beside the guest's next frame) and the `sheng-vsync-grid=1` boot-arg it stages with it (the vsync tick stays on its absolute 1/hz grid after a late fire); generic default still `done`, but S24/S25/S26 host rows now select `send` by default (`frame:`/`touch:`/`thermal:` lines, oneios-display-report=10) — docs/switches.md "display-ack", docs/gpu.md "Frame pacing to 120 Hz".*
