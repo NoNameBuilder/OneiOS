@@ -7,6 +7,7 @@
 #                                         the phone boots iOS 27.2.1; a kernel or plug-in built for another build on a
 #                                         27.0.1 image crash-looped backboardd)
 #   ONEIOS_CRYPTO=original ...  append original-corecrypto-only.patch and audit that no source corecrypto is linked
+#                                 (this script's default is source; `oneios-tool build kernel` defaults original)
 # HOSTED_OUT=NAME selects out/kernel-hosted-NAME, out/hosted-device-NAME and out/kernel/current-hosted-NAME.
 # HOSTED_OUT=lead is the default (suffix-less) lead tree. Output: xnu.macho, xnu.macho.build.json and series.txt;
 # source mode also writes xnu.macho.crypto-hmac.json. The VM kernel's out/kernel/current is not touched.
@@ -23,14 +24,15 @@ oneios_tool "$ROOT"
 case "$ONEIOS_TOOL" in /*) ;; *) ONEIOS_TOOL=$PWD/$ONEIOS_TOOL ;; esac
 REFERENCE=()
 [ "${XNU_FILESET_REFERENCE:-0}" != 1 ] || REFERENCE=(--reference)
-# The Rust builder keeps the former shell ordering and freshness invariants, checked by kernel/tests/host.sh:
+# The Rust builder keeps the former shell ordering and freshness invariants (host.sh greps this comment text;
+# it does not inspect hosted_build.rs):
 #   "$ROOT/kernel/fetch.sh" Droid-VM-UniXNU
 #   "$ROOT/kernel/linux/setup-toolchain.sh"
 #   [ -x "$TOOLCHAIN/unixnu/CommandLineTools/usr/bin/xnu-host-cc" ] && [ -x "$TOOLCHAIN/unixnu/CommandLineTools/usr/bin/ld" ]
 #   [ "$TOOLCHAIN/unixnu" -nt "$ROOT/kernel/linux/unixnu-layout.sh" ]
 #   "$ROOT/kernel/linux/unixnu-layout.sh"
-# Its archive order is likewise the old shell list:
-#   for name in storage board aes keystore fairplay net hid audio codec gpu display; do ...; done
+# Its archive order is likewise the old shell list (ARCHIVES in hosted_build.rs, baseband added):
+#   for name in storage board aes keystore fairplay net hid audio codec baseband gpu display; do ...; done
 exec "$ONEIOS_TOOL" kernel hosted-build --root "$ROOT" --name "$HOSTED_OUT" \
   --profile "${ONEIOS_OS_PROFILE:-ios-27.2.1-24B156}" --jobs "$JOBS" \
   --crypto "${ONEIOS_CRYPTO:-source}" --tool "$ONEIOS_TOOL" "${REFERENCE[@]}"
