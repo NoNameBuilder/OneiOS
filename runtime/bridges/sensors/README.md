@@ -6,8 +6,9 @@ Sensors Execution Environment "SEE"), not on `/dev/input`. The rear light sensor
 0 lux on the S24 (`docs/TODO.md`). This bridge reads the hub directly, with no Android framework (system_server is gone
 in a session): Linux's own QRTR sockets (`AF_QIPCRTR`), QMI service 400 (the SNS client service), protobuf messages. The
 iOS side: `kernel/patches/oneios-hosted/hid` (the motion devices `oneios-motion=`, plus SPU ALS/proximity/barometer
-wrappers) and `drivers/brightness` (SPU light `oneios-als-spu=1`, opt-in SPU proximity `oneios-prox=1`, opt-in SPU
-barometer `oneios-baro=1`). The switches: `sensors=`, `sensors-hz=`, `sensors-light=` (`docs/switches.md`,
+wrappers) and `drivers/brightness` (SPU light `oneios-als-spu=1`, SPU proximity `oneios-prox=1` and SPU
+barometer `oneios-baro=1` — raw boot-arg gates, not app switches; the shipped host rows add both).
+The switches: `sensors=`, `sensors-hz=`, `sensors-light=` (`docs/switches.md`,
 `docs/booter.md` "Sensors"); `sensors=auto` is the default since 2026-11-25, `sensors=off` opens no socket.
 
 With the corresponding boot argument enabled, xnuhost sends pressure in Pascals and proximity as a near flag
@@ -16,13 +17,13 @@ plus the raw reading over the brightness channel. The hub requests these streams
 **Phone status (S24 Ultra Boot 13, 2026-12-06):** `accel` (`lsm6dsv`), `gyro` (`lsm6dsv`), `mag` (`ak0991x`), and front
 `ambient_light` (`STK33F11 Light`) all open and stream over QRTR service 400 (node 5, port `0x17`) in a live session.
 Barometer (`pressure`), proximity (`proximity`), `pick_rate` (prevents `ak0991x` jumping to 50 Hz when asked for 25 Hz),
-and SEE error-name decoding are host-tested here and await Boot 15 phone verification.
+and SEE error-name decoding are host-tested here (Boot 13 streamed them; Boot 15h/15j verified streaming, `docs/hardware.md` 7i).
 
 **iOS (Boot 15e, 2026-12-06):** this bridge, the kernel's motion devices and the light path all ran (about 1120 motion
 frames a minute reached the kernel; CoreBrightness ramped on the light readings), but CoreMotion logged `No accelerometer;
 not detecting orientation!` (no rotation, no CMMotionManager): the guest's tree had no `/product product-id`, so
 MobileGestalt's `MGIsDeviceOfType` answered NO for every product and CoreMotion knew no platform. xnuhost now gives the
-iPhone18,2's id (`product-id=auto`; not booted). The cause, the fix and the proof lines: `docs/hardware.md` 7i, "iOS did
+iPhone18,2's id (`product-id=auto`; booted Boot15j/k/l, `docs/hardware.md` 7i). The cause, the fix and the proof lines: `docs/hardware.md` 7i, "iOS did
 not use the motion sensors"; `oneios-tool ioslog health`'s `sensors` line says whether iOS uses the sensors.
 
 Marks: [F] read in a file or a source named here, [I] inference, [U] unknown until the phone runs it.
@@ -54,7 +55,7 @@ mode and wire requests are preserved until on-device batching is validated.
 | `sns.rs` | the SEE client protocol: QMI framing (7-byte header, TLVs), `SNS_CLIENT_REQ` (0x20), reports (0x21, jumbo 0x22); SUID lookup (512/768), attributes (1/128), stream config (513), on-change (514), disable (10), samples (1025), proximity events (`SNS_PROXIMITY_MSGID_SNS_PROXIMITY_EVENT`, 769), errors (130, `error_name`), and `pick_rate` |
 | `qrtr.rs` | Linux's QRTR datagram socket: the name server's lookup (`NEW_LOOKUP` to the control port, `NEW_SERVER` answers, an empty one at the end), `sendto`/`recvfrom`, `poll` |
 | `mod.rs` | the hub: [`Hub::open`] (service 400, SUID + attributes for accel, gyro, mag, front light, pressure, proximity), [`Hub::start`] / [`Hub::start_with`] (`Listeners` with barometer & proximity callbacks), [`display`] (pause while iOS's display is off, re-send cached light/barometer/proximity on wake), the 60 s line; guest unit conversions (`pascals`, `kpa_fixed16`, `proximity_near_from_distance`) |
-| `tests.rs` | host tests (8 tests including barometer, proximity 769 + 1025 fallback, `pick_rate`, and `error_name`) |
+| `tests.rs` | host tests (11 tests including barometer, proximity 769 + 1025 fallback, `pick_rate`, `error_name`, physical-sensor config, cadence and burst) |
 | `../tools/sensorctl.rs` | `sensorctl qrtr [--sensors]` (read only, probes 9 types including `rgb`) and `sensorctl stream [--seconds N] [--hz N]` (streams motion, light, barometer, and proximity) |
 
 Ported from [DenialOfGravity/ios-redfin](https://github.com/DenialOfGravity/ios-redfin) 23019ab4 `phone/sensors/`
@@ -71,8 +72,9 @@ needed: Linux has `AF_QIPCRTR`.
 | The Android sensors HAL (AIDL `android.hardware.sensors.ISensors/default`, or HIDL 2.x) | The fallback, **not built** (below) |
 | Samsung's `/dev/input` sensor nodes | Not there for these: only the rear light sensor is on evdev [F `docs/hardware.md` 7a] |
 
-[U] whether a root process (KernelSU's domain) may open `AF_QIPCRTR` under One UI's SELinux, whether One UI's kernel
-lists service 400 to it, and the S24's SEE data type names and light sensors (Samsung may name its own). `oneios-tool
+[U] (since proven by Boot 13, `docs/hardware.md` 7i: a root process opened `AF_QIPCRTR`, service 400 listed,
+sensors streamed) whether One UI's kernel lists service 400 to it in general, and the S24's SEE data type names and
+light sensors (Samsung may name its own). `oneios-tool
 phone qrtr --sensors` answers all three in one command, beside One UI, read only.
 
 ### If QRTR is closed on One UI: the sensors HAL (outline, not built)
@@ -104,19 +106,19 @@ Its cost is the FMQ and `EventFlag` code (`runtime/bridges/hal` has neither yet)
 1. A lookup of service 400 at the local node's name server (1.5 s at most). None: `Err`, and `sensors=auto` takes the
    old path.
 2. Per data type, one socket: a SUID lookup (`default_only` for the motion sensors; every SUID of `ambient_light`), then
-   the attributes of each (name, vendor, stream type, rates). The light used is `sensors-light=N`, else the first whose
+   the attributes of each (name, vendor, stream type, rates; capped — light first 4 SUIDs, others 1). The light used is `sensors-light=N`, else the first whose
    name and vendor do not say "rear" (the S24's rear sensor is not on the hub [F 7a], so this is a guard). Each found
    sensor is logged.
 3. Nothing streams yet.
 
-`Hub::start` (with the bridges): the accelerometer and gyroscope at `sensors-hz` (default 50; 25 from the Xiaomi Mi A3's host
-table row since 2026-12-01, `docs/hardware.md` 7i: each frame is three HID reports backboardd takes), the magnetometer at
+`Hub::start` (with the bridges): the accelerometer and gyroscope at `sensors-hz` (global default 50; the shipped
+S24/S25/S26 host rows set 20, the Xiaomi Mi A3's row 25 since 2026-12-01, `docs/hardware.md` 7i: each frame is three HID reports backboardd takes), the magnetometer at
 min(hz, 25), the light on change; one thread blocks in `poll()` on the sockets and an eventfd. Each accelerometer sample
 makes one motion frame for the guest (with the last gyroscope and magnetometer values); each light reading goes to the
 brightness bridge's listener (`Bright::als_feed`: a change of a tenth or 1 lux, or 2 s, then `OB_BRIGHT_ALS`).
 
 - **Pause:** iOS's display off (the bridge device's `OB_BRIGHT_POWER`) stops every stream on the hub (`disable`), its
-  display on asks for them again and re-sends the last light reading at once.
+  display on asks for them again and re-sends the last light, pressure and proximity readings at once.
 - **Close:** at xnuhost's stop every stream is disabled and the sockets closed (a SIGKILL closes them too).
 - **A failed socket** (the hub's restart, `ENETRESET`): that sensor streams no more, one error line. [I] An ADSP restart
   during a session is rare; the next session finds it again.
@@ -125,9 +127,10 @@ brightness bridge's listener (`Bright::als_feed`: a change of a tenth or 1 lux, 
   its own. First seen on the S25's first 20F66 boot (log 9): errors 4/6 on every client at once, motion frozen up to
   a minute. Host-tested (`take` returns true on an error event); phone proof is the `stream re-asked` line.
 
-**CPU:** about 125 wake-ups a second of the bridge's thread while iOS's display is on (50 accelerometer, 50 gyroscope,
-25 magnetometer reports; the light a few a second at most), each a `recvfrom` and a protobuf parse of under 200 bytes,
-and 50 frames a second to the guest (10 virtio-input events each); one wake-up a minute while the display is off. No
+**CPU:** at the global 50 Hz default, about 125 wake-ups a second of the bridge's thread while iOS's display is on
+(50 accelerometer, 50 gyroscope, 25 magnetometer reports; the light a few a second at most; pressure 1 Hz), each a
+`recvfrom` and a protobuf parse of under 200 bytes, and 50 frames a second to the guest (10 virtio-input events each);
+the shipped 20 Hz rows scale this down accordingly. One wake-up a minute while the display is off. No
 timer, no busy loop. [I] well under 1 % of one core; the `oneios-cpu` and `oneios-top` lines of a session show it.
 
 ### Units and frame
@@ -168,7 +171,7 @@ device's (`DroidVMMotionHid.inc`: 256 per g, 16 per deg/s); the magnetometer's a
 
 ```sh
 sensorctl qrtr             # read only: socket(AF_QIPCRTR), the local node, every QRTR service, service 400 and one lookup
-sensorctl qrtr --sensors   # also every SUID of accel, gyro, mag, ambient_light, proximity, pressure, gravity, rotv
+sensorctl qrtr --sensors   # also every SUID of accel, gyro, mag, ambient_light, proximity, pressure, gravity, rotv, rgb
 sensorctl stream --seconds 10 --hz 50   # the bridge for 10 s: one line a second, then every stream stopped
 ```
 
@@ -181,7 +184,7 @@ takes the hub` and `ok`; a closed one `qrtr: socket(AF_QIPCRTR): ...` or `qrtr: 
 
 ```sh
 cd runtime
-cargo test -p onebridges sensors::      # 8 tests: protobuf coder, redfin byte vectors, responses/lookups/attributes/
+cargo test -p onebridges sensors::      # 11 tests: protobuf coder, redfin byte vectors, responses/lookups/attributes/
                                         # samples/errors, QRTR control packets, guest units, front light selection,
                                         # barometer + proximity (769 & 1025 fallback) + pick_rate + error_name,
                                         # listener fan-out and 60 s stats line
