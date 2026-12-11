@@ -172,7 +172,6 @@ jobs:
         env:
           ONEIOS_METAL_TARGET: ${{ inputs.target }}
           METAL_OUT: out/userland
-          JOBS: '6'
         run: |
           set -euo pipefail
           userland/metal/build.sh all 2>&1 | tee metal-build.log
