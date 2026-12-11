@@ -8,8 +8,9 @@ Owner: fable-camera. The whole path: `docs/hardware.md` section 7. Kernel side: 
 end has never run. Facts from sources are marked [F], inference [I], what must be tried [U].
 
 The crate `onecamera` (Rust, in the runtime's workspace; `runtime/RUST.md`): a port of the C camera bridge, one module
-per C file, log lines byte for byte (2026-11-23). The phone runs below were of the C build; **the Rust camera has not
-run on a phone yet**.
+per C file, log lines byte for byte (2026-11-23). The phone runs below were of the C build; the Rust HAL backend
+connected and listed cameras on the phone 2026-12-03 (`docs/hardware.md`: `hal: 5 cameras -> the helper has 3 cameras`,
+no `OC_CMD_START` yet) — it has not streamed a frame yet.
 
 ```sh
 cd runtime
@@ -39,7 +40,7 @@ tests/host.sh               # the whole workspace; CI runs it
 | `ring.rs` | the frame ring: a memfd, 4 places of 1920x1080 NV12, a lock per place so a reader never takes a torn frame |
 | `convert.rs` | three-plane YUV to NV12 (planar, NV12 and NV21 layouts, row padding), NV12 to RGB/BGRA (BT.601 full range), PNG |
 | `meta.rs` | Android's `camera_metadata` buffer read without its library; which camera is which lens; size and rate choice |
-| `link.rs`, `virtio_camera.rs` | xnuhost's end (the library, linked statically into xnuhost): starts the helper, maps the ring read-only (`Camera::helper`, `list`, `start`, `stop`, `frame`, `close`), and the `oneios,camera` device on xh-core's virtio transport (commands answered at once; each frame copied once, ring to guest buffer) |
+| `link.rs`, `virtio_camera.rs` | xnuhost's end (the library, linked statically into xnuhost): starts the helper, maps the ring read-only (`Camera::helper`, `list`, `listen`, `start`, `stop`, `frame`, `frame_for_role`, `has_new_for_role`, `set_torch`, `close`, `pid`), and the `oneios,camera` device on xh-core's virtio transport (commands answered at once; each frame copied once, ring to guest buffer) |
 | `camctl.rs` -> `bin/camctl.rs` -> `camctl` | the phone test |
 | `proto.rs`, `msg.rs` | the mirrors of `drivers/camera/oneios_camera_proto.h` and `oneios_camera_abi.h` (checked against the headers by `tests/headers.rs`), the socket's messages |
 | `pod.rs`, `util.rs`, `spawn.rs` | pod/external types, small utilities, helper-process spawning |
@@ -125,7 +126,7 @@ into the request and cameraserver picks the lens. `--zoom` is in `camctl` only, 
 
 **If frames still do not arrive with binder threads:** the `stopped at:` line and the callbacks say where. Then the
 HAL back end is the route with One UI running too (`--backend hal`, the Experimental rows of the fork's screen); it
-has never run, so its first run decides.
+connected and listed on the phone 2026-12-03 but has not streamed a frame yet (`docs/hardware.md`).
 
 ## Which route, and why
 
@@ -151,7 +152,7 @@ Both are built; `auto` picks **the NDK while system_server runs, the provider HA
 ## Into xnuhost (done: `runtime/xnuhost/src/session/bridges.rs`, `runtime/loader`)
 
 `Camera::helper("<runtime>/bin/oneios-camera", backend)` then `onecamera::virtio_camera::create(base, spi, Some(camera))` ->
-`XL_DEV_CAMERA`, node `/arm-io/camera`, compatible `oneios,camera`. `Camera::close` at the stop (explicit: the device holds the camera). Environment:
+`DeviceKind::Camera`, node `/arm-io/camera`, compatible `oneios,camera`. `Camera::close` at the stop (explicit: the device holds the camera). (The `hw-backend-camera` selection is discarded by xnuhost; the backend choice is env/auto.) Environment:
 `ONEIOS_CAMERA=0` leaves the device out; `ONEIOS_CAMERA_BACKEND=auto|ndk|hal|test`; `ONEIOS_CAMERA_VERBOSE=1`.
 `runtime/build.sh` stages `bin/oneios-camera` and `bin/camctl`. `test` gives the guest a moving picture with no camera.
 
@@ -163,8 +164,8 @@ sleep-and-look loop. On the phone the list came 170 ms after the helper's start.
 camera and a front camera (3 cameras from the helper)`.
 
 The session: the helper starts with xnuhost and ends with it (its socket closes; `PR_SET_PDEATHSIG`; it is in the
-session's cgroup). It opens no input device, asks for no realtime class or nice value, writes nothing under `/sys`,
-and never blocks xnuhost: commands to it are non-blocking sends, a full socket drops a frame note, not a frame.
+session's cgroup). It opens no input device, asks for no realtime class or nice value, writes nothing under `/sys`
+except the torch sysfs fallback nodes, and never blocks xnuhost: commands to it are non-blocking sends, a full socket drops a frame note, not a frame.
 SIGKILL is enough for xnuhost; for the HAL see "In a session", point 4.
 
 ## On the phone: camctl (root, One UI running)
@@ -236,7 +237,7 @@ oneios-camera: ndk: stopped at: the session went active but the sensor started n
 | `results arrive without pictures` | the reader's buffer queue: format, usage or size |
 | `the device error above` | `device N: error ...` has the code: `ERROR_CAMERA_DISABLED` is a policy (this uid, the privacy switch), `ERROR_CAMERA_DEVICE` the HAL, `ERROR_CAMERA_SERVICE` cameraserver |
 
-A good run prints `frames: 90 read, 0 missed`, `fps: 30.00 by the sensor's time`, `picture: 1280x720 NV12 ... mean luma
+A good run prints `frames: 90 read, 0 missed by the reader; first frame ...`, `fps: 30.00 by the sensor's time (wall-clock ...)`, `picture: 1280x720 NV12 ... mean luma
 <not near 0>` and `wrote /data/local/tmp/oneios-camera-wide.png`; exit code 0. Options: `--camera wide|front|ultrawide|
 tele3|tele5|id:ID|INDEX`, `--size WxH` (default 1280x720), `--fps N` (30), `--frames N` (60), `--out FILE.png`,
 `--nv12 FILE` (the same frame raw), `--zoom RATIO` (ndk), `-v`, `-vv`. The diagnostic lines go to stderr with the
@@ -291,16 +292,16 @@ One Rust module per C file (the table above; the C is gone from the tree): the C
 `Camera` methods, `br_camera_create` is `virtio_camera::create`. Log lines are the C's, byte for byte. The commands
 are at the top of this file.
 
-- The two programs are dynamic on Android: `build.rs` links libcamera2ndk, libmediandk, libbinder_ndk and
-  libnativewindow into the bins only (`rustc-link-arg-bins`); xnuhost links the library statically and needs none of
+- The two programs are dynamic on Android: `build.rs` links libcamera2ndk, libmediandk, libbinder_ndk,
+  libnativewindow, dl and m into the bins only (`rustc-link-arg-bins`); xnuhost links the library statically and needs none of
   them (checked: a static aarch64 program over `link` and `virtio_camera` links and runs under qemu-aarch64). Both
   programs, stripped, pass `runtime/package/elf-check.sh` (2026-11-23).
 - `tests/headers.rs` compiles a probe of the C headers with the host's `cc`, and one of the NDK's headers with the
   NDK's clang (static, run under qemu-aarch64) for every NDK number the back ends use; each skips with a line when its
   compiler (or qemu) is not there.
 - The HAL back end's parcel layouts are functions over a `Parcel` trait, tested on the host against a fake parcel; the
-  NDK back end's names and its `stopped at:` diagnosis are plain functions, tested too. The binder and camera calls
-  themselves have not run on the phone in Rust.
+  NDK back end's names and its `stopped at:` diagnosis are plain functions, tested too. The HAL binder call
+  connected and listed on the phone 2026-12-03; no frame has streamed yet.
 - Changes from the C, on purpose: the helper sleeps in poll(2) until a message, a stream error (an eventfd) or a
   signal (the C woke every 200 ms); the ring's seqlock has the reader's acquire fence (including retrying on torn
   `header.bytes` before reporting `TooBig`) and `has_new_for_role`/`read_for_role` so camera switches discard stale
@@ -321,7 +322,7 @@ are at the top of this file.
     cameras` -> `the helper has 3 cameras`).
 - **Torch / Flashlight support (2026-12-03, host-tested + Android cross-built, not yet phone-booted):**
   - Protocol & transport: `OC_CMD_TORCH = 4` (`proto.rs`, `virtio_camera.rs`), `Kind::Torch = 7` (`msg.rs`, `link.rs`,
-    `helper.rs`), `Core::set_torch` (`core.rs`), and `camctl torch off|1..100` (`camctl.rs`, with `camctl list` showing
+    `helper.rs`), `Core::set_torch` (`core.rs`), and `camctl torch off|on|0|1..100|101..1000|0..1` (`camctl.rs`, with `camctl list` showing
     `flash(1..N)` from `ANDROID_FLASH_INFO_AVAILABLE` / `ANDROID_FLASH_INFO_STRENGTH_MAXIMUM_LEVEL`).
   - `backend_hal.rs` / `backend_hal/ffi.rs`: calls AIDL v2 `ICameraDevice::turnOnTorchWithStrengthLevel` (method 7,
     vtable-verified in S24 Ultra `camx.device-impl.so`) or `setTorchMode` (method 6) when idle (resolving physical
