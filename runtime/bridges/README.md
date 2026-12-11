@@ -25,7 +25,7 @@ stages them), `oneios-audio` (dynamic: the NDK's libaaudio), `fake-hal` (the sta
 
 | Module | What |
 |---|---|
-| `lib.rs` | the crate: one `pub mod` per folder; no dependency on xnuhost (xnuhost depends on it) |
+| `lib.rs` | the crate: 19 `pub mod`s (one per bridge folder, plus the file modules `keystore`, `log`, `switches`, `telephony`; `camera/`, `cell/`, `encoder/`, `tests/`, `tools/` are separate crates or test/tool folders with no mod here); no dependency on xnuhost (xnuhost depends on it) |
 | `log.rs` | the bridges' log (`br_log!`, `br_error!`/`br_info!`/`br_debug!`, 511-byte lines) on `xh_core::log`: one log, one sink xnuhost sets (`set_sink`), `Capture` for tests |
 | `proto/` | the Rust mirrors of `drivers/bridge/oneios_bridge_proto.h` (`proto/bridge.rs`) and `drivers/haptics/oneios_actuator.h` (`proto/actuator.rs`); `proto/wire.rs` (`wire_struct!` fixed-layout messages); `proto/cheader.rs` reads the C headers and the tests check every constant, size and offset |
 | `devices/` | the virtio devices on `xh_core::virtio`: `bridge_dev.rs` (`oneios,bridge`), `virtio_net.rs` (`droidvm,net`; a frame that finds the receive ring full waits for the guest's kick of it, up to 50 ms for the Wi-Fi station's own type and 20 ms for any other, then is dropped; never on the vCPU's own send; the receive function says whether the guest took the frame; since 2026-11-23), `virtio_snd.rs` (`droidvm,virtio-snd`); `test_devices.rs` |
@@ -55,6 +55,13 @@ stages them), `oneios-audio` (dynamic: the NDK's libaaudio), `fake-hal` (the sta
 | `tests/` | the binder tests (`harness = false`), each on a binderfs mounted in a user namespace (`hal/binderfs.rs`; the PC kernel's `CONFIG_ANDROID_BINDERFS`; no root; skipped with a printed reason without it): `test_hidl_binder.rs` (the Bluetooth HAL client against a fake hwservicemanager and IBluetoothHci, and in the A56's layout against a fake servicemanager and AIDL IBluetoothHci on a second device of the same binderfs, `ONEIOS_BINDER`), `hal_binder.rs` (battery, thermal and haptics' treble backends against `fake-hal`), `test_aidl_binder.rs` (the supplicant client against a fake service manager and supplicant). A kernel whose `CONFIG_ANDROID_BINDER_DEVICES` is empty (Ubuntu's; the Mac's container kernel) mounts a binderfs with only `binder-control`: the tests ask it for the device by name (`BINDER_CTL_ADD`). The fake HAL retries `BINDER_SET_CONTEXT_MGR` while the last scenario's killed HAL still holds it (`EBUSY`, up to 2 s). On a Mac: `runtime/host-tests.sh`, in Apple's `container` with a kernel built with binderfs ([building.md](../../docs/building.md) section 4). The other tests sit beside their modules (`#[cfg(test)]`): the Wi-Fi bridge's frames, the nl80211 channel list reader, the DHCP reader (the REQUEST forms of RFC 2131 4.3.2, iOS's and another station's, and their log lines), station, parcels, join plan and callbacks, the Wonder session (`wifi/test_wonder.rs`) |
 
 ## Into xnuhost (bridges -> booter)
+
+(The snippet below is abbreviated: values are conditional in `session/bridges.rs` — haptic open
+sim/off/auto, BT factory hidl/sim/none, `make_with` takes fast-first/lend-E args, cpufreq is
+`new` or `with_apply` by uclamp setting — and the full start order also covers brightness,
+battery, thermal, sensors, native cellular, cell IRadio, camera and encoder, which the snippet
+omits. The stop list likewise also covers cellular, keystore, sensors, camera, audio, cell
+and net-down in `Bridges::close`.)
 
 xnuhost depends on the crate (`runtime/xnuhost/Cargo.toml`) and makes the bridges in `runtime/xnuhost/src/session/
 bridges.rs`; `runtime/build.sh` ships `oneios-audio`, `net/oneios-net.sh`, `wifictl` and the other ctl tools in the
