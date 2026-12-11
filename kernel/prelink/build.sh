@@ -1,12 +1,14 @@
 #!/bin/bash
 # Build OneiOS's kernel collection: the hosted XNU prelinked with the kexts of the iPhone18,2 kernelcache of BUILD
 # (iOS 27.2.1, 24B156, since 2026-12-04; BUILD=24A446 is iOS 27.0.1's).
-#   scripts/bg.sh prelink kernel/prelink/build.sh
-# Inputs  out/kernel/current-hosted/xnu.macho (kernel/build-hosted.sh; KERNEL=FILE for another; built for BUILD),
-#         out/kernel-inputs/BUILD/kernelcache.macho (scripts/image/kernel-inputs.sh),
+#   scripts/bg.sh prelink env BUILD=... kernel/prelink/build.sh   (bg.sh forwards only HOSTED_* vars; use env)
+# Inputs  out/kernel/current-hosted/xnu.macho (kernel/build-hosted.sh; KERNEL=FILE for another; the caller must
+#         pass a kernel built for BUILD — not enforced; only the CACHE sha is pinned),
+#         out/kernel-inputs/BUILD/kernelcache.macho (scripts/image/kernel-inputs.sh; KERNELCACHE=FILE overrides),
 #         optionally REFERENCE=FILE, the RELEASE kernel of the same source with symbols
-#         (XNU_FILESET_REFERENCE=1 kernel/build-hosted.sh leaves it in the tree's build/xnu/fileset-reference/).
-# Output  out/kernel/BUILD/kernel.kc, kernel.kc.hashes (1 MiB chunk hashes), kernel.kc.build.json (the record),
+#         (XNU_FILESET_REFERENCE=1 HOSTED_OUT=<name> kernel/build-hosted.sh leaves it as
+#         out/kernel/current-hosted-<name>/reference.macho). XNUPRELINK/OUT/ONEIOS_TOOL also override.
+# Output  out/kernel/BUILD/ (OUT= overrides) kernel.kc, kernel.kc.hashes (1 MiB chunk hashes), kernel.kc.build.json (the record),
 #         kernel.kc.prelink.json (the emitter's report) and kernel.kc.binds.json (the audit: every kext import's binding).
 #         The build fails when the audit step finds an import off the known-good pairs (pairs-BUILD.json) or on the stub
 #         without a reason in stubs-BUILD.json. Made from Apple's kexts: never committed, never released. Steps and files: README.md here.
@@ -36,7 +38,7 @@ XNUPRELINK=${XNUPRELINK:-$ROOT/external/XnuPrelink}
 # when it is missing or older than its sources (scripts/lib/oneios-tool.sh; ONEIOS_TOOL=PATH names another).
 . "$ROOT/scripts/lib/oneios-tool.sh"
 oneios_tool "$ROOT"
-# llvm-mc (only for X18=1): Homebrew's LLVM is keg-only on a Mac (not on PATH).
+# llvm-mc (any non-empty X18 enables it, incl. X18=0): Homebrew's LLVM may be keg-only on a Mac (not on PATH).
 for d in /opt/homebrew/opt/llvm/bin /usr/local/opt/llvm/bin; do if [ -d "$d" ]; then PATH=$d:$PATH; fi; done
 export PATH
 [ -z "${X18:-}" ] || command -v llvm-mc >/dev/null || { echo "prelink: X18=1 needs llvm-mc (LLVM; macOS: brew install llvm)" >&2; exit 1; }
