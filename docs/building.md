@@ -1324,9 +1324,11 @@ default, `virgl_fence_table_init`) are in [s25.md](s25.md), "Galaxy S25 Ultra". 
 debug shell (dropbear on port 2222, `userland/helpers/build-dropbear.sh`) is reachable through
 `scripts/phone/ssh-forward.sh start` (phone-side busybox `nc` relay + `adb forward tcp:2222 tcp:7222`).
 
-**Getting the image set onto the phone:** it is about 11 GB and never published. Serve it from the PC privately
+**Getting the image set onto the phone:** it is about 11 GB and not published in a release. Serve it from the PC
 over several Cloudflare quick tunnels at once, so a download manager fetches it in parallel parts from all of them
-(the server, `oneios-tool rangeserve` (`scripts/serve/rangeserve.py` until 2026-11-13), binds 127.0.0.1 and answers byte ranges; Python's `http.server` does not):
+(the server, `oneios-tool rangeserve` (`scripts/serve/rangeserve.py` until 2026-11-13), binds 127.0.0.1 and answers byte ranges; Python's `http.server` does not).
+There is no tunnel authentication: anyone who learns a URL can fetch the file while the tmux sessions run, so stop
+them with `--stop` when the download starts or finishes:
 
 ```sh
 scripts/serve/serve-image.sh out/image/OneiOS_iOS27.2.1_24B156_iPhone18-2.tar.zst 4   # 4 tunnels; prints the URLs

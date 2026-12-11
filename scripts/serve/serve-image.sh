@@ -1,14 +1,22 @@
 #!/bin/bash
-# Serve an image set archive (and its .sha256) to the owner's phone over several Cloudflare quick tunnels at once,
-# so a download manager can fetch it in parallel parts from all of them. Private use only: the archive holds Apple's
-# files and is never published; the URLs are random and the tunnels end with this script's sessions.
+# Serve any regular FILE (the image-set archive in the documented flow, plus its .sha256 sidecar when one exists)
+# to the owner's phone over several Cloudflare quick tunnels at once, so a download manager can fetch it in
+# parallel parts from all of them. There is no authentication: anyone who learns a tunnel URL can fetch the file
+# while the tmux sessions run. The server and tunnels are detached tmux sessions, so they outlive this script;
+# end them with --stop (run that command from the repo root) or by killing the oneios-serve-* sessions.
 #
 #   scripts/serve/serve-image.sh FILE [TUNNELS] [PORT]    start (default 4 tunnels, port 8787); prints the URLs
 #   scripts/serve/serve-image.sh --stop                   end the server and every tunnel
 #
 # The server (`oneios-tool rangeserve`, tools/oneios-tool: scripts/serve/rangeserve.py until 2026-11-13; the binary is
-# built when missing or stale, ONEIOS_TOOL=PATH for another) binds 127.0.0.1 and answers byte ranges; each tunnel is its own
-# cloudflared process in tmux (oneios-serve-http, oneios-serve-tN). URLs: logs/serve-urls.txt.
+# built when missing or older than the lib's freshness set, ONEIOS_TOOL=PATH for another) binds 127.0.0.1 and answers
+# byte ranges; the server runs in tmux session oneios-serve-http and each tunnel in its own oneios-serve-tN session.
+# URLs: logs/serve-urls.txt (successful tunnels only).
+#
+# Exit 2 covers a missing FILE, missing cloudflared, or a failed oneios-tool lookup/build. A missing FILE argument
+# dies on the ${1:?} usage expansion instead. The server and tunnels start detached in tmux, so their later failures
+# do not change this script's exit status: check logs/serve-http.log, logs/serve-tN.log and the printed URLs. If no
+# tunnel comes up, logs/serve-urls.txt and the printed aria2c line contain no URLs.
 set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 mkdir -p "$ROOT/logs"
@@ -25,7 +33,7 @@ ln -sf "$FILE" "$SERVE/"; [ -f "$FILE.sha256" ] && ln -sf "$FILE.sha256" "$SERVE
 NAME=$(basename "$FILE")
 tmux kill-session -t oneios-serve-http 2>/dev/null
 . "$ROOT/scripts/lib/oneios-tool.sh"
-oneios_tool "$ROOT" || { echo "the server is oneios-tool rangeserve (Rust): cargo build --release --manifest-path tools/oneios-tool/Cargo.toml"; exit 2; }
+oneios_tool "$ROOT" || { echo "the server is oneios-tool rangeserve (Rust): cargo build --release --manifest-path tools/oneios-tool/Cargo.toml --target-dir tools/oneios-tool/target"; exit 2; }
 tmux new-session -d -s oneios-serve-http "$ONEIOS_TOOL rangeserve $SERVE $PORT 2> $ROOT/logs/serve-http.log"
 for i in $(seq 1 "$N"); do
   tmux kill-session -t "oneios-serve-t$i" 2>/dev/null
