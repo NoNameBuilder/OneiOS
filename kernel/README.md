@@ -52,7 +52,7 @@ Xcode 27.2 27B52, macOS 27.2.1): see "macOS" below.
 | `.../series.txt` | the 94 patches in order |
 | `out/kernel/current` | link to the last build |
 
-Last native build recorded here: `xnu-12377.121.6-ios-27.0.1-24A446-62c8ff7800cd`, 23,735,992 bytes, clang 23.1.4 + ld64-956.6 (release pins now in `kernel/release-kernel.txt`: `7343d382388a` + `53fdcda649a7`).
+Last native build recorded here: `xnu-12377.121.6-ios-27.0.1-24A446-62c8ff7800cd`, 23,735,992 bytes, clang 23.1.4 + ld64-956.6 (release pins now in `kernel/release-kernel.txt`: `529782de4370` for 24B156 + `0fe44627f0ba` for 24A446).
 The build id is a hash of the inputs (XNU commit, patches, configuration, UniXNU commit, the board archives'
 sources), not of the machine. The kernel's bytes are not reproducible: two builds of the same id differ.
 
@@ -90,10 +90,10 @@ The driver stops before the prelink (`--skip-prelink`): no kernelcache is read.
 
 ### Linux (`build-linux.sh`)
 
-Host packages: `clang lld llvm git make cmake ninja python3 flex bison m4 autoconf automake pkg-config bubblewrap libncurses-dev`,
+Host packages: `clang lld llvm git make cmake ninja python3 flex bison m4 dsymutil autoconf automake pkg-config bubblewrap libncurses-dev`,
 libdispatch with BlocksRuntime (Arch: `swift` or `libdispatch`; Debian: `libdispatch-dev libblocksruntime-dev`;
 Ubuntu 26.04: `swiftlang libblocksruntime-dev`, its libdispatch under `/usr/libexec/swift`),
-`libbsd`, `libuuid`, and Rust (`cargo`, for `tools/oneios-tool`). No root, no SDK, no KDK. `python3` is for other
+and Rust (`cargo`, for `tools/oneios-tool`). No root, no SDK, no KDK. `python3` is for other
 projects' scripts the build runs as they are (UniXNU's `./unixnu` driver and its scripts, xnu-linux-toolchain's
 `iig`, Droid-VM's `build-droidvm-gpu.py`); this repository has no Python of its own since 2026-11-21.
 
@@ -213,7 +213,7 @@ The GNU-only commands of the kernel scripts (`sed -i`, `stat -c`, `nproc`, `sha2
 | PAC | `HAS_NATIVE_PAC`: at each CPU's start the kernel writes ten key registers (`AP{IA,IB,DA,DB,GA}Key{Lo,Hi}_EL1`) from one stored key set. A host must ignore these writes and let the kernel and every task use the process's own keys |
 | Timebase | `droidvm-timebase-24mhz`: userland sees 24 MHz; the boot argument `droidvm-timebase-hz` gives the target |
 | Boot arguments to start from | Droid-VM's `ipados27/board.toml` `kernel_args`, with its `sheng-`/`droidvm-` display values replaced as in `kernel/profiles/iphone18-2-ios27.md` section 4. For the GPU: `vgpu-3d=1 droidvm-gpu-metal=1` |
-| CPU topology | `__ARM_AMP__` (`droidvm-amp.patch`): **every `/cpus` node must carry `cluster-type`** (`"E"` or `"P"`), or the kernel panics in `cluster_type_to_pset_type()`. `/arm-io/cpufreq` is DroidVMCpufreq's window (`drivers/cpu/README.md`) |
+| CPU topology | `__ARM_AMP__` (`droidvm-amp.patch`): **every `/cpus` node must carry `cluster-type`** (`"E"`, `"M"` or `"P"`), or the kernel panics in `cluster_type_to_pset_type()`. `/arm-io/cpufreq` is DroidVMCpufreq's window (`drivers/cpu/README.md`) |
 | Board drivers | ArmDTPlatform, ArmCpu, the bridge transport, haptics, Bluetooth, brightness, battery, thermal, camera and cpufreq (VM board). **No storage, display, input or GPU driver in the VM board yet** (hosted archives exist). See "Not done" |
 | Linking a board archive | build it in `oneios-tool kernel gen board` (`tools/oneios-tool/crates/oneios-kernel/src/build_oneios_board.rs`) into `{tree}/build/oneios-NAME/` with an `objects.json` (path and SHA-256 of each source), add it to `CONFIG_XNU_EXTRA_LD_ARCHIVES` in the defconfig, and start it from `oneios_board_late_start()`; storage starts from `native_source_storage_start()` (weak), just before |
 
@@ -221,7 +221,9 @@ Privileged instructions, for the trap layer (`llvm-objdump -d` of the first buil
 archives and AMP): 875 `mrs`/`msr`
 of 85 distinct registers, 127 `wfe`, 101 `tlbi`, 85 `dc`, 4 `ic`, 4 `at`, 4 `wfi`, 6 `smc`, 1 `hvc`.
 
-## Not done
+## Not done (items 1 and 3 are done now)
+
+Items 1 and 3 below are done; they stay as the record of what was missing at writing.
 
 1. **The hosted machine layer.** `runtime/xnuhost/include/xnuhost/hostcall.h` describes a kernel entered with
    `x0` = virtual `boot_args`, `x1` = the host vector, `x2` = the vCPU block, no MMU, interrupts as a software flag
