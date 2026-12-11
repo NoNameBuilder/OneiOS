@@ -6,8 +6,9 @@
 #                                 (lead/unset tree unless HOSTED_OUT names one; device/archives/defconfig rerun anyway)
 #   kernel/hosted-dev.sh patch    write kernel/patches/oneios-hosted/<$PATCH> from the work tree (and, when the
 #                                 patch is in the build record, tell the build the tree already has it)
-# The work tree is out/kernel-hosted[-NAME]/unixnu/oneios/<profile>/oneios_hosted/tree/.cache/xnu-work. A full
-# kernel/build-hosted.sh from the committed series is the check that the series reproduces the tree.
+# The work tree is out/kernel-hosted[-NAME]/unixnu/oneios/<profile>/oneios_hosted/tree/.cache/xnu-work. There is
+# no forced series-reproduces-tree check: a full kernel/build-hosted.sh reuses the edited tree while its signature
+# matches the record, and only restarts/reapplies on a signature mismatch (or a missing tree).
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # HOSTED_OUT=NAME selects the work tree of `HOSTED_OUT=NAME kernel/build-hosted.sh` (not `build kernel --out`);
@@ -17,7 +18,8 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 # ignore it, so "add its name to `series`" means the effective series file. A new patch: build with it absent,
 # `base`, edit, `patch`, add its name to `series`.
 # ONEIOS_OS_PROFILE names the OS profile of the tree (default ios-27.2.1-24B156, as kernel/build-hosted.sh).
-# ONEIOS_CRYPTO passes through `build` (default source; switching it changes the signature -> tree restart).
+# ONEIOS_CRYPTO passes through `build` (default source; switching to original appends its patch to the
+# effective series, which changes the signature -> tree restart).
 [ "${HOSTED_OUT:-}" != lead ] || HOSTED_OUT=
 WORK=$ROOT/out/kernel-hosted${HOSTED_OUT:+-$HOSTED_OUT}/unixnu/oneios/${ONEIOS_OS_PROFILE:-ios-27.2.1-24B156}/oneios_hosted
 TREE=$WORK/tree/.cache/xnu-work
