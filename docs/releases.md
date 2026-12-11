@@ -567,8 +567,9 @@ Without `kernel/release-kernel.txt` the runtime package has no kernel (`"kernel"
 the OneOS app's update pulls the runtime package, pairs its `kernel/xnu.macho` with the phone's own Apple
 kernelcache (`oneios-tool serve prelink`) and boots the `kernel.kc` it made. The default hosted kernel
 (`ONEIOS_CRYPTO=source`) links UniXNU's source corecrypto (corecrypto-2023, Apple's Internal Use License): its
-record lists it in `restricted_sources`, says `"releasable": false`, and both `kernel/publish.sh` and
-`oneios-tool build package` refuses it. The steps for a release kernel:
+record lists it in `restricted_sources`, says `"releasable": false`, and `kernel/publish.sh` refuses it;
+`oneios-tool build package` drops it silently (runtime only, exit 0) unless `REQUIRE_KERNEL` is set, and refuses
+it in `KERNEL_MORE_DIRS`. The steps for a release kernel:
 
 ```sh
 scripts/bg.sh kernel-release env HOSTED_OUT=release ONEIOS_CRYPTO=original kernel/build-hosted.sh
@@ -909,7 +910,7 @@ fork may have downloaded it (the workflow refuses to: an asset with other bytes 
 `scripts/release/release.sh` builds the same files on this machine and publishes them, without waiting for the
 runners. It runs four lanes in parallel (runtime, apk, tests, kit; `--no-kit` leaves the kit lane out), each with its log in `out/release-local/VERSION/logs/`:
 - **runtime**: the Metal plug-in, the capture plug-in and the compat shims built from HEAD (or reused from the HEAD-tree-keyed cache when unchanged) (`oneios-tool build guest
-  metal|camera|compat`, output in `out/release-local/VERSION/guest`, its work in `out/metal`; `oneios-tool ios addon`
+  metal|camera|compat`, output in `out/release-local/VERSION/guest`, its work in `out/metal-rt` for rt (`out/metal` for legacy); `oneios-tool ios addon`
   packs the boot addon; the Galaxy A56 plug-ins by `oneios-tool build guest radeon`), repeated for the other
   `METAL_TARGETS` builds, then
   `oneios-tool build package` with them (`METAL_DIR`, `CAMERA_DIR`, `REQUIRE_METAL=1`, `METAL_BOOT_ADDON=1`) and the kernels pinned in
@@ -945,7 +946,7 @@ Options:
   latest.
 - `--skip-tests` leaves out the tests lane.
 - By default the runtime lane builds the Metal plug-in on `metal2vulkan-rt` (`METAL_RT=rt`, the release default
-  since v0.1.38; `--metal-rt` is accepted as an explicit no-op). `--metal-legacy` builds the legacy `624bab3` fallback
+  since v0.1.50; `--metal-rt` is accepted as an explicit no-op). `--metal-legacy` builds the legacy `624bab3` fallback
   instead. A release with the legacy `624bab3` runtime says so in a line of its notes. The lane records the kind in
   its `metal.txt`/log; `runtime.json` does not name the bridge runtime.
 - `--metal-dir DIR` packs a Metal plug-in built before (`userland/metal/build.sh`'s output folder; `DIR/camera/` with
