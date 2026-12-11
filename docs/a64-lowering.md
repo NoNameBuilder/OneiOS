@@ -30,8 +30,8 @@ hardware PAC, LSE atomics, RCpc loads, and scalar FP16:
 - **FEAT_LSE atomics** (`cas`, `casp`, `swp`, `ldadd`, `ldclr`, `ldeor`, `ldset`, `ldsmax`, `ldsmin`, `ldumax`,
   `ldumin`) and **hot FEAT_FP16 scalar ops** (`fcmp`/`fcmpe Hn, Hm|#0.0`, `fmov Hd, #imm8`): lowered out-of-line to
   position-independent ARMv8.0 LL/SC or `fcvt`/`fcmp`/`fmov` trampolines placed in unused `r-x` zero slack (or
-  explicitly approved `--dead-image` `__text`); sites with no proven space are left for the kernel's emulation
-  ("left, not proven code"), and the per-minute `SIGILL` trap volume this removes is unmeasured in code.
+  explicitly approved `--dead-image` `__text`); sites with no free space in reach are left for the kernel's emulation
+  ("no free space in reach (left for the kernel)"; "left, not proven code" is the separate unproven-word counter), and the per-minute `SIGILL` trap volume this removes is unmeasured in code.
 - **`libobjc` method-cache bucket race**: on ARMv8.0, `ldp`/`stp` is only 64-bit single-copy atomic, not 128-bit atomic.
   With PAC removed, the two PAC-modifier `eor` instructions in `objc_msgSend`'s hit path are rewritten to
   `cbz x17, miss; nop` so a partially written bucket with `imp == 0` retries instead of jumping to `0`.
@@ -41,7 +41,7 @@ hardware PAC, LSE atomics, RCpc loads, and scalar FP16:
 Every lowering pass in `oneios-a64` enforces strict safety invariants:
 
 1. **Never in place**: `a64 lower` copies inputs into a fresh `--out` directory and refuses to overwrite an existing
-   non-empty output directory.
+   non-empty output directory (unless `--plan`, or `--runtime-table` without `--out`).
 2. **Code-proven rewrites only**: executable sections are analyzed with `LC_FUNCTION_STARTS`, control-flow walking, and
    `llvm-mc` decoding (`-mcpu=cortex-a73` vs full A-profile). Data-in-code islands next to undecodable words are never
    rewritten.
@@ -56,8 +56,8 @@ Every lowering pass in `oneios-a64` enforces strict safety invariants:
 6. **Integrity resealing**:
    - `corecrypto` `__fips_hmacs` sections whose original HMAC-SHA256 matches the original `__text` are resealed over
      the lowered `__text` (pure-Rust RFC 2104 HMAC-SHA256 using `sha2`, zero extra crates).
-   - Every Mach-O and dyld shared cache `CodeDirectory` is rehashed in place (or rebuilt at `--page-shift 12` for 4 KiB
-     kernels), and lowered standalone Mach-Os update their `cpusubtype` (thin and fat header) to `CPU_SUBTYPE_ARM64_ALL`
+   - Every Mach-O and dyld shared cache `CodeDirectory` is rehashed in place (dyld cache files may instead be rebuilt at `--page-shift 12` for 4 KiB
+     kernels; standalone Mach-Os are always rehashed in place), and lowered standalone Mach-Os update their `cpusubtype` (thin and fat header) to `CPU_SUBTYPE_ARM64_ALL`
      (`0`).
 
 ## 3. Commands
@@ -119,7 +119,7 @@ Comma-separated subset of:
 - **Runtime `A64T` v1 sidecar table (`--runtime-table FILE` + `non-pac-emu`) (2026-11-30, phone-booted on the Xiaomi Mi
   A3):** eliminates the need to modify sealed APFS `os.img`/`systemos.img` or weaken AMFI/trust caches. `oneios-tool a64
   lower --runtime-table` generates a ~24 MiB binary table keyed by SHA-256 of Apple's original 4 KiB pages (plus unslid
-  VA for all-zero trampoline slack pages, reserving the subcache preflight headers (`header_end`, unaligned), standalone Mach-O headers, and
+  VA for all-zero trampoline slack pages, reserving the subcache preflight headers (`header_end` rounded up to a 16 KiB boundary, minimum 16 KiB), standalone Mach-O headers, and
   `libcorecrypto` FIPS `__TEXT`). `xnuhost` auto-discovers `<stage>/config/a64-patch-table.bin`, falling back to
   `<image>/a64-patch-table.bin` (or `--set a64-table=`), when `non-pac-emu` is active — an explicit path that fails
   to load aborts the boot, an auto-discovered one only logs — and applies LSE/FP16/`objc_msgSend` trampolines inside `user_text_fixup` and
