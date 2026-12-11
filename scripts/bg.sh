@@ -1,6 +1,6 @@
 #!/bin/bash
 # Run a long job in tmux so it survives the session: scripts/bg.sh NAME COMMAND...
-# scripts/bg.sh -s NAME shows its state (always exits 0; read the code there); the log is $ROOT/logs/NAME.log,
+# scripts/bg.sh -s NAME shows its state (exits 0 for a named job; bare -s fails under set -u); the log is $ROOT/logs/NAME.log,
 # the exit code $ROOT/logs/NAME.exit ('?' if the pane died before writing it).
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
