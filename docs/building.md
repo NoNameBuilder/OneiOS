@@ -537,7 +537,7 @@ checks still run there.
 | `lint-android` | only with the NDK: `cargo clippy --workspace --all-targets --locked --target aarch64-linux-android -- -D warnings` |
 | `thermal-cap` | the thermal cap policy tests |
 | `display-link-policy` | a CXX `-fsyntax-only` compile (static asserts, no link or run; CXX defaults to `c++`) of `userland/metal/tests/display_links_policy.cpp`: the `DisplayLinks.inc` policy predicates only, not the live hooks. Local `host-tests.sh` lane; CI does not run it |
-| `boot` | only with `QEMU=1` (skipped by default since 2026-11-24: the phone is the test, CLAUDE.md): `env -u QEMU runtime/xnuhost/check-arm64.sh smoke check` (when the NDK is there; `QEMU` there is a qemu binary and is used only when executable, so `QEMU=1` never reaches it as one): the vCPU machinery alone, then the static Android xnuhost booting the Rust test kernel three times, under qemu-aarch64 on an x86_64 PC, as it is on an arm64 host |
+| `boot` | only with `QEMU=1` (skipped by default since 2026-11-24: the phone is the test, CLAUDE.md): `env -u QEMU runtime/xnuhost/check-arm64.sh smoke check` (when the NDK is there; `QEMU` there is a qemu binary and is used only when executable, so `QEMU=1` never reaches it as one): the vCPU machinery alone (smoke, no kernel image), then the static Android xnuhost booting the Rust test kernel five times (check), under qemu-aarch64 on an x86_64 PC, as it is on an arm64 host |
 | `port` | `sh scripts/port/test-verify-host.sh` (the read-only phone preflight against stand-in phones) |
 | `net-script` | `sh runtime/bridges/net/test-oneios-net.sh`: the tap's net script against stand-in `ip`/`iptables` (up/follow/down; deletes name our selectors) |
 | `metal-amd` | only with `METAL_AMD=1`, on Linux (a Mesa build of several minutes): `userland/metal-amd/host-test.sh`, the A56's guest Mesa (section 9, "The A56's guest Mesa"); then `metal-amd-air` (`userland/metal-amd/air/host-test.sh`) and `metal-amd-gl` (`userland/metal-amd/gl/host-test.sh`, the A56's OpenGL ES: section 9). It is not a `tests/host.sh`, so CI does not run it |
@@ -545,9 +545,12 @@ checks still run there.
 | `package` | `runtime/package/test.sh` (needs the NDK) |
 
 A part that ends with exit 0 but skipped something shows the first "skipped" line. The exit code is 1 when a part
-failed. `runtime/tests/host.sh` is the shorter set CI runs (CI runs every executable `*/tests/host.sh`): the
-`return-chord`, `workspace` (incl. eUICC fixture) and `lint` parts, Android clippy when the NDK is there, and
-`check-arm64.sh smoke check` when the NDK and `qemu-aarch64` are there (skipped with a line otherwise). Other host tests: `userland/tests/host.sh` (the guest helpers' C, built for this machine).
+failed. `runtime/tests/host.sh` is the shorter set CI runs (the `host-tests` job, when the plan keeps the runtime
+lane, runs the tracked `*/tests/host.sh` files with `kernel/tests/host.sh` separately): the `return-chord` and
+native eUICC fixture steps, `workspace`, `lint`, Android clippy when the NDK clang is executable (silently
+skipped otherwise), and `check-arm64.sh smoke check` (the vCPU machinery alone, then the five test-kernel boots)
+whenever its gates pass here — no `QEMU=1` needed in this script, and none on an arm64 host — skipped with a line
+otherwise. Other host tests: `userland/tests/host.sh` (the guest helpers' C, built for this machine).
 `scripts/image/tests/run.sh` (the Python image tool's tests) was deleted with that tool on 2026-11-21.
 
 ### Shared objects: the link rule and the NEEDED check
