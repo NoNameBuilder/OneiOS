@@ -1,16 +1,19 @@
 #!/bin/bash
 # Build, check and publish a OneiOS release from this machine, without waiting for GitHub Actions: the runtime
-# package, the phone's oneios-tool and the OneOS APK, the same files and checks as .github/workflows/release.yml.
+# package, the phone's oneios-tool and the OneOS APK. (Not identical to .github/workflows/release.yml: CI seeds
+# the guest plug-ins instead of building them, and its checks differ in places — fmt, unconditional shellcheck,
+# signer enforcement; this script builds from HEAD and checks the signer strictly.)
 #   scripts/release/release.sh VERSION [--build-only] [--runtime-only | --apk-only] [--skip-tests] [--metal-rt | --metal-legacy] [--metal-dir DIR [--metal-more-dir DIR]... | --no-metal]
 #            [--metal-amd-dir DIR | --no-metal-amd] [--no-kit]
 #   scripts/bg.sh release scripts/release/release.sh 0.1.14     (it takes 10-20 minutes: run it in tmux)
 # VERSION is N.N.N or N.N.N-suffix; the release is the tag vVERSION, made at HEAD (which must be on origin/main).
 # Four lanes run at the same time, each with its log in out/release-local/VERSION/logs/:
 #   runtime  the Metal plug-in, the capture plug-in, and the four compatibility dylibs built from HEAD (`oneios-tool build guest
-#            metal|camera|compat` with output in OUT/guest, its work in out/metal, about 7 minutes after the first),
-#            and again for each other iOS build of METAL_TARGETS (iPhone18,2 24A446: OUT/guest-24A446, the same capture
+#            metal|camera|compat` with output in OUT/guest, its work in out/metal-rt for rt (out/metal for legacy),
+#            about 7 minutes after the first),
+#            and again for each other iOS build of METAL_TARGETS (iPhone18,2 24A446 beside the 24B156 default: OUT/guest-24A446, the same capture
 #            plug-in and compat shims; each plug-in build is taken from out/release-cache when its inputs are those of an earlier one:
-#            plugin_key, cached_build), then runtime/package.sh VERSION with them as lib/guest/ and lib/guest/<build>/ (METAL_DIR,
+#            plugin_key, cached_build), then `oneios-tool build package VERSION` with them as lib/guest/ and lib/guest/<build>/ (METAL_DIR,
 #            CAMERA_DIR, REQUIRE_METAL=1, METAL_MORE_DIRS; METAL_BOOT_ADDON=1: each plug-in plus camera and the compatibility dylibs also as the boot addon kernel/gpuaddon,
 #            kernel/<build>/gpuaddon, which xnuhost gives an image made by an older runtime, issue #86) and the kernels
 #            pinned in kernel/release-kernel.txt (one line
@@ -36,18 +39,20 @@
 #            line saying the kit is host-tested only; a kit that cannot be built or uploaded fails the release.
 #            --no-kit leaves it out (for a machine without the iOS toolchain and ldid).
 # Then every .sha256 is checked, the notes are written and the release is published: a draft with every asset first,
-# then made public, which creates the tag. The tag's own CI run builds and tests again, and its release job leaves a
-# release that exists alone (the plan job's "published from a machine" check), so nothing is uploaded twice.
+# then made public, which creates the tag (remote digests verified after undrafting). The tag's own CI plan job
+# sees the release exists and leaves it alone (only the static checks job reruns), so nothing is uploaded twice.
 # --build-only builds and checks, and publishes nothing. --runtime-only and --apk-only are CI's "runtime only" and
 # "apk only" (an APK-only release is not marked latest). --skip-tests leaves out the tests lane. By default the Metal
-# plug-in is built on metal2vulkan-rt (METAL_RUNTIME=rt, userland/metal/rt; release default since v0.1.38, with real
+# plug-in is built on metal2vulkan-rt (userland/metal/rt; release default since v0.1.50, with real
 # XR10/YCbCr conversion in rt 0011/0012); --metal-rt is accepted as an explicit no-op. --metal-legacy selects the old
 # 624bab3 fallback; publishing a legacy 624bab3 release (via --metal-legacy or a 624bab3 --metal-dir) is refused unless
 # ONEIOS_ALLOW_LEGACY_METAL=1 is set explicitly so a release cannot silently downgrade from metal2vulkan-rt.
+# (This fork's 20F66 delivery is legacy-only: rt is hard-rejected for 20F66 and METAL_TARGETS here is 24-only.)
 # --metal-dir DIR takes a Metal plug-in built before (userland/metal/build.sh's output folder, with camera/ holding
 # H9ISP.mediacapture when the capture plug-in goes too) instead of building one; --metal-more-dir DIR (with
-# --metal-dir, repeatable) adds another iOS build's (ONEIOS_METAL_TARGET="iPhone18,2 24B156" userland/metal/build.sh); --no-metal makes a runtime without
-# them (the phone's Make iOS image then composites on the CPU; the notes say so). The Metal build needs the iOS cross
+# --metal-dir, repeatable) adds another iOS build's (24B156 is today's default target, so the example is now
+# only for a non-default build); --no-metal makes a runtime without them but publishing is refused (use
+# --build-only). The Metal build needs the iOS cross
 # toolchain and the guest's stubs (scripts/setup/ios-toolchain.sh says "ok"; docs/building.md section 9).
 # --metal-amd-dir DIR takes the A56's GPU plug-ins built before (userland/metal-amd's output folder, out/metal-amd:
 # OneiOSRadeonMetal.bundle, gl/OneiOSRadeonGL.bundle, libdrm-2.4.133/) instead of building them; --no-metal-amd leaves
@@ -56,8 +61,8 @@
 # The debug key: secrets/oneios-debug.keystore (git-ignored; store and key password "android", alias
 # androiddebugkey), the same key as the secret ONEIOS_DEBUG_KEYSTORE_B64 of akshaynexus/OneiOS and akshaynexus/OneOS,
 # so an APK from here and one from CI install over each other (docs/releases.md, "The debug key").
-# Needs: gh (logged in), git, zstd, keytool, the Android SDK's build-tools 37.0.0 (ANDROID_HOME, or ~/Android/Sdk),
-# the NDK runtime/package.sh pins, Rust with aarch64-linux-android, JDK 21, external/virglrenderer
+# Needs: gh (logged in), git, zstd, sha256sum, jq, keytool, the Android SDK's build-tools 37.0.0 (ANDROID_HOME, or ~/Android/Sdk),
+# the NDK the tool pins (build_package.rs), Rust with aarch64-linux-android, JDK 21, external/virglrenderer
 # (scripts/setup/get-references.sh virglrenderer); the kit lane also needs the iOS cross toolchain, ldid and
 # codesign_allocate (scripts/setup/ios-toolchain.sh), or --no-kit.
 set -euo pipefail
@@ -117,7 +122,7 @@ fi
   || die "usage: scripts/release/release.sh VERSION [--build-only] [--runtime-only | --apk-only] [--skip-tests] [--metal-rt | --metal-legacy] [--metal-dir DIR [--metal-more-dir DIR]... | --no-metal] [--metal-amd-dir DIR | --no-metal-amd] [--no-kit]"
 [ "$RUNTIME$APK" != 00 ] || die "--runtime-only and --apk-only together build nothing"
 [ "$RUNTIME" != 0 ] || echo "auth add-on: SKIPPED runtime shims and kernel patches (--apk-only explicitly selected)"
-# Refuse silent downgrades from metal2vulkan-rt back to legacy 624bab3 (default since v0.1.38; v0.1.37 downgraded by mistake).
+# Refuse silent downgrades from metal2vulkan-rt back to legacy 624bab3 (rt default since v0.1.50).
 METAL_RUNTIME_KIND=none
 if [ "$RUNTIME" = 1 ]; then
   case $METAL in
@@ -163,7 +168,7 @@ SDK=
 for d in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/Android/Sdk" "$HOME/Library/Android/sdk"; do
   [ -n "$d" ] && [ -x "$d/build-tools/37.0.0/apksigner" ] && { SDK=$d; break; }
 done
-# The NDK runtime/package.sh pins (it finds it there itself; check-phone-tool.sh needs it named).
+# The NDK the tool pins (build_package.rs; check-phone-tool.sh needs it named).
 if [ -z "${ANDROID_NDK_ROOT:-}" ]; then
   for d in "$SDK" "$HOME/Android/Sdk" "$HOME/Library/Android/sdk"; do
     [ -n "$d" ] && [ -f "$d/ndk/28.2.13676358/source.properties" ] && { ANDROID_NDK_ROOT=$d/ndk/28.2.13676358; break; }
@@ -243,7 +248,7 @@ lane_runtime() {
   local k=$ROOT/out/release-local/kernel
   KERNEL_DIR=$OUT/no-kernel
   # kernel/release-kernel.txt: one "TAG SHA256" line per kernel; the first is the default (24B156's, kernel/), each
-  # line after it another iOS build's (iOS 27.0.1's 24A446: kernel/24A446/, runtime/package.sh KERNEL_MORE_DIRS)
+  # line after it another iOS build's (iOS 27.0.1's 24A446: kernel/24A446/, pack KERNEL_MORE_DIRS)
   local more_kernels=""
   if [ -n "${ONEIOS_RELEASE_KERNEL_24A446:-}${ONEIOS_RELEASE_KERNEL_24B156:-}" ]; then
     [ -n "${ONEIOS_RELEASE_KERNEL_24A446:-}" ] && [ -n "${ONEIOS_RELEASE_KERNEL_24B156:-}" ] ||
@@ -280,7 +285,7 @@ lane_runtime() {
     || { echo "no external/virglrenderer with drm2kgsl (scripts/setup/get-references.sh virglrenderer)"; return 1; }
   # The guest's plug-ins as lib/guest/ (the phone's Make iOS image seeds them): built from HEAD, or --metal-dir's.
   # Every target of METAL_TARGETS after the first (the default, iPhone18,2 24B156) is another iOS build's plug-in,
-  # lib/guest/<build>/ (runtime/package.sh METAL_MORE_DIRS), with the same capture plug-in (it has no build's addresses).
+  # lib/guest/<build>/ (pack METAL_MORE_DIRS), with the same capture plug-in (it has no build's addresses).
   local guest=() g=$OUT/guest more_metal="" target t
   # The tools the plug-ins' builds run, by tree (oneios-tool ios ... and its crates; not Cargo.lock: a crate added
   # elsewhere in the workspace changes it and would rebuild every plug-in for nothing, 2026-11-25).
