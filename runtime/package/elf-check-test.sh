@@ -1,7 +1,8 @@
 #!/bin/bash
-# Host tests of the runtime's link rule for Android shared objects (every cdylib link of the Rust workspace has
-# -z defs: the display Rust builder's cargo rustc line) and of runtime/package/elf-check.sh (every NEEDED
-# library an API 30 stub or shipped, every undefined symbol in a NEEDED library). Needs the NDK, rustup's
+# Host tests of the runtime's link rule for Android shared objects (the display Rust builder's single cargo rustc
+# cdylib link carries -z defs; step 1 also greps runtime's non-test shell scripts and Cargo.tomls for bypasses)
+# and of runtime/package/elf-check.sh (for dynamic AArch64 ELFs: every NEEDED library an API 30 stub or shipped,
+# every strong undefined symbol in a NEEDED library; weak references unchecked). Needs the NDK, rustup's
 # aarch64-linux-android target, and what oneios-tool build runtime needs (a JDK and d8 for the display helper's dex).
 #   runtime/package/elf-check-test.sh
 # The fault they exist for (the phone, 2026-11-14): liboneios-display.so of 1f7dd1f called
@@ -65,8 +66,9 @@ missing() { # LIB SYMBOL NEEDED WHERE: elf-check.sh's line for a symbol that no 
 getter=ANativeWindow_getBuffersDataSpace
 setter=ANativeWindow_setBuffersDataSpace
 
-# 1. The rule: the runtime's only cdylib link is the Rust display builder's, with -Wl,-z,defs; no Cargo.toml
-#    declares a cdylib crate-type (a link of its own, outside that rule).
+# 1. The rule: the display Rust builder's cdylib link carries -Wl,-z,defs (both strings present in its one cargo
+#    rustc call); no runtime non-test shell script links a cdylib (--crate-type cdylib) and no runtime Cargo.toml
+#    declares a single-line crate-type cdylib (a link of its own, outside that rule).
 builder=$ROOT/tools/oneios-tool/crates/oneios-tool/src/build_runtime.rs
 grep -q '"cdylib"' "$builder" || fail "$builder: no display cdylib link"
 grep -q 'link-arg=-Wl,-z,defs' "$builder" || fail "$builder: the display cdylib link lacks -Wl,-z,defs"
@@ -74,7 +76,7 @@ old_cdylib=$(cd "$ROOT/runtime" && grep -rlE --include='*.sh' --exclude='*test.s
 [ -z "$old_cdylib" ] || fail "a runtime shell script still links a cdylib: $old_cdylib"
 declared=$(cd "$ROOT/runtime" && grep -rlE --include=Cargo.toml '^crate-type *=.*cdylib' . || true)
 [ -z "$declared" ] || fail "a Cargo.toml declares a cdylib (link it from the Rust builder with -Wl,-z,defs instead): $declared"
-ok "the Rust display cdylib link passes -Wl,-z,defs, and no script or Cargo.toml bypasses the rule"
+ok "the Rust display cdylib link passes -Wl,-z,defs, and no runtime non-test script or Cargo.toml bypasses the rule"
 
 # 2. liboneios-display.so as oneios-tool builds it: -z defs, libnativewindow, elf-check passes.
 ONEIOS_ROOT=$ROOT CARGO_TARGET_DIR=$T/target "$ONEIOS_TOOL" build runtime display "$T/display" > "$T/log" 2>&1 ||
