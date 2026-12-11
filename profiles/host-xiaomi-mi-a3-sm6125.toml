@@ -37,7 +37,7 @@ isa = "armv8.0"
 pac = false
 lse = false
 rcpc = false
-ios_image_note = "Stock arm64e iOS 27 (24A446) requires hardware PAC; bring up with arm64 iOS 16.5 (profiles/ios-16.5-a56.toml, 20F66) first or PAC-lowered arm64e research."
+ios_image_note = "Stock arm64e iOS 27 (24A446) needs hardware PAC or the software PAC emulator (non-pac-emu=auto turns on where the host lacks hw PAC); arm64 iOS 16.5 (profiles/ios-16.5-a56.toml, 20F66) is the lower-risk bring-up."
 
 [memory]
 # [F] 6 GB RAM (MemTotal 5738336 kB / ~5590 MiB on live Mi A3). Live steady-state measurement (219 tasks): page tables

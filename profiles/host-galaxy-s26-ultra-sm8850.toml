@@ -1,7 +1,7 @@
 # Host profile for OneiOS on the Galaxy S26 Ultra (Snapdragon 8 Elite Gen 5 for Galaxy). Not Apple's IPSW profile.
 # A record for the port docs; no code reads it. What xnuhost does differently on this phone comes from its row in
-# runtime/bridges/hw/host_device.c (galaxy-s26-ultra, the source of truth: docs/hardware.md 7h). The guest image stays
-# profiles/ios-27.0.1-iPhone18,2.toml. The port record is docs/s26.md.
+# runtime/bridges/hw/host_device.rs (galaxy-s26-ultra, the source of truth: docs/hardware.md 7h). Recommended first
+# guest image: 24B156 (profiles/ios-27.2.1-iPhone18,2.toml). The port record is docs/s26.md.
 #
 # [F] values below were read on a phone by one fork: YMGPwcca/OneiOS (branches feat/oneios-sm8850-m3q and
 # feat/sm8850-full-bridges-takeover, its docs/SM8850_PORT.md, docs/SM8850_LIVE_STATUS_2026-11-20.md and
@@ -28,7 +28,7 @@ root = "KernelSU (the fork's phone), SELinux enforcing"
 
 [cpu]
 # [F] 8x Oryon, every MIDR 0x510f0021 (implementer 0x51): cpu0-5 capacity 741 (384000..3628800 kHz), cpu6-7
-# capacity 1024 (768000..4742400 kHz). The CPU bridge's Oryon rule (runtime/bridges/cpu/topology.c) plans
+# capacity 1024 (768000..4742400 kHz). The CPU bridge's Oryon rule (runtime/bridges/cpu/topology.rs) plans
 # 2 E (cpu4-5, lent) + 6 P vCPUs, as on the S25 (stand-in: test_bridges.c, the SM8850 fixture).
 nvcpu_default = 8
 
@@ -48,7 +48,7 @@ refresh_hz = 120
 oneios_display = "oneios-display + surfaceflinger layer (displayctl test: PASS on the fork's phone, 2026-11-16)"
 
 [input]
-# [F] evdev on the fork's phone. xnuhost never grabs a key device on any phone (input.c); the touch screen is chosen by
+# [F] evdev on the fork's phone. xnuhost never grabs a key device on any phone (input.rs); the touch screen is chosen by
 # INPUT_PROP_DIRECT and the sec_touchscreen name (a wearable's virtual direct touchscreen is not taken).
 touch = "sec_touchscreen (event8, direct, 10 slots, MT 0..4095)"
 touchpad = "sec_touchpad (event9, MT, not direct: not taken)"

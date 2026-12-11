@@ -1,6 +1,8 @@
 # Host profile: Samsung Galaxy S26 (Samsung Exynos 2600 / s5e9965)
+# Record only, like the other host-* profiles: no code reads this file; the
+# truth is the galaxy-s26-exynos row in runtime/bridges/hw/host_device.rs.
 # Standard bar model (m1s), SM-S942* / SM-S941* global Exynos variants.
-# No physical m1s unit captured yet [S] — defaults to FHD+ 1080x2340@120 and
+# No physical m1s unit captured yet [U] — defaults to FHD+ 1080x2340@120 and
 # software 2D display (Xclipse 960 uses amdgpu rather than Qualcomm KGSL).
 
 [host]
@@ -23,6 +25,6 @@ topology = "exynos-10core"
 ram = "auto"
 
 [gpu]
-# [S] No Qualcomm /dev/kgsl-3d0 on Exynos; force virtio-gpu 2D fallback until
+# [U] No Qualcomm /dev/kgsl-3d0 on Exynos; force virtio-gpu 2D fallback until
 # Xclipse/amdgpu Vulkan/virgl path is verified on hardware.
 backend = "2d"

@@ -1,7 +1,7 @@
 # Host profile for OneiOS on the base Galaxy S25 (SM-S931B, pa1q, SM8750). Not Apple's IPSW profile.
 # A record for the port docs; no code reads it. What xnuhost does differently on this phone comes from its row in
-# runtime/bridges/hw/host_device.rs (galaxy-s25, the source of truth: docs/hardware.md). The guest image stays
-# profiles/ios-27.0.1-iPhone18,2.toml.
+# runtime/bridges/hw/host_device.rs (galaxy-s25, the source of truth: docs/hardware.md). Recommended first
+# guest image: this fork's 20F66 (profiles/ios-16.5-a56.toml family); 24B156 is the tool's general first.
 #
 # Facts below marked [F] are read from the shipped S931BXXUCDZIF boot/vendor_boot images (firmware 2026-09-20),
 # not from the running phone; the phone probe (tools/probe/s25-probe.sh) settles everything still [U].
@@ -47,7 +47,7 @@ chip = "Qualcomm WCN785x / FastConnect 7800 (kiwi)"  # [F] firmware/kiwi, qca_cl
 interface = "wlan0"
 hal = "AIDL android.hardware.wifi.supplicant.ISupplicant/default version 3"  # [F] the vendor manifest; the S24 Ultra serves v2
 path = "runtime/bridges/wifi: nl80211 scans and link, ISupplicant joins, AF_PACKET frames on wlan0"
-note = "The client uses the v2 calls on both images (v3 appended its methods); start the chip in One UI before the switch, since the bridge does not call IWifi start."
+note = "The client uses the v2 calls on both images (v3 appended its methods); the bridge calls IWifi start when the chip is not started (starting it in One UI before the switch also works)."
 
 [display]
 # [F] the shipped dtbo: PA1_S6E3FAE_AMB616FL03, 1080x2340, modes at 120/80/60/48/30/24/10 Hz (the fork's probe

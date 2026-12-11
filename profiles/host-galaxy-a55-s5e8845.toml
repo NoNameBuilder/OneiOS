@@ -70,8 +70,8 @@ backlight_max = 761
 
 [input]
 # [F] this kernel's input devices: event5 sec_touchscreen (touch), event3 sec_vibrator_inputff (an evdev
-# force-feedback device), event0 gpio_keys and event1 s2mpu15-power-keys (side keys), event4 hall. Never grab event0,
-# event2, event4; the key readers find Volume Up/Down by name.
+# force-feedback device), event0 gpio_keys and event1 s2mpu15-power-keys (side keys), event4 hall. Never grab
+# key devices by number: the key readers select by device name/key code, so numbers are not stable.
 touch = "sec_touchscreen"
 side_keys = "gpio_keys / s2mpu15-power-keys (never grab)"
 vibrator = "sec_vibrator_inputff (evdev)"
