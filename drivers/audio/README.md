@@ -28,7 +28,8 @@ Since 2026-11-15 (fix-audio-latency) the staged source also changes the speaker'
   system sounds; now at most 720 (15 ms);
 - the speaker hands each period on as it starts (its output safety offset is the period, 240 frames, not 480), so
   its device clock is the handoff and its output latency is the host's: `oneios-audio-latency`, which xnuhost now
-  sets from the helper's measured latency (default 720 frames without it);
+  sets from the helper's measured latency (default 720 frames without it); (superseded below: the ring default
+  is now 12000 frames and the safety offset defaults to 480)
 - every device: a period that runs over the ring's end goes through a bounce buffer (8192 is not a whole number of
   240-frame periods: the engine read and zeroed, and the microphone wrote, 208 frames past the ring's buffer once a
   ring, and never played its first 208 frames), and the zero time stamp moves at each wrap (before: every 245760
@@ -37,17 +38,19 @@ Since 2026-11-15 (fix-audio-latency) the staged source also changes the speaker'
   N us on average (max N); the HAL wrote N..N frames ahead (N on average, N ms: iOS's I/O buffer and safety offset),
   N periods tight (ring N frames)`, and at attach `DroidVMAudio: speaker: ring N frames (iOS's I/O buffer at most N),
   safety offset 240, each period handed on as it starts; output latency N frames`.
-The Mic keeps its 8192-frame ring and 480-frame safety offset; the Actuator its ring and timing (only the wrap fix
-reaches it). `docs/hardware.md` section 6, "Latency end to end".
+The Mic then kept its 8192-frame ring and 480-frame safety offset (now: 12000-frame ring, same safety default);
+the Actuator its ring and timing (only the wrap fix reached it then; the rt/MACF/stamp fixes reach it now).
+`docs/hardware.md` section 6, "Latency end to end".
 
 Since 2026-11-22 (fix-audio-volume-haptics) the Speaker has a hardware volume control (the staged source's block
 "fix-audio-volume"): iOS 27's speaker route has the software volume mode HardwareOnly, and without a control audiomxd
 threw at every volume set ("Volume Mode is HardwareOnly but physical device does not support HW volume"), so the keys,
 the slider and the HUD did nothing. `controls` holds one volume (`vlme`, base class `levl`, output scope, element 0,
-steps 0..128 over -64..0 dB in 0.5 dB steps, step 0 silence), the HAL's SetControlValue (selector 2) sets it, and the
+steps 0..128 over -64..0 dB in 0.5 dB steps, step 0 silence; default curve is -36..0 dB per `oneios-audio-curve=1`
+below, `=0` keeps the legacy -64..0), the HAL's SetControlValue (selector 2) sets it, and the
 speaker engine scales each period by its gain before virtio-snd; the host's helper plays at full scale
 (`runtime/bridges/audio`). Log: `DroidVMAudio: speaker volume N of 128 (-X.Y dB, gain N of 65536), change N: ...`.
-The Mic and the Actuator have no control. `docs/hardware.md` section 6, "Volume".
+The Mic has since gained `vlme`+`dsrc` controls (below); the Actuator has none. `docs/hardware.md` section 6, "Volume".
 
 Since 2026-11-24 (fix-audio-late) the staged source (block "fix-audio-late") makes each engine thread (speaker, mic,
 Actuator) a time-constraint thread of the guest's scheduler at its start (period and constraint 5 ms, computation
@@ -110,7 +113,8 @@ giving the periods delivered to the guest (`virtio_snd.rs`). `docs/hardware.md` 
 helper's main loop".
 
 Since 2026-12-09 (fix-audio-macf) every published device (Speaker, Mic, Actuator) carries
-`NativeSandboxGrantProcess` = `*` (staged/audio.rs, at the device allocation in `publishDevice`): the grant of
+`NativeSandboxGrantProcess` = `*` (staged/audio.rs, on `publishDevice`'s shared path after
+initRole+attach+start succeed): the grant of
 `native_sandbox_grant` (IOUserClient.cpp), as the GPU accelerator carries it. Without it the open of the
 device's user client fails the sandbox's MACF check in mediaserverd ("IOUC DroidVMAudioUserClient failed
 MACF in process mediaserverd", the S25's first 20F66 boot): iOS published the device and played nothing
