@@ -35,7 +35,7 @@ The census goes to `out/fork-pass/DATE/` (git-ignored).
 
 ```sh
 P=out/fork-pass/$(date -u +%F); mkdir -p "$P"
-LAST=2026-11-28T00:00:00Z     # the date of the last survey section in docs/forks.md
+LAST=2026-12-08T00:00:00Z     # the date of the latest survey section in docs/forks.md (2026-12-08, S25 Ultra / S26 Ultra fork review)
 ```
 
 ### 1a. Direct forks and depth-2 subforks
@@ -147,7 +147,7 @@ shards goes to the earlier shard of the table, and the later one is told to leav
 |---|---|---|---|
 | 1. Runtime hot path | `port/runtime-hotpath-DATE` | `runtime/xnuhost/src/{task,cpu,mem,hostmem,hostcalls,virtio_gpu,display,frame_path,perf}.rs`, `runtime/xnuhost/stub/`, `runtime/abi/`, `runtime/core/` | lost-wakeup fixes, fewer syscalls per frame, lock scope (rewritten from C into Rust) |
 | 2. Wi-Fi / BT / HAL bridges | `port/bridges-DATE` | `runtime/bridges/` (all but `thermal/`), `drivers/` | HAL versions, AIDL clients, audio/encoder fixes |
-| 3. Kernel, drivers, kernelgen | `port/kernel-DATE` | `kernel/patches/oneios-hosted/`, `kernel/build-*.sh`, `kernel/prelink/`, `tools/oneios-tool/crates/oneios-kernel/`, `tests/kernelgen/` | hosted patches (renumbered at the end of `series`), board archives |
+| 3. Kernel, drivers, kernelgen | `port/kernel-DATE` | `kernel/patches/oneios-hosted/`, `kernel/build-*.sh`, `kernel/prelink/`, `tools/oneios-tool/crates/oneios-kernel/`, `tools/oneios-tool/tests/kernelgen/` | hosted patches (renumbered past the fork series; `series` order, not numeric — e.g. 0136 before 0126, 0137 after 0130, 0135 last), board archives |
 | 4. Multi-device profiles, drm2kgsl, loader | `port/devices-DATE` | `profiles/host-*.toml`, `runtime/xnuhost/src/config.rs` **rows of other phones only**, `runtime/xnuhost/drm2kgsl/`, `runtime/xnuhost/src/gpu3d*`, `runtime/loader/`, `runtime/bridges/thermal/`, `tools/oneios-tool/crates/oneios-phone/src/host.rs`, `scripts/port/`, `docs/s25.md`, `docs/s26.md`, `docs/a56*.md` | a new phone's host row, its SoC facts, stand-in tests |
 | 5. Metal-RT frontend | `port/metal-rt-DATE` | `userland/metal/` | Metal plug-in fixes, rebased onto `userland/metal/rt` (never the legacy 624bab3 stack) |
 | 6. Tooling, CI, docs | `port/tooling-DATE` | `tools/oneios-tool/` (but the crates of shards 3 and 4), `.github/`, `scripts/` (but `scripts/port/`), `docs/` (but `forks.md` and the device docs of shard 4) | `oneios-tool` commands, CI fixes |
@@ -226,7 +226,7 @@ Every PR passes all of these before it merges. A candidate that cannot pass is D
   realtime threads, no cgroup or OOM changes, nothing under `/sys/power`); Python scripts of any kind; a fork's
   README framing, its `app/` pin or `.gitmodules` redirect; one-boot probes (log lines that fix nothing).
 - **C runtime patches are rewritten in Rust** in the matching module (`runtime/RUST.md`), with a host test.
-- **Kernel changes** are numbered hosted patches under `#if XNU_HOSTED`, appended to `series` with a comment; an
+- **Kernel changes** are numbered hosted patches under `#if XNU_HOSTED`, inserted in `series` in dependency order with a comment (numbered past the fork series through 0137; order is not numeric — 0135 last, 0136/0137 mid-series); an
   assert is never silenced without the reason in the patch.
 - **No Apple files** (`.github/scripts/check-tracked-files.sh`), no email address or personal detail.
 
