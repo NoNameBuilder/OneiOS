@@ -11,7 +11,7 @@
 #   release    packages and release scratch: out/release, out/package*, out/stage*
 #   logs       logs/ and out/session-logs (iOS logs pulled from the phone: keep them while you still need them;
 #              selecting logs/all removes both trees whole — no keep-latest logic)
-#   images     out/image* (the image sets: rebuilt by scripts/image/build.sh, which takes long)
+#   images     out/image* (the image sets: rebuilt by `oneios-tool image build`, which takes long)
 #   worktrees  git worktrees of this repo whose branch is merged into origin/main and that have no tracked
 #              changes (untracked files alone do not block; a dry run still fetches and prunes, --yes also
 #              deletes the branch)
