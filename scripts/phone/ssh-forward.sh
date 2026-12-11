@@ -1,17 +1,20 @@
 #!/bin/sh
-# ADB port forward to the guest's dropbear (port 2222) during an open iOS session.
-#
-# With wifi=tap (xnuhost.conf), the guest is 192.168.77.2 on oneios0; this script listens on the
-# phone (127.0.0.1:PHONE_PORT) and relays to the guest. On the Mac:
+# ADB port forward to the guest's dropbear (port 2222) during an open iOS session. `start` checks only that
+# the recorded xnuhost pid is alive; it does not verify wifi=tap, xnuhost.conf, the oneios0 tap, or that
+# dropbear is listening. The default relay target is the tap guest address 192.168.77.2; the phone-side
+# `nc -lk -p PHONE_PORT` relay is not explicitly bound to loopback by this script. On the build host:
 #
 #   adb forward tcp:2222 tcp:7222
-#   ssh -i ~/.ssh/id_rsa -p 2222 -o StrictHostKeyChecking=no root@127.0.0.1
+#   ssh -i ~/.ssh/id_rsa -p 2222 -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@127.0.0.1
 #
-#   scripts/phone/ssh-forward.sh start    # relay on phone + adb forward (default ports)
-#   scripts/phone/ssh-forward.sh stop
-#   scripts/phone/ssh-forward.sh status
+#   scripts/phone/ssh-forward.sh start    # relay on phone + adb forward (default ports; also the no-arg default)
+#   scripts/phone/ssh-forward.sh stop     # remove forward, kill pidfile pid; always prints stopped
+#   scripts/phone/ssh-forward.sh status   # forward line (or none), relay pid/off, last 3 log lines
 #
-# Override: GUEST_IP, GUEST_PORT=2222, PHONE_PORT=7222, LOCAL_PORT=2222, ADB_SERIAL.
+# Override: GUEST_IP, GUEST_PORT=2222, PHONE_PORT=7222, LOCAL_PORT=2222, ADB_SERIAL, ADB=adb. IPs/ports are not
+# validated. Needs adb, su root and busybox at the three hardcoded paths in find_busybox; the guest key for
+# ~/.ssh/id_rsa.pub must already be installed by the dropbear helper. Success means the relay pid is alive, not
+# that dropbear answered. Usage/start failures die with exit 1; stop/status failures are mostly swallowed.
 set -eu
 STAGE=/data/local/tmp/oneios
 PIDFILE=$STAGE/control/ssh-forward.pid
