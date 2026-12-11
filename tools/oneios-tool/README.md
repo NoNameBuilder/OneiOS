@@ -29,7 +29,7 @@ script before it may replace it; the commands and the results are below. What is
 | `log` | nothing (new) | done | not applicable; 33 commands end with status 0, two runs equal |
 | `image`, `remotezip`, `rangeserve` | `scripts/image/imagetool.py`, `scripts/fetch/remotezip.py` (**retired 2026-11-21**: deleted), `scripts/serve/rangeserve.py` (retired) | all 14 subcommands in Rust since 2026-11-13 (`verify` serves both a set folder and an archive), and the image scripts run them | yes: 138 stand-in cases; on the real set 35 of 36 items and the two full builds, byte for byte (the 36th: the Linux set has no `kernel.kc`); the six last subcommands and `remotezip`: 25 of 25 side by side, the archive byte for byte, the real IPSW over HTTP (the section at the end) |
 | `ioslog` | the manual steps of `docs/newtodo.md` "How to resume" step 2 (mount, copy, `unifiedlog_iterator`) | done; its first run on the phone's Data store (2026-11-13) failed in the APFS reader, fixed ("The APFS reader": checkpoints); not run on that store again yet | yes on 7 archives: CSV byte for byte from a `.logarchive`, from a Data-store image and from a mounted volume; stores with a cut-off newest checkpoint give the checkpoint before's log |
-| `prelink` | the steps of `kernel/prelink/build.sh` | all 12 steps then (16 build steps / 21 variants now) | yes: every step's files and stdout byte for byte on two Linux-built kernels, `kernel.kc` `ffbe95f7...` and `cdd98e7e...` |
+| `prelink` | the steps of `kernel/prelink/build.sh` | all 12 steps then (16 build steps / 22 variants now) | yes: every step's files and stdout byte for byte on two Linux-built kernels, `kernel.kc` `ffbe95f7...` and `cdd98e7e...` |
 | `kernel` | the board archive generators of the kernel build (`build-oneios-*.py`, nine), `kernel/build-record.py`, the two `layout.py` and `port-legacy-display.py` | all ported, and the scripts **retired 2026-11-13** (deleted, their outputs frozen in `tests/kernelgen/golden/`): the kernel builds run the commands | yes: every file of the nine archives byte for byte (261 files, one line of two `objects.json` aside), the build record, the three kernelcache records, and `kernel/build-hosted.sh` gives the same kernel either way but for the build time it carries (2,074 bytes of time stamps and the UUID; Linux, 2026-11-13) |
 | `kernel hosted-fixup`, `kdk-headers`, `iig-fix`, `series-check`, `drivers`; `prelink classes`, `stubs-check`, `unmapped`, `port-fixture`, `lead-between`, `lead-imports` | `kernel/hosted-fixup.py`, `kernel/kdk-headers.py`, `kernel/linux/iig-fix.py`, `kernel/tests/series-check.py`, `drivers/build.py`; `kernel/prelink/{classes,stubs-check,unmapped,port-fixture}.py`, `kernel/prelink/lead/{between,imports}.py` | all ported, and the scripts **retired 2026-11-13** (deleted, their output frozen in `tests/kernelpy/golden` and `tests/prelinkpy/golden`); **`kdk-headers` not run on a real Kernel Debug Kit or a Mac** | yes: 20 of 20 and 18 of 18 frozen cases, 10 of 10 on real inputs, and `kernel/build-hosted.sh` gives the same kernel but for the build time, the UUID and the `N_OSO` times (2,037 bytes; the section at the end) |
 | `kernel hosted-series`, `hosted-archives`, `host-cc`, `display-capture` | the inline Python of `kernel/build-hosted.sh` and `kernel/linux/unixnu-layout.sh`, and `kernel/patches/oneios-hosted/display/display-capture.py` (**retired 2026-11-21**) | done; the kernel scripts run them | yes: the device copy's `board.toml` and defconfig and `host-cc`'s three files byte for byte; a kernel built with the new `build-hosted.sh` is main's but for the build time, the UUID and `N_OSO` (2,060 bytes; "kernel", below). `display-capture` not run beside a real boot |
@@ -71,7 +71,9 @@ The standalone build subcommands (each also reachable through `build all`):
 oneios-tool build fetch PROFILE [--indir DIR] [--list] [--only NAME,...] [--source URL|FILE] [--keep-aea] [-j N]
 oneios-tool build kernel [--profile PROFILE] [--out NAME] [--crypto original|source] [--reference] [--no-prelink] [--kernel FILE]
 oneios-tool build runtime [--with-gunyah] STAGE | display OUT | gunyah [OUT] | --test
-oneios-tool build guest <all|metal|radeon|camera|compat|addon|metal-rt|sapd|fairplay> [--build 24A446|24B156|20F66] [--out DIR] [--no-metal-rt] [per-action flags: --help]
+oneios-tool build guest <all|metal|radeon|camera|compat|addon|metal-rt|sapd|fairplay> [per-action flags: --help]
+  # all/metal/camera/addon take --build 24A446|24B156|20F66, --out DIR and --no-metal-rt; radeon and compat
+  # only --out; metal-rt a positional action (source|check|test|ios) plus --work/--out; sapd/fairplay own options
 oneios-tool build image ... (same flags as `image build` below)
 oneios-tool build package [--with-gunyah] [all] VERSION | runtime [--with-gunyah] STAGE | phone-tool VERSION STAGE | catalogs STAGE
 oneios-tool build helpers [core|all|zsh|dropbear|host] [OUT_DIR] | --host [OUT_DIR]
@@ -210,8 +212,9 @@ What it does, in order:
    signed arm64 or arm64e Mach-O for iOS (what the phone's `image sapd-patch` requires). The `image tweaks cdhash`
    line of each file is printed and kept in `WORK/cdhashes.txt`; the members are kept in `WORK/members`, in byte
    order.
-4. **The pack.** `oneios-tool package archive STAGE MEMBERS <git log -1 --format=%ct> WORK/kit.tar` and
-   `zstd -q -19` into `sapd-kit-<VERSION>.tar.zst`, then its `.sha256` (`<hex>  <name>`, checked against the file).
+4. **The pack.** The in-process `oneios_package::pack::archive` (epoch from `git log -1 --format=%ct`) into
+   `WORK/kit.tar`, and `zstd -q -19 -T<jobs> -f -o` into `sapd-kit-<VERSION>.tar.zst`, then its `.sha256`
+   (`<hex>  <name>`, checked against the file).
 5. **The verification.** The archive is read again with the phone's own reader (`sapd kit-fetch`): its members must
    be the stage's files, and each must hold the staged bytes.
 
@@ -3678,7 +3681,8 @@ the whole kernelcache, which each step reads and parses again. What is left: [to
 **retired on 2026-11-13** after the comparison below; each module has its script's name and description, takes what
 the script took and writes the same files. `kernel/build-hosted.sh`, `kernel/build-linux.sh` and
 `kernel/build-macos.sh` run nothing else for these steps: they need Rust, and build the binary when it is missing or
-stale (`stage_tool` in `kernel/lib/stage.sh`; `ONEIOS_TOOL=PATH` for another binary).
+stale (`kernel/build-hosted.sh` via `oneios_tool` in `scripts/lib/oneios-tool.sh`; `build-linux.sh`/`build-macos.sh`
+via `stage_tool` in `kernel/lib/stage.sh`, which wraps it; `ONEIOS_TOOL=PATH` for another binary).
 
 | Command | Was (Python) | Module | State |
 |---|---|---|---|
@@ -4169,8 +4173,9 @@ oneios-tool image tweaks boot-check --data DATA_VOLUME [--root OS_TREE] [--ignor
 `ONEIOS_ROOTTWEAK_ARGS` split as `shlex.split` does), and one more: `ONEIOS_OS_IMAGE`, the OS volume's raw image
 instead of a mount. `--repo DIR` gives image-hook's defaults (`DIR/out/userland/{helpers,NativeAdrenoMetal.bundle,camera}`)
 and `DIR/userland/config`; without it the three config files built into the binary are read (the phone has no
-checkout). `scripts/image/build.sh` runs `hook --repo ROOT` by default since 2026-11-21 (`--python-hook`, which ran
-`userland/image-hook` instead, went with it the same day).
+checkout). `oneios-tool image build --repo DIR` runs the built-in hook with those defaults (`Tweak::from_repo`); the
+former `scripts/image/build.sh` (deleted) ran `hook --repo ROOT` by default since 2026-11-21 (`--python-hook`, which
+ran `userland/image-hook` instead, went with it the same day).
 
 The library (`serve`'s `tweaks`, the image build on the phone): `oneios_tweaks::run_hook(&Hook) -> anyhow::Result<HookDone>`
 (`src/hook.rs`: the fields are the hook's variables; `HookDone` has the summary that becomes the manifest's
