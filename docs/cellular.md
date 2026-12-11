@@ -34,11 +34,11 @@ session) [F]:**
    data. Fix on the phone, not in code: enable a SIM or an eSIM profile and Mobile data in One UI before the switch.
 2. **The S24 Ultra never took the mobile-data uplink.** The session runs `wifi=auto` (the Wi-Fi chip). The fallback to
    `wifi=cell` when One UI has mobile data and no Wi-Fi existed only behind `ONEIOS_WIFI_CELL_IF_NO_WIFI=1`, an
-   environment variable set by the S25 Ultra's host row: no `xnuhost.conf` key, so on this phone a switch made on mobile
+   environment variable then set by the S25 Ultra's host row (that row no longer sets it; the galaxy-s26 row now defaults `wifi-cell-if-no-wifi=1`/`cell-iradio=1`): no `xnuhost.conf` key, so on this phone a switch made on mobile
    data left iOS with no network and no line saying why. **Fixed:** `wifi-cell-if-no-wifi=0|1` and `cell-iradio=0|1`
    are `xnuhost.conf` keys (`phone conf set`, no image staging; over the environment), and `wifi=auto` with a mobile
    address and no Wi-Fi one now logs `wifi: One UI had no Wi-Fi connection but mobile data on rmnet_dataN: iOS gets the
-   Wi-Fi chip ...` when the key is off. The default stays off (no unbooted S24 Ultra default flip).
+   Wi-Fi chip ...` when the key is off. The default stays off (no unbooted S24 Ultra default flip; the galaxy-s26 row above is the exception).
 3. **The IRadio client asked the wrong slot.** `ONEIOS_CELL_IRADIO=1` opened slot 1 unless `ONEIOS_CELL_SLOT=2`; on this
    dual-SIM phone the active line (an eSIM, `persist.radio.esim.slotswitch=tsds2`) can be slot 2. **Fixed:** xnuhost
    opens the slot whose SIM is READY in `gsm.sim.state` (`Snapshot::data_slot`), `ONEIOS_CELL_SLOT` over it.
@@ -122,7 +122,7 @@ since netd keeps running and nothing tells it otherwise), or deactivates it. Thi
 
 | Option | What | Verdict |
 |---|---|---|
-| (a) `pdp_ip0` through CommCenter | an Apple-style cellular interface | **No** (pre-native-radio verdict; superseded for matched SM-S928B/S25 Ultra 24A446/24B156 hosts by the Experimental native radio below, which publishes `pdp_ip0..pdp_ip9`): needs the cellular CommCenter and so the Apple baseband stack of section 2 [I: months, no reference] |
+| (a) `pdp_ip0` through CommCenter | an Apple-style cellular interface | **No** (pre-native-radio verdict; superseded for matched galaxy-s24-ultra (SM-S928B only)/galaxy-s25-ultra/galaxy-s26 24A446/24B156 hosts by the Experimental native radio below, which publishes `pdp_ip0..pdp_ip9`): needs the cellular CommCenter and so the Apple baseband stack of section 2 [I: months, no reference] |
 | (b) `wifi=cell` (exists) | iOS's en0 is a made-up joined open network "OneiOS uplink"; its frames go to a tap; `oneios-net.sh` NATs the tap to the phone's default network, rmnet included | **First.** Built, host-tested; run on the phone on SM-S938B (2026-11-30, over wlan0) \u2014 a mobile-data boot is still unproven. Cost: in that mode iOS has no real Wi-Fi (the Wi-Fi bridge does not run), and iOS believes it is on Wi-Fi (no cellular icon, no data-saving logic) |
 | (c) a second plain Ethernet `en1` | a second virtio-net device without the 802.11 subclass (UniXNU-droidvm's `DroidVMVirtioEthernet`), backed by the same tap + NAT, beside the real Wi-Fi on en0 | **Second.** configd takes an Ethernet service with DHCP from the bridge; [U] its service order against en0 (iOS ranks Ethernet above Wi-Fi [I]): the bridge would hold en1's link down while en0 is joined. Needs a guest kernel archive change and a device-tree node [E 3-5] |
 
@@ -133,7 +133,9 @@ What (b) needs on the Android side, in order of risk:
    same static AIDL client the Wi-Fi bridge uses for the supplicant (`runtime/bridges/hal/aidl.rs`, `binder.rs`;
    callbacks from a vendor HAL into our `ksu` process are proven by the Wi-Fi join of 2026-11-12,
    [hardware.md](hardware.md) 3) calling `IRadioData.setupDataCall` with the APN One UI used, then giving the
-   interface the address and routes from `SetupDataCallResult` (the framework's job on Android).
+   interface the address and routes from `SetupDataCallResult` (the framework's job on Android). The client
+   provides `setup_data_call`/`deactivate_data_call` (`client.rs:805-848`), but the shipped xnuhost hook only
+   opens the client and `refresh_all`s read-only state (`bridges.rs:1209-1214`); it never calls `setup_data_call`.
 3. `oneios-net.sh up` with the rmnet uplink: the rules use netd's table of the uplink, `iptables` MASQUERADE. rmnet
    is raw IP (no Ethernet header) [F: `ip -br link` shows no address]; NAT does not care.
 4. IPv6-only carriers (464XLAT, `v4-rmnet_data*` clat): netd's clatd is started by the framework, which is gone [I];
@@ -187,11 +189,11 @@ Another helper adds the config keys and `oneios-tool phone identity imei --from-
 |---|---|---|---|
 | 0 | `onecell-parse`: SIM / registration / data / uplink line and `wifi=cell` verdict from Android's text | **done** (host-tested) | done |
 | 1 | `oneios-tool phone sim [status\|esim\|profiles --slot 1\|2\|probe]` + `xnuhost` `wifi=cell` `cell:` startup line (`Snapshot::parse_session`, safe with zygote stopped) | **built & host-tested** (needs first phone session with a SIM/eSIM, mobile data on, Wi-Fi off, `wifi=cell`: proof lines `cell: ... wifi=cell: over mobile data (rmnet_dataN, SIM1 ...)`, `oneios-net: up: oneios0 192.168.77.1/24 -> rmnet_dataN (table $TABLE)`) | done (code) |
-| 2 | Direct static AIDL `IRadio{Modem,Sim,Network,Data}` v2 host client (`runtime/bridges/cell/src/{iradio,client}.rs`) + `cellctl` binary (packaged as `bin/cellctl`) + opt-in `ONEIOS_CELL_IRADIO=1` xnuhost hook (with `setupDataCall`/`deactivateDataCall` and clean `setResponseFunctions(null, null)` detach on shutdown) | **built & host-tested** (hashes/versions verified read-only on live SM-S928B `rild`; needs first session boot to check whether `rild` keeps One UI's call alive or requires `setupDataCall` + rmnet route setup) | done (client) |
+| 2 | Direct static AIDL `IRadio{Modem,Sim,Network,Data}` v2 host client (`runtime/bridges/cell/src/{iradio,client}.rs`) + `cellctl` binary (packaged as `bin/cellctl`) + opt-in `ONEIOS_CELL_IRADIO=1` xnuhost hook (the client provides `setupDataCall`/`deactivateDataCall` and clean `setResponseFunctions(null, null)` detach on shutdown; the hook itself only opens the client and `refresh_all`s) | **built & host-tested** (hashes/versions verified read-only on live SM-S928B `rild`; needs first session boot to check whether `rild` keeps One UI's call alive or requires `setupDataCall` + rmnet route setup) | done (client) |
 | 3 | `en1` plain Ethernet (`DroidVMVirtioEthernet`) beside real Wi-Fi on `en0`, link held down while `en0` is joined | next: hosted kernel archive change + device-tree node | 3-5 |
 | 4 | SpringBoard `STTelephonyStateProvider` status-bar hook (bars, operator, RAT, No SIM) fed by Stage 2's `IRadio*` client via a guest bridge/sysctl | next (`24B156` selectors confirmed intact in section 2) | 5-8 |
 | 5 | SMS preservation during a session (`IRadioMessaging` acknowledge + store, hand to One UI at return) | future on the IRadio path (builds on Stage 2's `IRadio*` client; the native path already carries SMS over WMS, below) | 4-6 |
-| Architectural limits (not feasible in this design — the IRadio/`wifi=cell` path; the native path emulates QMUX host-side, see below) | Apple's proprietary `AppleBaseband*` / `IOAppleConvergedIPCBBUserClient` / QMUX / ARI / `libBBUpdaterDynamic.dylib` stack, on-iOS eSIM LPA installation (`CellularPlanDaemon.xpc` + carrier/Apple activation), VoLTE/VoNR IMS calls (`com.sec.imsservice` + AudioReach voice graph), iOS Messages SMS | Apple baseband + carrier/IMS stack | - |
+| Architectural limits (not feasible in this design — the IRadio/`wifi=cell` path; the native path emulates QMUX host-side, see below) | Apple's proprietary `AppleBaseband*` / `IOAppleConvergedIPCBBUserClient` / QMUX / ARI / `libBBUpdaterDynamic.dylib` stack, on-iOS eSIM LPA installation (`CellularPlanDaemon.xpc` + carrier/Apple activation), VoLTE/VoNR IMS calls on the IRadio/`wifi=cell` path (`com.sec.imsservice` + AudioReach voice graph; the native path binds Voice/WMS host-side, phone validation pending), iOS Messages SMS on the IRadio/`wifi=cell` path (native WMS SMS likewise unvalidated on a phone) | Apple baseband + carrier/IMS stack | - |
 
 ## 9. What is built: `runtime/bridges/cell` (`onecell`, `onecell-parse`, `cellctl`) and `simctl`
 
@@ -254,11 +256,11 @@ Phone proof commands (when ready for a cellular session on SM-S928B):
   print counts and states only; no such dump goes into the repo or a log.
 - [hardware.md](hardware.md) §3 now points here for mobile data (`wifi=cell` uses the phone's uplink as a made-up station through NAT, `hardware.md:1218`); rmnet as a direct guest uplink remains not planned.
 
-## Experimental native radio: Galaxy S24 Ultra and S25 Ultra (24A446 and 24B156)
+## Experimental native radio: Galaxy S24 Ultra, S25 Ultra and S26 (24A446 and 24B156)
 
 The ASoftware backport is separate from the existing IRadio and `wifi=cell` paths. It adds a guest IOKit baseband driver, a host QMUX-to-QRTR adapter for CommCenter, raw IP for the corresponding Android rmnet data interfaces, SMS handling and Android call-audio routing. The native backend has bounded input, discards callbacks from retired sessions, and explicitly clears the call route on return. It does not change Android rmnet link flags, offloads, or sysctls. If the vendor stack has not already brought up the assigned link, the native data connection is not available. Other devices and default network behavior are unchanged.
 
-This is a hardware-validation candidate, not a supported phone replacement. Takeover enables native cellular by default on a physically matched Galaxy S24 Ultra (SM-S928B / e3q / SM8650) or Galaxy S25 Ultra (SM-S938 / pa3q / SM8750) on Android 17, an exclusive takeover session, and an iPhone18,2 iOS 27.0.1 (24A446) or 27.2.1 (24B156) image with a freshly rebuilt matching baseband kernel. Older kernels, other devices, Hosted mode, and an explicit `wifi=cell` keep existing networking. Set `native-cellular=0` to disable the automatic path; `native-cellular=1` is a strict request that reports unmet prerequisites instead of falling back. Use a separate test Data store so the guest's temporary enabled Messages jobs and migration preference do not change a daily-use profile. Do not use it for emergency or otherwise critical calls. There is no support for in-guest eSIM management, SIM PIN changes, modem firmware operations, carrier profile edits, or diagnostics.
+This is a hardware-validation candidate, not a supported phone replacement. Takeover enables native cellular by default on a physically matched Galaxy S24 Ultra (SM-S928B / e3q / SM8650) or Galaxy S25 Ultra (SM-S938 / pa3q / SM8750), or Galaxy S26 (SM-S942 / m1q / SM8850), on Android 17, an exclusive takeover session, and an iPhone18,2 iOS 27.0.1 (24A446) or 27.2.1 (24B156) image with a freshly rebuilt matching baseband kernel. Older kernels, other devices, Hosted mode, and an explicit `wifi=cell` keep existing networking. Set `native-cellular=0` to disable the automatic path; `native-cellular=1` is a strict request that reports unmet prerequisites instead of falling back. Use a separate test Data store so the guest's temporary enabled Messages jobs and migration preference do not change a daily-use profile. Do not use it for emergency or otherwise critical calls. There is no support for in-guest eSIM management, SIM PIN changes, modem firmware operations, carrier profile edits, or diagnostics.
 
 The S24 Ultra candidate shares the Qualcomm bridge; its rmnet data link mapping, Samsung call-audio route and live SMS/calls are not validated. 24B156 is a test candidate using the same hosted kernel archive and bridge. The Messages migration helper reads the build from SystemVersion.plist rather than hard-coding 24A446. The guest baseband ABI was traced on 24A446; the 24B156 CoreTelephony status-bar symbol audit above does not verify its baseband selectors, CommCenter registration or Messages banners. Test 24B156 on a fresh test Data store and report those separately from 24A446.
 
@@ -278,7 +280,7 @@ Two separate things blocked the native radio on iOS 27.2.1 (24B156); neither is 
 
 ### Read-only native eUICC discovery (Takeover)
 
-With this runtime staged and iOS already running in exclusive Takeover on a supported S24/S25 Ultra, run
+With this runtime staged and iOS already running in exclusive Takeover on a supported S24 Ultra, S25 Ultra or S26, run
 `oneios-tool phone sim profiles --slot 1` (or `--slot 2` to query that physical modem slot).
 This sends only GSMA ES10c GetProfilesInfo through a private QMI UIM logical channel over QRTR and closes the channel
 on success or error. It does not use Android Settings, show identifiers, select a line, provision, enable, or delete
