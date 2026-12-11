@@ -385,8 +385,8 @@ pub const SWITCHES: &[Switch] = &[
             conf("display-hz", Kind::Choice(&["auto", "60", "120"]), "auto", None),
             "Display",
             "Refresh rate",
-            "auto: this phone's default (60 Hz on S25 Ultra; 120 Hz on S24 Ultra). 60: cooler 60 Hz cap. \
-             120: 120 Hz ProMotion (experimental on S25 Ultra). Explicit hz= still wins.",
+            "auto: this phone's default (120 Hz on the Galaxy S25/S26 rows and S24 Ultra). 60: cooler 60 Hz cap. \
+             120: 120 Hz ProMotion. Explicit hz= still wins.",
         )
     },
     Switch {
