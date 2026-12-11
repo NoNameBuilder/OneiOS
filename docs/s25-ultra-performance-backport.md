@@ -1,9 +1,11 @@
-# S25 Ultra performance backport: validation plan
+# S25 Ultra performance backport: validation plan (historical — landed in `799cc317`)
 
 This backport is based on the emiliauh OneiOS S25 Ultra fork, compared at
 [`f1508a665`](https://github.com/emiliauh/OneiOS/commit/f1508a665fcb279fe7c9f3b97e514711423453cd).
 These are independent renderer and runtime changes, not a new resolution
-preset, CPU clock profile, or thermal policy. Do not compare a lower
+preset, CPU clock profile, or thermal policy by this change (the S25 Ultra row
+has since gained its own 1179x2556 guest frame, `hz=120` and thermal defaults
+independently — `host_device.rs`). Do not compare a lower
 resolution candidate to a higher resolution control.
 
 ## Use the right artifacts
@@ -19,10 +21,11 @@ runtime by itself does not test these Turnip source changes.
 ## Phone A/B
 
 Start with Galaxy S25 Ultra, preferably the same SM-S938U the fork tested.
-Use matched firmware, 24B156 image if applicable, Data store, and native
-1440x3120 panel and guest resolution throughout. Record the distinct panel
-refresh and guest presentation cadence. Start at native 60 Hz, then test
-native 120 Hz only after a stable run and return path. Return immediately on
+Use matched firmware, 24B156 image if applicable, Data store, and the native
+1440x3120 panel throughout (the guest frame defaults to 1179x2556@3x on this
+row, `host_device.rs`). Record the distinct panel
+refresh and guest presentation cadence. (The plan's "start at native 60 Hz" is
+historical: the row now ships `hz=120`.) Return immediately on
 thermal or safety warnings; do not defeat platform limits.
 
 1. Compare clean startup and GPU initialization, specifically whether the
