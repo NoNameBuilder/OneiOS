@@ -16,20 +16,19 @@ app. Taking it as-is would fork the app; the proposal below says per item what t
 ## 1. `oneios_switch_a56.sh` → the fork's `switcher/assets/oneos_switch.sh` (deployed as `oneios_switch.sh`)
 
 Full text: `Musicalista/OneiOS-A56:scripts/phone/oneios_switch_a56.sh` (1382 lines, modelled on the old
-in-repo `oneos_switch.sh`). This repo has no switch script anymore (it lives in the fork), so there is no
-base here to diff against — port by cherry-picking the hunks below into the fork's script:
+in-repo `oneos_switch.sh`). This repo has a switch script again (`runtime/scripts/oneios_switch.sh`, with its own A56 gate near the end), so the hunks below are the fork script's as found — port by cherry-picking what this tree does not already have into the fork's script:
 
 - **Device gate**: `SM-S928*:e3q:SM8650|SM-A566*:a56x:s5e8855` on `ro.product.model:ro.product.device:ro.soc.model`.
   (At the `app/` pin `5bc46fa2` the fork already warns instead of refusing on other phones, since `8b27d35`;
   `Profiles.kt` has an `a56` profile, `PROFILE_IDS` lists 10 profiles including `ID_A56`, and `OneiosPlain.kt`
   names the A56 with iOS 16.5. `TESTED_PROFILE_IDS` stays S24 Ultra only.)
   Decided: the A56 is offered and warned, tested only on the S24 Ultra (OneOS #12's warned-not-refused).
-- **20F66 session block** (`--inner`, when `conf /data/image.conf build` is `20F66`): `--display shm --gpu 2d`,
+- **20F66 session block in the fork script** (`--inner`, when `conf /data/image.conf build` is `20F66`): `--display shm --gpu 2d`,
   `--width/--height` from `ONEIOS_FRAME` (default `1080x2340`), `--hz 120 --scale 3`, the full 20F66 boot-args
   line (`vgpu-3d=0 droidvm-gpu-metal=0 … oneios-gpu-metal=0`, overridable via `ONEIOS_GPU_METAL=0|1`),
   `oneios-mac-exec-skip=mediaserverd,TVRemoteConnectionService`, the two `--set text-fixup=` entries, and
   `ONEIOS_AMDGPU_RENDER_NODE=/dev/dri/renderD128` in the environment. Trace boot-args stay out unless
-  `ONEIOS_DIAG_BOOTARGS` names them. `ONEIOS_FRAME=panel` takes the panel's mode.
+  `ONEIOS_DIAG_BOOTARGS` names them. `ONEIOS_FRAME=panel` takes the panel's mode. (This tree does not use these values: host row `gpu=auto` / 720x1560 / scale=2 / hz=60 and the apply.rs boot-args line with `vgpu-3d=1`; `ONEIOS_GPU_METAL`, `ONEIOS_AMDGPU_RENDER_NODE` and `ONEIOS_DIAG_BOOTARGS` do not exist in this tree — the render node comes from `gpu-node=`.)
 - **Do NOT take**: the A56 hardcodes `ram 4096M --set ram-giveback=0 --set ram-prefault=1 --set ram-lock=1
   --set wifi=sim` and `renice`/performance-governor pinning in the script — the owner's rule wants those as
   session policy, not A56-only lines; the fork should pass the same sets for every session or make them
@@ -65,8 +64,8 @@ already writes and reads it (`oneios/interface.md` documents the session contrac
   `adb push` chunks; covered by `oneios-tool phone` pull/push. Left out.
 - Icons, launcher art, `REDDIT_ANNOUNCEMENT.md`, Portuguese UI strings, `test.jks`, the built APKs and
   `bootstrap.tar.gz` binaries: A56 product/marketing, not guest-repo material. No Apple files either way.
-- `oneios_switch_a56.sh`'s `renice -20`/governor pinning and the 1125x2436 experiment (`docs/a56.md`): phone
-  policy and an open question, respectively — recorded, not proposed.
+- `oneios_switch_a56.sh`'s `renice -20`/governor pinning and its 1125x2436 experiment: phone
+  policy and an open question, respectively — recorded, not proposed (no 1125x2436 experiment is recorded in `docs/a56.md`).
 
 ## Applying this proposal
 
