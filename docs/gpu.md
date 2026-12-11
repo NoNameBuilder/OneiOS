@@ -1193,6 +1193,16 @@ DRM damage log and measure presented frame gaps as well as copy time. The log se
 its damage percentage includes both. Host tests cover copy
 geometry and the wire format; actual phone support, FPS and temperature gains are unverified.
 
+Takeover keeps the old front and pending KMS buffers out of the copy pool
+until a matching flip event or a positive sync-file completion status proves
+they can be recycled. A readable fence that completed with an error is not proof. The 50 ms late count is diagnostic only; after 1 s without
+completion the runtime returns to Android. This is the same ownership
+rule motivated by [iDroid #149](https://github.com/tiann/iDroid/pull/149),
+applied to KMS rather than Android's image reader. Legacy single-buffer
+`DIRTYFB` remains an in-place fallback for drivers that reject flips and
+mode sets; a busy mode set is retried rather than switching to in-place
+writes. This does not change `display-ack` or the guest-to-host copy protocol.
+
 ## 3. Tests on the PC
 
 `cd runtime && cargo test -p xnuhost -p drm2kgsl-sys` (also part of `runtime/host-tests.sh` and `runtime/build.sh
@@ -2314,6 +2324,11 @@ Ported onto `NativeMetal b0d6a07` and `metal2vulkan-rt` from `YumikoHayamato/One
   before `confstr` cache/temp when the temp directory is emptied at boot (`/private/var/mobile/tmp/`, `/var/tmp/`, `/tmp/`)
   or empty/unwritable under a sandbox, leaving writable app-container temp directories untouched. Clients that open this
   persistent path report `oneios-gpu-text: <proc>[pid] cache Library/Caches/<folder>/m2v`.
+- **Vulkan pipeline cache checkpoint**: the RT reaper also checkpoints small observed Vulkan cache
+  growth after a size-scaled idle delay, so a guest process that exits without device teardown can
+  reuse more of its driver cache next time. Unchanged or read-only caches do not schedule writes;
+  driver keys, corruption fallback, and cache limits are unchanged. This is separate from the
+  translator's shader cache. See [RT checkpoints](../userland/metal/rt/README.md#vulkan-pipeline-cache-checkpoints).
 - **Non-arm64e `_MTLDevice` ABI size (`NoNameBuilder 6f875ea6`)**: `native_bridge_metal_open` accepts any non-null
   `_MTLDevice` class on non-`__arm64e__` builds as it already did on `__arm64e__`, unblocking iOS 16.5 (`20F66`,
   528-byte `_MTLDevice` vs iPadOS 17.7.11's 536 bytes) with zero effect on arm64e iOS 27.
