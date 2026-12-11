@@ -36,13 +36,13 @@ second one and the boot animation stopped (`oneios_switch.sh --stop-loop`). Ever
 | `audioserver` | AAudio's server (`media.audio_flinger`, `media.aaudio`) | audio (`oneios-audio`) | ALSA alone cannot route (section 2) | keep |
 | the audio HAL (Samsung's `ISecAudioHal`; AudioReach: PAL, AGM, the ADSP graph) | routing, the amplifiers' protection, calibration | audio | no safe one (section 2) | keep |
 | `cameraserver` | One UI's camera service; refuses root without system_server | nothing in a session (the helper uses the provider HAL) | - | stop: stage 2 |
-| the camera provider HAL | sensors, ISP, 3A | camera (`oneios-camera`, HAL back end) | no safe one | keep (stop only with `camera=off`: later) |
+| the camera provider HAL | sensors, ISP, 3A | camera (`oneios-camera`, HAL back end) | no safe one | keep (no `camera=` key exists; the provider is not on the stoppable list) |
 | the Codec2 HAL (`c2.qti.hevc.encoder`) | hardware encoder | encoder (`oneios-encoder`, MediaCodec) | V4L2 `iris` nodes exist [I], the HAL is the proven client | keep |
 | `media` (mediaserver), `mediaextractor`, `mediametrics`, `media.tuner` | One UI's media services | [U] whether MediaCodec in the helper needs mediaserver's resource manager | - | extractor, tuner: stop (stage 2); metrics and `media`: only when named / after one encoder check |
 | `wpa_supplicant` (vendor, lazy) | keys, 4-way handshake, roaming | Wi-Fi joins (AIDL over `/dev/binder`) | none: the chip's handshakes are the supplicant's | keep |
 | the Wi-Fi HAL (`android.hardware.wifi-service`), Samsung's Wi-Fi service, `cnss-daemon` [I] | the chip's start and firmware | Wi-Fi (wlan0 exists because of them) | none | keep |
 | `wificond` | the framework's nl80211 client | nothing (the bridge scans by nl80211 itself) | nl80211 (already used) | stop: stage 2 |
-| `netd` | the framework's routes, DNS, firewall | nothing ("netd ... is not asked for anything", `docs/hardware.md` 3) | AF_PACKET on wlan0 (already used) | stop: stage 2, after one Wi-Fi check |
+| `netd` | the framework's routes, DNS, firewall | nothing ("netd ... is not asked for anything", `docs/hardware.md` 3) | AF_PACKET on wlan0 (already used) | named only, not a default stop (after one Wi-Fi check) |
 | the Bluetooth HAL (`vendor.bluetooth-1-1-qti`, HIDL) | power, UART, firmware download | Bluetooth (hwbinder client) | none safe: the HAL owns the UART and the firmware | keep |
 | `thermal-engine-v2`, `vendor.samsung.hardware.thermal-service`, the health HAL, the charger | the kernel's limits, the charger's limits | safety | sysfs is already what our bridges read | keep, always |
 | the vibrator HAL, the sensors HAL, the lights HAL [I: expected on this vendor image, not read on the phone] | idle | nothing with `hw-backend=samsung` (evdev force feedback, `als_rear` by evdev, backlight sysfs) | already direct | measure; stop only if they cost something |
@@ -185,8 +185,9 @@ found, a new surfaceflinger pid, `SurfaceFlinger` registered, the boot animation
 far did exactly this. The script finds the composer by `init.svc.NAME` being set, not by `running`; a stopped
 service is started by `ctl.restart`; a missing surfaceflinger gets `ctl.start`. Its comment already names "with
 --display drm, on the panel itself". xnuhost's exit, a SIGKILL included, closes the DRM file: the kernel drops the
-master and the buffers. What the fork must add: stop the two (and keep them stopped: the stop loop), start no
-helper and no boot screen, when the session's display is `drm`.
+master and the buffers. What the fork must add: stop the two, start no
+helper and no boot screen, when the session's display is `drm` (the stop loop does not keep them stopped:
+it watches only the stoppable list, and surfaceflinger/composer are not on it).
 
 ## 3. What iOS gains
 
@@ -279,10 +280,8 @@ of the iOS hosted session / Android takeover option we have". Built (port-opt-in
 **not run on a phone**): the session setting the stages above asked for. `oneos/interface.md` 4a has the contract,
 `docs/booter.md` 2.9d xnuhost's side, the fork's `docs/oneios.md` "Android takeover" its side.
 
-- `session-mode=hosted` (the default) is today's session and stays the one stages 2-4 compare against: nothing of the
-  stages runs in it.
-- `session-mode=takeover` (the app's box on the Switch sheet, or the image's `xnuhost.conf`; the host table's S24 Ultra
-  and S26 rows) is where each stage goes in, behind the same switch. It holds what YMGPwcca/OneOS's S26
+- `session-mode=hosted` (the built-in default; 8 Snapdragon rows default takeover instead) is today's session and stays the one stages 2-4 compare against: stage 2a's stop-loop runs in both modes, the other stages are takeover-only.
+- `session-mode=takeover` (the app's box on the Switch sheet, or the image's `xnuhost.conf`; the host table's 8 takeover Snapdragon rows: S23, S24 Ultra, S25, S25+, S25 Ultra, S26, S26+, S26 Ultra) is where each stage goes in, behind the same switch. It holds what YMGPwcca/OneOS's S26
   experiment had that fits the way-back rules: iOS gets the touchscreen alone (`EVIOCGRAB` of `sec_touchscreen`, never a
   key), and a CPU cap of the switch's own, put back by the return (since takeover-stages: cell 50/52/55 C plus case 45/47/50 C, stricter wins,
   section 5b). Since takeover-stages (2026-11-23) also stage 2b's stops (section 5b). Its way back is section 4's: the
@@ -357,10 +356,10 @@ loop: ...` and `Android takeover: its stops run again: ...`, then `getprop init.
 **3b/3c built** (takeover+`display=drm`, atomic KMS); 3d partial (vsync done, panel-off/zero-copy open). The step was 3a, read only, beside One UI: `displayctl drm` (section 2.1 step 2: the
 driver's name and version, `DRM_CAP_DUMB_BUFFER`, connectors and modes, CRTCs, planes with types, formats and property
 names), one run on the phone, its output in this file. Then 3b, the fork's part alone: with `session-mode=takeover`
-and the image's `display=none`, the switch adds `surfaceflinger` and the composer (`init.svc` of its `COMPOSER_SVC`)
+and the image's `display=drm`, the switch adds `surfaceflinger` and the composer (`init.svc` of its `COMPOSER_SVC`)
 to `control/base/stopped` after the boot screen ends, starts no display helper and no boot screen, and the return's
 existing composer and surfaceflinger restarts (Gate B) put them back; one 60 s session with the automatic return,
-`return.log` showing both started. 3c (xnuhost's KMS back end, atomic, two buffers) only after 3a's output.
+`return.log` showing both started. 3c (xnuhost's KMS back end, atomic, two buffers) followed 3a's output.
 
 **The RAM, takeover-ram (2026-11-23; the owner: "at least 10 GB of RAM for iOS").** The full judgement and the
 numbers are `docs/booter.md` 2.9d, "More RAM in the takeover": 10 GB locked does not fit on this phone (it needs 12.5
