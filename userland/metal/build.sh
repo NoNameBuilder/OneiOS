@@ -2,6 +2,10 @@
 # Compatibility launcher for the Rust guest builder. Mesa/metal2vulkan keep
 # their pinned third-party build systems; all OneiOS staging/orchestration is in
 # oneios-tool build guest metal. See userland/metal/README.md.
+# NOTE: this launcher's own defaults differ from direct `oneios-tool build guest metal`:
+# target iPhone18,2 24A446 (ONEIOS_METAL_TARGET overrides; only the build id is forwarded),
+# runtime legacy 624bab3 (METAL_RUNTIME=rt for rt; rt is rejected downstream for 20F66),
+# output out/userland[-<build>] (out/userland-rt for rt; METAL_OUT overrides).
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 . "$ROOT/scripts/lib/oneios-tool.sh"

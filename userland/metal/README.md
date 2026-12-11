@@ -1,9 +1,10 @@
 # Metal guest build
 
 The OneiOS-owned Metal orchestration is in `oneios-tool build guest metal`; the pinned Mesa and
-metal2vulkan build systems remain external implementation details. The default bridge is
+metal2vulkan build systems remain external implementation details. The default bridge (direct tool) is
 **metal2vulkan-rt**. Legacy `624bab3` is available only through the existing explicit `--no-metal-rt`
-fallback and is never selected silently.
+fallback and is never selected silently by the tool. (The standalone `userland/metal/build.sh` launcher
+defaults the other way: legacy `624bab3`, target `24A446`, `out/userland*` — see its header.)
 
 ```sh
 oneios-tool build guest metal                         # stage, Turnip + RT bridge, plugin, checks, addon
