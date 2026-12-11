@@ -1,6 +1,6 @@
 # drivers: the kernel side of OneiOS's hardware
 
-Owner: split (bridges agent for most; brightness/camera/gpu have their own owners in their READMEs). What each device is, on the phone and for iOS: `docs/hardware.md`.
+Owner: split (bridges agent for most; brightness/camera have their own owners in their READMEs; gpu's README names none). What each device is, on the phone and for iOS: `docs/hardware.md`.
 
 These sources are built into the kernel (not loaded later). Each talks to its host bridge in xnuhost
 (`runtime/bridges/`), never to hardware: One UI's kernel keeps the hardware.
@@ -15,7 +15,9 @@ These sources are built into the kernel (not loaded later). Each talks to its ho
 | `camera/` | `oneios_camera.c` (the guest end of the `oneios,camera` virtio device: whole NV12 frames), `oneios_camera_dev.c` (`/dev/oneios-camera`), `oneios_camera_abi.h` (what the capture plug-in reads), `OneiOSCameraService.cpp` (`AppleH9CamIn` IOKit service; the plug-in reads via its user client), `oneios_camera_proto.h`, `oneios_camera.h` | new; the node's layout is iOSPlus10's `/dev/negronicam` (HakiOS's, MIT) with finished pictures; `camera/README.md` |
 | `thermal/` | `OneiOSThermal.cpp` (board thermal vars; `oneios_thermal=0` off) | new |
 | `cpu/` | notes only (UniXNU amp/cpufreq, see below) | `cpu/README.md` |
-| `net/`, `audio/`, `gpu/` | notes only here; the hosted net/audio/gpu archives build (staged/modified) UniXNU-droidvm drivers | `README.md` in each |
+| `net/` | `oneios_wifi_proto.h` (the AWDL packet protocol) and `awdl/` (the AWDL core: real code, built into the hosted net archive) | `README.md` |
+| `audio/`, `gpu/` | notes only here; the hosted audio/gpu archives build (staged/modified) UniXNU-droidvm drivers | `README.md` in each |
+| `tests/` | `host.sh` (the drivers' host tests) and `bench_drivers.c` | — |
 
 ## Build
 
@@ -37,8 +39,8 @@ command of its universe (Mach, BSD, IOKit) plus `-Wall -Wextra -Werror`. No Appl
    (`kernel/patches/oneios-hosted/hid`).
    The hosted bridge clears channel 7 key requests after the host returns their TX slots and clears replies
    after dispatch, before reposting the RX slots. See [KeyMint wrapping](../docs/keystore-tee.md).
-3. Symbols it needs from the rest of the board: `armcpu_spi_attach` (ArmCpu). Everything else is XNU's.
-4. For the CPU: `droidvm-amp.patch` in the series and `DroidVMCpufreq.c` in the board's devices archive
+3. Symbols it needs from the rest of the board: `armcpu_spi_attach` and `kvtophys` (ArmCpu). Everything else is XNU's.
+4. For the CPU: `droidvm-amp.patch` (an external UniXNU-droidvm patch, named in `kernel/device/patches/xnu-12377/series`) and `DroidVMCpufreq.c` in the board archive (`liboneiosboard.a`)
    (`cpu/README.md`).
 5. No KernelConfigTables entry and no `conf/files` patch for the drivers archive itself (the board-start patch does patch `conf/files.arm64` for `oneios_host.c`): the vibrator service is made by hand.
 
