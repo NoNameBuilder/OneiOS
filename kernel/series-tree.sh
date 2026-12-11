@@ -1,9 +1,12 @@
 #!/bin/bash
-# Make out/kernel/series/xnu: xnu at the pin with the whole series applied, one git commit per patch, for
-# writing and checking patches without a build (the build applies the same list: UniXNU's driver, patches.py).
+# Make $KERNEL_OUT/series/xnu (default out/kernel/series/xnu): xnu at the pin with the committed native series
+# (arch+OS+device; the hosted build additionally applies oneios-hosted/series) applied, one git commit per patch,
+# for writing and checking patches without a build. A sibling xnu-pristine clone is kept beside it.
 #   kernel/series-tree.sh            build the tree; prints one line per patch, exit 1 on the first that fails
-#   kernel/series-tree.sh --list     only print the resolved patch list, in order
-# A new patch: edit files in the tree, `git -C out/kernel/series/xnu diff > kernel/device/patches/xnu-12377/NAME.patch`,
+#   kernel/series-tree.sh --list     print the resolved patch list, in order (staging still runs first: a missing
+#                                    UniXNU checkout is fetched, a bad ONEIOS_OS_PROFILE stops the run)
+# A new patch: edit files in the tree (unstaged edits only — plain `git diff` sees nothing committed, and a rerun
+# rebuilds the tree), capture with `git -C out/kernel/series/xnu diff > kernel/device/patches/xnu-12377/NAME.patch`,
 # add NAME.patch to kernel/device/patches/xnu-12377/series, run this again.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -12,7 +15,8 @@ ARCH_SERIES=$UNIXNU/profiles/arch/arm64e/patches/xnu/series
 OS_SERIES=$ROOT/kernel/unixnu/profiles/os/$OS_PROFILE/patches/xnu/series
 DEVICE_SERIES=$DEVICE/patches/xnu-12377/series
 [ -d "$UNIXNU" ] || "$ROOT/kernel/fetch.sh"
-# Entries as UniXNU's patches.plan reads them: "arch:REL" is relative to profiles/arch/arm64e, anything else to the series file.
+# Entries as UniXNU's patches.plan reads the ones used today: "arch:REL" is relative to profiles/arch/arm64e
+# (hardcoded; both current OS profiles are arm64e), anything else to the series file.
 resolve() { # SERIES
   local line dir
   dir=$(dirname "$1")
