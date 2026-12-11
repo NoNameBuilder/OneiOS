@@ -6,7 +6,7 @@ iOS's brightness (Control Center, Settings, the dim before the display sleeps, a
 message on the bridge channel (`OB_CH_BRIGHTNESS`, `drivers/bridge/oneios_bridge_proto.h`); this bridge writes the
 panel. The phone's light sensor goes the other way.
 
-**Never run on the phone.** Host tests pass; the first run is `brightctl` below.
+**Ran on the phone since 2026-11-23** (`docs/hardware.md` 7a: panel moved, Boot15e ramp). Host tests pass; `brightctl` below is the standalone probe.
 
 `brightctl inspect` is a *passive*, read-only sysfs probe and may run while One UI is up (it opens nodes
 `O_RDONLY`, never calls the bridge, and touches neither the touch IC nor ALS). The historical `brightctl info`
@@ -17,7 +17,7 @@ warning, and that no file changes.
 
 ```sh
 cd runtime
-cargo test -p onebridges brightness::   # 7 tests (the C's 81 checks): the curve, the fade, the sensor's events, a
+cargo test -p onebridges brightness::   # 12 tests: the curve, the fade, the sensor's events, a
                                         # session and the touch IC on a fake sysfs, the guest's header numbers
 cargo test -p onebridges --test brightness_inspect   # inspect is read only
 ./build.sh STAGE                        # STAGE/bin/brightctl for the phone, static (with every other runtime binary)
@@ -42,7 +42,7 @@ assumed: the node is found and its range is read at open.
 
 ## The two backends (hw-backend-backlight, 2026-11-15)
 
-`hw-backend=samsung|treble` or `hw-backend-backlight=...` (`hw/hw_backend.rs`, `docs/hardware.md` 7e) picks the
+`hw-backend=samsung|treble|auto` or `hw-backend-backlight=...` (`hw/hw_backend.rs`, `docs/hardware.md` 7e) picks the
 form; `brightness::Options.backend` forces one (the tests). The open logs `hw: backlight: backend X (why)`.
 
 | | samsung (the default, unchanged) | treble |
@@ -50,11 +50,12 @@ form; `brightness::Options.backend` forces one (the tests). The open logs `hw: b
 | Panel | `panel`, then `panel0-backlight`, then the class folder listed | the first of `panel0-backlight`, `panel1-backlight`, `backlight`, `lcd-backlight`, `panel`, then extra standard Treble/SoC names (`mt6370_pmu_bled`, `sprd_backlight`, `qcom-wled`, `soc:qcom,dsi-display-primary`, `amdgpu_bl0`), then AOSP's `/sys/class/leds/lcd-backlight` (`docs/treble.md`): named files only, no folder listed |
 | Range | Samsung's doubled ranges (510, 51000) end at the manual maximum | `max_brightness` whole (`ONEIOS_BRIGHT_MAX` caps it) |
 | Touch IC power | `sec_touchscreen`'s `tsp*/enabled`, asleep with iOS's display | left alone: no vendor-neutral node (`brightness: touch: treble: no vendor-neutral power node ...`) |
-| Light sensor | evdev `als_rear` | not yet: the vendor-neutral one is the sensors HAL (an FMQ). One line; with `hw-backend-fallback=1` the samsung lookup |
+| Light sensor | evdev `als_rear` | the sensor-hub feed precedes the backend (`als_external`): with `sensors=auto` opening the hub, treble gets light too; else evdev `als_rear`; with `hw-backend-fallback=1` the samsung lookup |
 
 No treble name there: one line, `hw: backlight: treble: missing: no backlight class device ... under DIR; the bridge
 stays off (hw-backend-fallback=0)` and `Bright::open` returns `None` (iOS gets no backlight service's level from us),
-or with `hw-backend-fallback=1` the whole samsung form. Both write the same node the same way, restore One UI's value
+or with `hw-backend-fallback=1` the whole samsung form. Samsung writes the node plainly; a treble-only open also
+unblanks `bl_power` and re-applies the target after a nudge. Both restore One UI's value
 at the close and grab nothing. Tests: `tests.rs`'s `treble` (both backends on one fake sysfs, a phone
 with another name, the fallback, the process's setting), and the stand-in phone (`tools/oneios-tool/tests/phone/
 hw-backend.sh`: `brightctl info` and `levels` with `ONEIOS_HW_BACKEND=treble`).
@@ -113,10 +114,10 @@ xnuhost's evdev reader. The panel's worker writes:
 | a power-key press (`Bright::key`) | `2,0`, `2,1`, whatever the IC is believed to be (an off that follows sleeps it again) |
 | the bridge closes (SIGTERM) | One UI's value, `2,0`, `2,1` |
 
-Host-tested (`cargo test -p onebridges brightness::`: 7 tests, the C's 81 checks): nits 0 with the display on (no sleep), a fade to 0 (no sleep), a display off
+Host-tested (`cargo test -p onebridges brightness::`: 12 tests): nits 0 with the display on (no sleep), a fade to 0 (no sleep), a display off
 and on (sleep, then the level back and the wake), a repeated on (wake again), a power-key press after an off (wake),
-a level set while off, the close after an off (One UI's value and the IC on). `runtime/bridges/tests` checks the
-channel's `OB_BRIGHT_POWER`. Not run on the phone; whether backboardd calls `RequestPowerChange` at the lock in
+a level set while off, the close after an off (One UI's value and the IC on). `runtime/bridges/devices/test_devices.rs` checks the
+channel's `OB_BRIGHT_POWER`. Whether backboardd calls `RequestPowerChange` at the lock in
 this guest is what the next boot's `ONEIOS BACKLIGHT: display off: backboardd[N] asked its framebuffer` says.
 
 - Which nodes: every `/sys/class/sec/tsp*/enabled` whose `input/name` is `sec_touchscreen`. Never the touchpad's,
@@ -162,9 +163,10 @@ on I2C, Samsung's rear flicker sensor (`drivers/optics/stk6d2x_sec.c`). Opened r
 - Lux = clear counts x `ONEIOS_ALS_SCALE` millilux (default 1000). **Not calibrated**: the driver has no lux for
   this mode. To calibrate: `brightctl als` in two known lights (a lux meter app on another phone beside it),
   divide.
-- Sent to the guest when it changes by a tenth (or 1 lux), at most 5 a second, and every 2 s.
+- Sent to the guest when it changes by a tenth (or 1 lux) and every 2 s (the evdev path also caps at 5/s; the hub path has no such gate).
 - **It looks out of the back of the phone.** Face up on a table it reads darkness and iOS's auto-brightness
-  would dim the screen. The front sensor is on the sensor hub (SSC, behind the sensors HAL): not bridged.
+  would dim the screen. The front sensor is on the sensor hub (SSC, behind the sensors HAL): bridged via
+  `als_external` when the hub opens (`sensors=auto`).
 
 ## Into xnuhost
 
