@@ -25,11 +25,13 @@ bash userland/metal-amd/build-test-candidate.sh verify out/xclipse-20F66-test
 This builds both arm64 Metal and GL plug-ins from the same pinned RadeonSI
 source, uses the existing signing and Mach-O checks, and assembles a combined
 sidecar and matching CDHash list. The output includes the exact OneiOS commit,
-Mesa commit, #155 patch digest and a SHA-256 manifest. Verification checks
+Mesa commit, the whole `0005` radeonsi patch file's SHA-256 (`radeonsi_patch_sha256`, not an isolated #155 diff; `verify()` does not check the mesa/patch fields) and a SHA-256 manifest. Verification checks
 target and file integrity; it is not a signature attestation or a phone test.
-The integrity checks are host-only and local (no workflow references
-`build-test-candidate.sh`); CI does not build or sign these guest binaries
-(the Adreno and A55 Radeon jobs build their own plugs-ins separately).
+The integrity checks run host-side (no workflow references
+`build-test-candidate.sh` by name, though CI's host-tests loop runs the
+`userland/metal-amd/tests/host.sh` fixture that calls its `verify`); CI does not
+build or sign these candidate binaries (the Adreno and A55 Radeon jobs
+build and sign their own plug-ins separately).
 
 Use only on a matching **iPhone10,3 / 20F66** test install. Keep the known-good
 Metal/GL pair and its sidecar for rollback. Compare the same image, kernel and
