@@ -1,5 +1,5 @@
 #!/bin/sh
-# Exercise the real switch-side polling watcher without signalling a phone/process.
+# Exercise the real switch-side --keys-poll reader (not the --watch watcher proper) without signalling a phone/process.
 set -eu
 if [ "$(id -u)" -eq 0 ]; then
     # The real switch script must continue to reject fixture mode as root.
