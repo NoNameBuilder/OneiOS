@@ -1,24 +1,31 @@
 #!/bin/sh
-# Can Android load every dynamic ELF file of the runtime? The NEEDED and undefined-symbol check against the NDK's stubs.
-#   runtime/package/elf-check.sh [--api N] PATH...     PATH: a stage (every file under it is looked at) or one file
+# The pre-load check Android's dynamic linker would catch: NEEDED and undefined-symbol resolution of the runtime's
+# dynamic ELFs against the NDK's stubs (no actual load, transitive-dependency or interpreter check is made).
+#   runtime/package/elf-check.sh [--api N] PATH...     PATH: a stage (every regular file under it, recursively;
+#                                                      symlinks skipped) or one file
 # For each arm64 ELF file with a dynamic section (a shared object, or an executable that is not static):
 #   - every NEEDED library must be a stub of the NDK for API N (sysroot/usr/lib/aarch64-linux-android/N/*.so: what an
-#     Android of that level has for sure) or a library among PATH (one the runtime ships: by its SONAME, or by its
-#     file name when that ends in .so);
+#     Android of that level has for sure; the stub is preferred when the runtime also ships it) or a library among
+#     PATH (one the runtime ships, among the dynamic files: keyed by its SONAME, or by its file name when that ends
+#     in .so or .so.*, first file wins per key);
 #   - every undefined dynamic symbol must be defined by one of the file's own NEEDED libraries (a versioned
 #     reference NAME@VERSION by that version of it). Weak references are not checked: Android loads a file with
 #     an unresolved weak symbol.
-# A failure is one line on stderr, and the exit code is 1:
+# A failure is one line on stderr (also: an ELF that is not 64-bit little-endian AArch64, or llvm-readelf/llvm-nm
+# cannot read it), and the exit code is 1:
 #   LIB: symbol SYM is in none of its NEEDED libraries (NEEDED: ...); it is in LIBX
+#              (or: ...; no API N stub and no library the runtime ships has it)
 #   LIB: NEEDED library LIBY is not an API N stub of the NDK and not a library the runtime ships
+# A good file prints one stdout line (NEEDED list, undefined-symbol count, weak suffix when any); the last line
+# always summarises the dynamic/static counts and the failure count.
 # Why: a shared object links with symbols left undefined unless the link has -z defs (-Wl,-z,defs on
 # the runtime's cargo rustc cdylib lines), and Android's linker then refuses the file at load time.
 # liboneios-display.so of 1f7dd1f called ANativeWindow_getBuffersDataSpace (libnativewindow's) and linked -landroid
 # only: the build passed and the phone said `dlopen failed: cannot locate symbol "ANativeWindow_getBuffersDataSpace"`
 # (2026-11-14). The link flag stops that at the link; this check stops it in a stage, however the file was made (oneios-tool build package runs it and
-# refuses the package; runtime/package/elf-check-test.sh tests it; docs/building.md section 4).
-# Reads with the NDK's llvm-readelf and llvm-nm. NDK: $NDK, else $ANDROID_NDK_ROOT, else $ANDROID_NDK_HOME, else the
-# SDK's ndk/28.2.13676358 (as runtime/ndk-cc finds it). N: 30 (the API level the runtime links for: runtime/ndk-cc).
+# refuses the package, and the runtime build runs it on its stage; runtime/package/elf-check-test.sh tests it; docs/building.md section 4).
+# Reads with the NDK's llvm-readelf and llvm-nm (no llvm-objcopy), plus plain od/awk/sed/grep/sort/find/mktemp/comm/wc/uname. NDK: $NDK, else
+# $ANDROID_NDK_ROOT, else $ANDROID_NDK_HOME, else the SDK's ndk/28.2.13676358 (as runtime/ndk-cc finds it). N: 30 (the API level the runtime links for: runtime/ndk-cc).
 # Exit: 0 all good, 1 a failure, 2 a wrong command line or no NDK.
 set -eu
 LC_ALL=C; export LC_ALL
