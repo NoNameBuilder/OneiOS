@@ -1,10 +1,14 @@
 #!/bin/bash
-# Fast host test for kernel/build-native-vm.sh and the direct-Rust `oneios-tool build image --vm-backend` path.
-# Uses generated stand-in APFS images and custom mounted roots: no Apple files, mounts, qemu or Python.
+# Host test for kernel/build-native-vm.sh (preflight --help/--check only; no kernel is compiled) and the
+# direct-Rust `oneios-tool build image --vm-backend` path (not the `serve make-image` path, which has no host options).
+# Uses generated stand-in APFS images and custom plain-dir roots (already-readable roots skip any mount): no Apple
+# files and no qemu. It does require python3 on the host (build-native-vm.sh --check probes for it), and on macOS the
+# APFS-seed step may mount via hdiutil.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 TOOL=${ONEIOS_TOOL:-$ROOT/tools/oneios-tool/target/debug/oneios-tool}
-# Test-only override for a launcher of the same imagebuild::main entry point; normal runs use oneios-tool for both.
+# Test-only override (ONEIOS_IMAGE_BUILD) for the `build image` invocations only (debug mkapfs / image verify still
+# use TOOL); normal runs use oneios-tool for both.
 BUILD_TOOL=${ONEIOS_IMAGE_BUILD:-$TOOL}
 if [ ! -x "$TOOL" ]; then
   cargo build --manifest-path "$ROOT/tools/oneios-tool/Cargo.toml" -p oneios-tool
