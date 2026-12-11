@@ -1,22 +1,25 @@
 #!/bin/bash
 # Remove build outputs and caches of this checkout. Dry run unless --yes: it lists what it would remove and the size.
 #
-#   ./clean.sh [--yes] [CATEGORY...]
+#   ./clean.sh [--yes|-y] [CATEGORY...]
 #
 # Categories (default: build):
-#   build      cargo target/ dirs (runtime, tools, testkernel, stub, sapd, keystore-tee, the GUI's target-*), the
-#              runtime's and the app's CMake/Gradle build/ dirs and .gradle caches
+#   build      every dir named target/target-*/build/.gradle under runtime, tools, kernel, userland, scripts and
+#              app (cargo targets, CMake/Gradle outputs and caches alike; tracked files inside veto a removal)
 #   kernel     the hosted kernel build trees: out/kernel*, out/hosted-*, out/prelink*
 #   tests      host-test scratch: out/host-tests, out/test*, runtime/target/host-tests-*
 #   release    packages and release scratch: out/release, out/package*, out/stage*
-#   logs       logs/ and out/session-logs (iOS logs pulled from the phone: keep them while you still need them)
-#   images     out/image* (the image sets: rebuilt from inputs/ by scripts/image/build.sh, which takes long)
-#   worktrees  git worktrees of this repo whose branch is merged into origin/main and that have no changes
+#   logs       logs/ and out/session-logs (iOS logs pulled from the phone: keep them while you still need them;
+#              selecting logs/all removes both trees whole — no keep-latest logic)
+#   images     out/image* (the image sets: rebuilt by scripts/image/build.sh, which takes long)
+#   worktrees  git worktrees of this repo whose branch is merged into origin/main and that have no tracked
+#              changes (untracked files alone do not block; a dry run still fetches and prunes, --yes also
+#              deletes the branch)
 #   all        every category above except images and worktrees
 #
 # Never touched: inputs/, secrets/, external/, Firmware/, tracked files, and any directory that holds a tracked
-# file (tools/oneios-tool/tests/kernelgen/golden/build/ is tracked on purpose). A worktree with uncommitted changes
-# is reported, never removed (CLAUDE.md: preserve uncommitted patches).
+# file (tools/oneios-tool/tests/kernelgen/golden/build/ is tracked on purpose). A worktree with tracked
+# uncommitted changes is reported, never removed (CLAUDE.md: preserve uncommitted patches).
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 cd "$ROOT"
@@ -26,7 +29,7 @@ cats=()
 for arg in "$@"; do
   case $arg in
     --yes|-y) yes=1 ;;
-    -h|--help) sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
     build|kernel|tests|release|logs|images|worktrees) cats+=("$arg") ;;
     all) cats+=(build kernel tests release logs) ;;
     *) echo "clean.sh: unknown argument '$arg' (./clean.sh --help)" >&2; exit 2 ;;
