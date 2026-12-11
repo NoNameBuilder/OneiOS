@@ -1,6 +1,7 @@
-# S24 Ultra firmware mining — display 120Hz, thermals, camera (One UI 8)
+# S24 Ultra firmware mining — display 120Hz, thermals, camera (One UI 9)
 
-Source material: `SM-S928B_4_20260920035540_tjiwm69uku_fac.zip` (One UI 8,
+Source material: `SM-S928B_4_20260920035540_tjiwm69uku_fac.zip` (One UI 9 per
+`profiles/host-galaxy-s24-ultra-sm8650.toml`,
 `S928BXXU6EZIF`, CSC OXM6EZIF, Sep 2026), AP `META_OS17`. Older OU7 and partial
 OU9 downloads exist but were not needed. Everything mined locally with
 `simg2img`, `lpunpack`, and a locally built `erofs-utils` (see §Tools).
@@ -50,7 +51,7 @@ verified in ent20's HAF mirror):
 | wqhd120hs | 120 (0x78) | **105 (0x69)** | 0x0c | 0x1d6d (7533 µs) | 0x512fb100 |
 | wqhd96hs  | 96        | 85 (0x55) | 0x0d | 0x1d6d | 0x512fb100 |
 | wqhd60hs  | 60        | 60 | 0x0e | 0x1d6d | 0x512fb100 |
-| wqhd48hs  | 48        | 48 | 0x10 | **0x2590 (9600 µs)** | 0x512fb100 |
+| wqhd48hs  | 48        | 48 | 0x10 | **0x2590 (9616 µs)** | 0x512fb100 |
 | wqhd30hs  | 30        | 30 | varies | 0x1d6d | 0x512fb100 |
 | wqhd24hs  | 24        | 24 | varies | 0x1d6d | 0x512fb100 |
 | wqhd10hs  | 10        | 10 | varies | 0x1d6d | 0x512fb100 |
@@ -60,7 +61,7 @@ on all modes. Full parsed table:
 `out/s24u-fw-mine/keys/panel_mode_table.txt`.
 
 **KEY INSIGHT — the DSI link never re-trains.**
-`qcom,mdss-dsi-panel-clockrate = 0x512fb100` (1,362,078,464 Hz) and identical
+`qcom,mdss-dsi-panel-clockrate = 0x512fb100` (1,362,080,000 Hz) and identical
 `mdss-dsi-panel-phy-timings = [00 2c 0c 0c 29 26 0c 0c 0b 02 04 00 25 1b]` are
 used by **every** timing mode; the modes differ only in v-front-porch and
 transfer-time. **INFERENCE**: LTPO rate changes on stock happen purely in the
@@ -127,7 +128,7 @@ pipeline** with qsync so both hit latency parity — Apple-like.
 limit,s_first=0 g_first=2 t_first=5 p_first=7
 limit,support_titanium
 limit,titanium_fmin=0x79e00           (499.2 MHz floor for 8Gen3 "titanium" primes)
-limit,silver_boost_table=<0xea600 0x114900>          (960  · 1130.5 MHz)
+limit,silver_boost_table=<0xea600 0x114900>          (960  · 1132.8 MHz)
 limit,silver_limit_table=<0x326400 0xffffffff 0xea600 0x19c800>
 limit,little_max_freq=0xdc500         (902.4 MHz hard cap for littles!)
 limit,ab_table= 0x01 0xdc500 0xdc500 | 0x216600 0x208500 0x122a00 ×3 bands
@@ -256,6 +257,8 @@ timing matrix serves both (verified in both `ent15`/`ent20` overlays).
 
 ## What an implementation agent MUST take from this
 
+(Prescription from the mining; the shipped `galaxy-s24-ultra` row sets none of these keys — its defaults are in `host_device.rs`.)
+
 1. Fix the byte/lane clock ONCE (0x512fb100 + PHY `[00 2c…]`) and switch LTPO
    exclusively via panel DCS + vfp/porch rewrites — chasing "modes" in the
    controller breaks teardown paths stock never exercises.
@@ -264,5 +267,5 @@ timing matrix serves both (verified in both `ent15`/`ent20` overlays).
 3. Emulate thermal->fps policy at the *framework* layer first
    (144→120→90→60 ladder) before touching DVFS; pair with 902 MHz little-cap
    and 155 MHz GPU floor for the stock thermal envelope.
-4. Camera: bring up CCI-0 (HP2) + CCI-2 (IMX854 on slot 6 shared with
-   IMX754-x10) first; `vendor.camera.unihal.enable=true` gates Samsung UniHAL.
+4. Camera: bring up CCI-0 (HP2) + the slot-6 IMX854 module (sharing the slot
+   with IMX754-x10) first; `vendor.camera.unihal.enable=true` gates Samsung UniHAL.

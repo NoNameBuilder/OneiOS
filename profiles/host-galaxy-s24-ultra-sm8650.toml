@@ -1,6 +1,6 @@
 # Host profile for OneiOS on the Galaxy S24 Ultra (Snapdragon 8 Gen 3 for Galaxy), the home device. Not Apple's IPSW
 # profile. A record for the port docs; no code reads it. What xnuhost does on this phone comes from its row in
-# runtime/bridges/hw/host_device.c (galaxy-s24-ultra: no defaults, today's behaviour; docs/hardware.md 7h). The guest
+# runtime/bridges/hw/host_device.rs (galaxy-s24-ultra row defaults; docs/hardware.md 7h). The guest
 # image stays profiles/ios-27.0.1-iPhone18,2.toml.
 #
 # One file for every S24 Ultra model number: there is no separate config for the SM-S928W (or the U, U1, N, 0). They
