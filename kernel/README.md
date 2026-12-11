@@ -62,7 +62,7 @@ patched tree with one commit per patch, for writing patches), `kernel/tests/host
 ### What is built from what
 
 1. `external/Droid-VM-UniXNU` (`62d0b11`): UniXNU's build driver, its arm64e series (68 patches) and the Darwin 26
-   patches (4). Why this fork and not upstream: `profiles/iphone18-2-ios27.md` section 1.
+   patches (4 entries: `zzz-boot-progress` + 3 `darwin26-*`). Why this fork and not upstream: `profiles/iphone18-2-ios27.md` section 1.
 2. `kernel/unixnu/profiles/os/ios-27.2.1-24B156/`: the OS profile of the default hosted kernel (iOS 27.2.1; since
    2026-12-04, the build the S24 Ultra boots), copied into that checkout at each build.
    `ONEIOS_OS_PROFILE=ios-27.0.1-24A446 kernel/build-hosted.sh` builds the kernel for iOS 27.0.1 instead. That is a
