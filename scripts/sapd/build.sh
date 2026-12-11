@@ -1,6 +1,11 @@
 #!/bin/bash
 # Compatibility launcher for oneios-tool build guest sapd. The Unicorn, signer,
-# verified-asset and optional-injection pipeline is implemented in Rust.
+# verified-asset and optional-injection pipeline is implemented in Rust (external
+# unzip/cmake/ninja/patch/tar/ldid still run). This launcher forwards only
+# --out/--host/--no-host/--ios/--inject and JOBS=N; the full flag surface
+# (--component/--no-assets/--unicorn-*/--hakios-inject-commit, top-level --jobs)
+# is `oneios-tool build guest sapd --help` direct. A bare run builds host+assets
+# only (out/sapd default): the signer needs --ios, the inject library --inject.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 . "$ROOT/scripts/lib/oneios-tool.sh"
