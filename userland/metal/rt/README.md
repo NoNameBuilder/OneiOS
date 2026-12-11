@@ -9,7 +9,7 @@ The owner's decision of 2026-11-23: "We need to refactor our patches on top of t
 from metal2vulkan `624bab3` (2026-10-29) to the newest `development` of
 [steelbrain/metal2vulkan](https://github.com/steelbrain/metal2vulkan), where the runtime was rewritten as
 `metal2vulkan-runtime` 0.2 ("rt": one path for every device, no vendor identity, no environment gate). Our work is
-carried as a new, smaller patch set on top. Since v0.1.38 `rt` is the release default (`scripts/release/release.sh`
+carried as a new, smaller patch set on top. Since v0.1.50 `rt` is the release default (`scripts/release/release.sh`
 builds `METAL_RUNTIME=rt` by default and refuses publishing legacy `624bab3` without `ONEIOS_ALLOW_LEGACY_METAL=1`);
 the old add-on (624bab3, standalone `userland/metal/build.sh` with `METAL_RUNTIME` unset) stays as the fallback
 (docs/switches.md, the add-on row). (On this fork it is the only 20F66 path — see the qualifier above.)
@@ -26,7 +26,7 @@ What is here:
 
 | Path | What |
 |---|---|
-| `patches/NNNN-*.patch` | Our changes to rt, applied in name order to the pin (`git apply`); each starts with a reason header (one line in 0001–0009, multi-line `#` headers later) |
+| `patches/NNNN-*.patch` | Our changes to rt, applied in name order to the pin (`git apply`); each starts with a reason header (a plain one-line title at most patches; 0027 uses a format-patch From/Subject header and 0037 has none) |
 | `bridge/src/driver.rs` | The Vulkan driver opened with no loader (Turnip's dylib on iOS; ANV or lavapipe on Linux) |
 | `bridge/src/indices.rs` | The texture and sampler indices rt asks the consumer to number (rt's "Set 1 and index grants") |
 | `bridge/src/census.rs` | A library's census: every kernel and the library's vertex/fragment pairs made into pipeline states |
@@ -254,7 +254,8 @@ Its findings that hold for rt too: the pipeline cache and preprocess-pool commit
 
 ## Milestones 4 to 6
 
-**4, our fixes, on rt** (`patches/`, each with its one-line reason at the top):
+**4, our fixes, on rt** (`patches/`, each headed by a reason at the top — a plain title at most patches, a
+format-patch header at 0027, none at 0037):
 
 | Patch | Is | Test (build laptop, 2026-11-24) |
 |---|---|---|
@@ -410,10 +411,12 @@ Not ported (with why): the in-place textures over host imports (NativeMetal 0014
 IOSurface's bytes; a larger change to rt's `over` path, to do once the phone shows its cost), the rotated textures
 (Droid-VM 0011/0014: the iPhone's framebuffer may not be rotated; check), and the "check" rows above (on evidence only).
 
-**5, the build.** `METAL_RUNTIME=rt userland/metal/build.sh` builds the same plug-in with this bridge: `stage` passes (the stage entry point is now `oneios-tool build guest metal`; `build.sh` is a compat launcher)
-`--rt` to `oneios-tool ios metal-stage-edit` (the plug-in script links the library `userland/metal/rt/build.sh ios` puts
+**5, the build.** `METAL_RUNTIME=rt userland/metal/build.sh` builds the same plug-in with this bridge: `stage` (now
+reached via `oneios-tool build guest metal`; `build.sh` is a compat launcher) calls the Rust `metal::stage_edit` with
+the rt flag directly — the `oneios-tool ios metal-stage-edit --rt` CLI exists but this path does not shell out to it —
+(the plug-in script links the library `userland/metal/rt/build.sh ios` puts
 in `build/adreno-metal-bridge/ios27` instead of building the old one) and appends `RtSwitches.inc`; its folders are
-`out/metal-rt` and `out/userland-rt`. The plug-in imports the old runtime's telemetry weakly, so the bridge defines
+`out/metal-rt` and `out/userland-rt` (a direct `build guest metal` defaults to `out/guest-<build>` instead). The plug-in imports the old runtime's telemetry weakly, so the bridge defines
 `m2v_command_pool_census`, `m2v_placement_sites` and `m2v_pool_report` (answering nothing) and `m2v_memory_census`
 (above). One boot add-on with the camera plug-in: `oneios-tool ios addon OUT --metal out/userland-rt/NativeAdrenoMetal.bundle
 --camera out/userland/camera`.
@@ -423,7 +426,7 @@ once, then kept in the plug-in's cache directory): not measured on the phone. On
 of QuartzCore and two CoreImage libraries took 0.11 + 0.05 + 0.14 s through Turnip's compiler (noop shim); the phone's
 cores are slower and the real clients make many more variants than one per function.
 
-**6, the fallback.** Both add-ons are kept: the rt one (release default since v0.1.38 in `scripts/release/release.sh`)
+**6, the fallback.** Both add-ons are kept: the rt one (release default since v0.1.50 in `scripts/release/release.sh`)
 and the 624bab3 fallback (`--metal-legacy`, or standalone `userland/metal/build.sh` with `METAL_RUNTIME` unset); the Mac
 stages either with `oneios-tool phone addon FILE` (docs/switches.md, "The Metal add-on").
 
@@ -638,8 +641,9 @@ errors, 0 `backboardd` crashes), and exposed four more runtime/bridge faults fix
    `false`, leaving `_MTLDevice`'s `supportsYCBCRFormats` / `supportsYCBCRPackedFormats` / `PQ` / `XR` answering `YES`
    for `Apple3`. All six selectors now answer `false` so CoreAnimation uses separate `R8Unorm` + `RG8Unorm` planes.
 4. **Center-of-screen glitch on 8-bit BGRA page transitions (`RtSwitches.inc`) & Adreno large constants (`rt 0010`)**:
-   `RtSwitches.inc` now sets `TU_DEBUG=nocb` on 8-bit BGRA displays (`sysmem,nocb` only with `oneios-sysmem=1`; when `oneios-display-wide=1` and
-   `oneios-gmem=1` are not set, still overridable by `sheng-tu-debug=`), avoiding Turnip GMEM tile/feedback-loop
+   `RtSwitches.inc` sets `TU_DEBUG=nocb` (the inc's comment names the 8-bit BGRA displays where the glitch was seen,
+   but the code's only condition is the absence of `sheng-tu-debug=`; `sysmem,nocb` only with `oneios-sysmem=1`;
+   still overridable by `sheng-tu-debug=`), avoiding Turnip GMEM tile/feedback-loop
    corruption on Adreno 750; `0010-adreno-large-constants-to-blob.patch` ports OneiOS's Adreno fixes `0101`/`0102`
    (runtime-indexed constant tables > 4 KiB to the constant blob, and cast/constant-GEP blob pointers) into `rt`.
 

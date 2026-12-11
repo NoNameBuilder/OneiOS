@@ -144,7 +144,8 @@ __attribute__((constructor)) static void rtSwitches() {
     if (haveArgs && bootWord(args, "oneios-dont-care=1")) setenv("METAL2VULKAN_DONT_CARE_STORES", "1", 1);
     // The plug-in sets "high" later in the render server without overwriting: "default" set here first stays.
     if (haveArgs && bootWord(args, "oneios-queue-priority=0")) setenv("METAL2VULKAN_QUEUE_PRIORITY", "default", 1);
-    // On 8-bit BGRA displays, default to TU_DEBUG=nocb (no concurrent binning; Turnip's autotuner selects GMEM or
+    // By default (the glitch this fixes was seen on 8-bit BGRA displays; the code does not test the display),
+    // set TU_DEBUG=nocb (no concurrent binning; Turnip's autotuner selects GMEM or
     // sysmem per pass with turnip-gmem-mutable-swap.patch, matching NativeAdrenoMetalPlugin.mm). Forcing sysmem,nocb
     // left stale runs and garbled composited layers on Adreno 750 once several apps had run; keep oneios-sysmem=1 as
     // an A/B override. overwrite=0 so sheng-tu-debug= and /private/var/ngpu/tu_debug still win.
