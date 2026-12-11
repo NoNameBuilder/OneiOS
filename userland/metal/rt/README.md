@@ -1,5 +1,10 @@
 # The Metal bridge on metal2vulkan-rt (port in progress)
 
+> Fork qualifier (this tree, `ios16-s25`): the release/tool default below is iOS 27 only.
+> `rt` is hard-rejected for iOS 16.5 `20F66` (`build_metal.rs`: "METAL_RUNTIME=rt has not been
+> ported to iOS 16.5 (20F66)"); the S25 fork ships 20F66 on the legacy `624bab3` bridge only
+> (standalone `userland/metal/build.sh` default). All patches 0001–0035 below are the iOS 27 stack.
+
 The owner's decision of 2026-11-23: "We need to refactor our patches on top of the new upstream." The add-on moves
 from metal2vulkan `624bab3` (2026-10-29) to the newest `development` of
 [steelbrain/metal2vulkan](https://github.com/steelbrain/metal2vulkan), where the runtime was rewritten as
@@ -7,7 +12,7 @@ from metal2vulkan `624bab3` (2026-10-29) to the newest `development` of
 carried as a new, smaller patch set on top. Since v0.1.38 `rt` is the release default (`scripts/release/release.sh`
 builds `METAL_RUNTIME=rt` by default and refuses publishing legacy `624bab3` without `ONEIOS_ALLOW_LEGACY_METAL=1`);
 the old add-on (624bab3, standalone `userland/metal/build.sh` with `METAL_RUNTIME` unset) stays as the fallback
-(docs/switches.md, the add-on row).
+(docs/switches.md, the add-on row). (On this fork it is the only 20F66 path — see the qualifier above.)
 
 Pin of this port: `development` **89fb42079** (2026-11-27; bumped 2026-11-28 from `6462199fa`, +494 upstream commits: unattached trailing color attachments, lock-free arena block take, host-confirmed event values, Managed texture `synchronizeResource:`, float/half function-constant predicates, barrier-cause metrics, undefined-layout copy-in).
 
@@ -21,7 +26,7 @@ What is here:
 
 | Path | What |
 |---|---|
-| `patches/NNNN-*.patch` | Our changes to rt, applied in name order to the pin (`git apply`); each starts with a one-line reason |
+| `patches/NNNN-*.patch` | Our changes to rt, applied in name order to the pin (`git apply`); each starts with a reason header (one line in 0001–0009, multi-line `#` headers later) |
 | `bridge/src/driver.rs` | The Vulkan driver opened with no loader (Turnip's dylib on iOS; ANV or lavapipe on Linux) |
 | `bridge/src/indices.rs` | The texture and sampler indices rt asks the consumer to number (rt's "Set 1 and index grants") |
 | `bridge/src/census.rs` | A library's census: every kernel and the library's vertex/fragment pairs made into pipeline states |
