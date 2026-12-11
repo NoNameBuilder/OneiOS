@@ -28,7 +28,7 @@
 #             booting the Rust test kernel five times under qemu-aarch64 on
 #             an x86_64 PC, as it is on an arm64 host (the container on a Mac: check only, with the Mac's binaries)
 #   port      scripts/port/test-verify-host.sh: the read-only phone preflight against stand-in phones (S24 Ultra, S25
-#             Ultra, S25, S26 Ultra, A56, and refusals)
+#             Ultra, S25, S25+, Flip6, S23, S22+, S26 Ultra, S26, S26 Exynos, A56, A55, Mi A3, and refusals)
 #   net-script runtime/bridges/net/test-oneios-net.sh: the tap's net script against stand-in ip/iptables (up builds
 #             only our selector's rules; down removes only ours)
 #   thermal-cap runtime/scripts/test-cpu-cap.sh: the real Android-takeover CPU-cap loop against fake sysfs, including
