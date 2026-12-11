@@ -32,7 +32,7 @@
 #   net-script runtime/bridges/net/test-oneios-net.sh: the tap's net script against stand-in ip/iptables (up/follow/
 #             down; deletes name our selectors)
 #   thermal-cap runtime/scripts/test-cpu-cap.sh: the real Android-takeover CPU-cap loop against fake sysfs, including
-#             case-level-3 cool-down and the battery-level-3 return request
+#             case-level-3 cool-down, the battery-level-3 return request, and the --mode-check DRM profile preflight
 #   metal-amd only with METAL_AMD=1: the Galaxy A56's guest GPU stack. On Linux, userland/metal-amd/host-test.sh (the
 #             guest Mesa: its patches apply to Mesa cecc0e9, Mesa builds for Linux with radeonsi and the amdgpu virtio
 #             context, and the Darwin vdrm backend against a fake of the kernel's user client); then

@@ -1,5 +1,9 @@
 #!/bin/sh
-# Exercise the real Android-takeover CPU-cap loop against a private fake sysfs tree.
+# Exercise the real Android-takeover CPU-cap loop against a private fake sysfs tree, plus the switch's
+# --mode-check DRM display-backend preflight against a fake host-info/card tree.
+# ONEIOS_TEST_SH picks the shell that runs the switch and this script (default /bin/sh; must be executable).
+# TMPDIR picks the scratch parent (falls back to /tmp when missing or unwritable). Exit 1 on
+# check/setup/usage failures; in the DRM cases a switch --mode-check refusal propagates its own status.
 set -eu
 
 SELF=$(cd "$(dirname "$0")" && pwd)/$(basename "$0")
@@ -10,7 +14,7 @@ TEST_SH=${ONEIOS_TEST_SH:-/bin/sh}
 [ -x "$TEST_SH" ] || { echo "thermal-cap test: shell is not executable: $TEST_SH" >&2; exit 1; }
 
 # The production script refuses ONEIOS_TEST_ROOT when run as root. Keep that safeguard intact in root-run CI too;
-# map only this test process to an unprivileged uid in a user namespace (the host suite already requires userns).
+# map only this test process to an unprivileged uid in a user namespace when unshare is available.
 if [ "$(id -u)" = 0 ]; then
     command -v unshare >/dev/null 2>&1 || { echo "thermal-cap test: unshare is required to run safely as an unprivileged user" >&2; exit 1; }
     exec unshare --user --map-user=65534 --map-group=65534 -- "$TEST_SH" "$SELF"
@@ -182,9 +186,10 @@ equals_file "$stage/control/cpu-cap.level" 0
 cleanup
 echo 'thermal-cap test: pass (S25 opt-in does not act on an unverified fallback sensor)'
 
-# The real switch can only pick DRM when a matching runtime opts in and a card
-# exists. A user config or a hosted session must never be switched out from
-# under Android's display service.
+# The profile path can pick DRM only when the runtime opts in (the takeover-display=drm
+# token), no explicit display= choice overrides it, and a card exists; a hosted session
+# skips the DRM checks. (An explicit display=drm conf sets the backend directly in the
+# switch; this block tests the profile path, including display=shm blocking it.)
 new_fixture 350 300
 mkdir -p "$stage/config" "$FIXTURE/dev/dri"
 touch "$FIXTURE/sys/devices/system/cpu/cpufreq/policy0/cpuinfo_max_freq"
