@@ -1,18 +1,20 @@
 # drivers/brightness: iOS's backlight service and light sensor
 
-Owner: fable-brightness. The host side: `runtime/bridges/brightness/`. No kernel patch: the service is made by
-hand from `oneios_drivers_start()`, like the vibrator.
+Owner: fable-brightness. The host side: `runtime/bridges/brightness/`. The backlight service itself needs no
+kernel patch (made by hand from `oneios_drivers_start()`, like the vibrator); the ALS device is built into the
+hosted kernel's HID archive, and the framebuffer-power hook comes through hosted 0069 (below).
 
 Marks: [V] read in a file here, [I] inference, [U] unknown. The service has run on the phone (sessions of
-2026-11-12): backboardd finds it; the slider did not reach it until the fix below (not yet run).
+2026-11-12): backboardd finds it; the slider did not reach it until the fix below (that fix has since run on
+the phone — see the later sections).
 `OneiOSBacklight.cpp` compiles with the kernel's own flags (`oneios-tool kernel drivers --check`).
 
 | File | What | State |
 |---|---|---|
-| `OneiOSBacklight.cpp` | the backlight service CoreBrightness drives; the host's light readings (`oneios_als_read`, `oneios_als_listen`) | built into `liboneiosdrivers.a` |
-| `oneios_als_hid.h` | the light sensor's HID report descriptors and reports (both shapes) | host test (`test_als_hid.c`, run by `drivers/tests/host.sh`) |
+| `OneiOSBacklight.cpp` | the backlight service CoreBrightness drives; the host's light readings (`oneios_als_read`, `oneios_als_listen`; also proximity/pressure) | built into `liboneiosdrivers.a` |
+| `oneios_als_hid.h` | the light sensor's HID report descriptors and reports (four: ALS, SPU ALS, baro, prox) | host test (`test_als_hid.c`, run by `drivers/tests/host.sh`) |
 | `oneios_bl_request.h` | what a `DisplayBrightness` request holds, decoded with integers (the kernel has no floating point) | host test (`test_bl_request.c`, 2048 checks executed, run by `drivers/tests/host.sh`) |
-| `BacklightMode.inc` | backboardd only: CoreBrightness's BLControl in place of VMBLControl (below, "Why the slider did nothing") | user space, appended to the Metal plug-in by `userland/metal/build.sh stage`; not in `liboneiosdrivers.a` |
+| `BacklightMode.inc` | backboardd only: CoreBrightness's BLControl in place of VMBLControl (below, "Why the slider did nothing") | user space, appended to the Metal plug-in by `oneios-tool build guest metal` (`userland/metal/build.sh` is its launcher); not in `liboneiosdrivers.a` |
 | `OneiOSALSDevice.cpp` | the HID device that carries the readings: to the original `AppleUSBALSService` (default), or with `oneios-als-spu=1` as an iPhone's SPU light sensor (below, "The SPU light sensor") | built into the hosted kernel's HID archive (`kernel/patches/oneios-hosted/hid`, against its `OriginalHidDeviceABI.h`), not into `liboneiosdrivers.a` |
 
 ## The backlight service
@@ -124,8 +126,8 @@ the host's panel stayed at One UI's 2890. So CoreBrightness never set a property
 never found it: without conformance `IOObjectConformsTo(service, "AppleARMBacklight")` is false. Why the conformance
 thread said nothing is not known (it may never have run, or it hangs in its look-up of the class). Since then the
 driver logs: the conformance thread's start (`waiting for AppleARMBacklight's class ...`) and every 60 s while it
-waits (`still no AppleARMBacklight class after N s`), a thread that could not start, every request (no longer the
-first 64 and every 64th), and a process that opens the service (`NAME opened the service (type N): 0x...`).
+waits (`still no AppleARMBacklight class after N s`), a thread that could not start, requests still gated
+(first 64, then every 64th), and a process that opens the service (`NAME opened the service (type N): 0x...`).
 The next boot shows which of these it is.
 
 ## Why the slider did nothing (phone sessions of 2026-11-12, 12:30 and 14:12)
