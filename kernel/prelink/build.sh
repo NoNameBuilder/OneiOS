@@ -1,7 +1,8 @@
 #!/bin/bash
 # Build OneiOS's kernel collection: the hosted XNU prelinked with the kexts of the iPhone18,2 kernelcache of BUILD
 # (iOS 27.2.1, 24B156, since 2026-12-04; BUILD=24A446 is iOS 27.0.1's).
-#   scripts/bg.sh prelink env BUILD=... kernel/prelink/build.sh   (bg.sh forwards only HOSTED_* vars; use env)
+#   scripts/bg.sh prelink env BUILD=... kernel/prelink/build.sh   (bg.sh forwards only HOSTED_OUT/
+#                         HOSTED_PATCH/HOSTED_SERIES; use env for other vars)
 # Inputs  out/kernel/current-hosted/xnu.macho (kernel/build-hosted.sh; KERNEL=FILE for another; the caller must
 #         pass a kernel built for BUILD — not enforced; only the CACHE sha is pinned),
 #         out/kernel-inputs/BUILD/kernelcache.macho (scripts/image/kernel-inputs.sh; KERNELCACHE=FILE overrides),
@@ -34,8 +35,10 @@ XNUPRELINK=${XNUPRELINK:-$ROOT/external/XnuPrelink}
 [ -d "$XNUPRELINK/fixtures" ] || [ ! -d "$ROOT/external/Droid-VM-UniXNU/kits/XnuPrelink/fixtures" ] \
   || XNUPRELINK=$ROOT/external/Droid-VM-UniXNU/kits/XnuPrelink
 # The steps are `oneios-tool prelink STEP` (tools/oneios-tool; the Python steps they replaced were retired after
-# every step's output was compared byte for byte: tools/oneios-tool/README.md "prelink"). The binary is built
-# when it is missing or older than its sources (scripts/lib/oneios-tool.sh; ONEIOS_TOOL=PATH names another).
+# their outputs were compared byte for byte, except `hosted --x18`, `align --explain`, audit-with-failures and the Mac
+# kernel, which were not: tools/oneios-tool/README.md "prelink"). The binary is built when it is missing or older
+# than the freshness set (Cargo.toml/lock, crates/, runtime/switches; scripts/lib/oneios-tool.sh; ONEIOS_TOOL=PATH
+# names another — a set ONEIOS_TOOL is used as-is).
 . "$ROOT/scripts/lib/oneios-tool.sh"
 oneios_tool "$ROOT"
 # llvm-mc (any non-empty X18 enables it, incl. X18=0): Homebrew's LLVM may be keg-only on a Mac (not on PATH).
@@ -88,8 +91,9 @@ step roots "$CACHE" "$WORK/select.json" "$PROFILE"
 rm -f "$WORK/kernelcache.hosted.macho"
 step hosted "$CACHE" "$WORK/kernelcache.hosted.macho" "$WORK/hosted.json" --closure "$WORK/select.json" ${X18:+--x18}
 INPUT=$CACHE; [ -f "$WORK/kernelcache.hosted.macho" ] && INPUT=$WORK/kernelcache.hosted.macho
-# 4. The pairing of the original kernel with ours (reused while both inputs, the reference and XnuPrelink's matcher are
-# the same: a pairing from another XnuPrelink is refused by its emitter).
+# 4. The pairing of the original kernel with ours (reused while both inputs, the reference, XnuPrelink's matcher
+# signature and the oneios-tool binary sha are the same; the emitter separately refuses a pairing whose matcher
+# version/signature differs from the emitter's own).
 KEY="$(sha "$INPUT") $(sha "$WORK/native.macho") ${REFERENCE:+$(sha "$REFERENCE")} $(sha "$ONEIOS_TOOL") $("$ONEIOS_TOOL" prelink signature "$XNUPRELINK")"
 if [ ! -f "$WORK/match.map.json" ] || [ "$(cat "$WORK/match.key" 2>/dev/null)" != "$KEY" ]; then
   step match "$INPUT" "$WORK/native.macho" --out "$WORK/match.map.json" \
@@ -97,7 +101,8 @@ if [ ! -f "$WORK/match.map.json" ] || [ "$(cat "$WORK/match.key" 2>/dev/null)" !
   echo "$KEY" > "$WORK/match.key"
 fi
 # 5. What the matcher left unpaired, by link order: the kernel's own order (source order inside a file), then the
-#    reference's. Inferred pairs, each listed in the report with the error rate measured on known pairs. Then the
+#    reference's. Inferred pairs, each listed in the report (plus holdout right/wrong counts on known pairs — there
+#    is no error-rate field). Then the
 #    constructors and base destructors of classes kexts subclass, by the vtable they store, and the virtual methods
 #    of every vtable paired by name, slot by slot; before both, the kernel's class objects by the names their static
 #    initializers register (metaclass, metaClass and superClass pointers, vtable).
