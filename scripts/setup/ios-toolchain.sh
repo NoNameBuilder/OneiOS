@@ -6,14 +6,17 @@
 #   scripts/setup/ios-toolchain.sh --ld       Linux: build Apple's ld64 with .tbd support into out/ios-toolchain (about
 #                                             6 min; scripts/bg.sh ios-ld scripts/setup/ios-toolchain.sh --ld)
 #   scripts/setup/ios-toolchain.sh --tbd      make the iOS 27 stubs from the image set's shared cache (out/ios27-tbd,
-#                                             `oneios-tool ios tbds [--cache DIR] [NAME...]`; about 5 s, and a 7 GB
-#                                             copy of the cache's folder into out/ios27-cache first when there is none)
+#                                             `oneios-tool ios tbds [--cache DIR] [--image IMG] [--out DIR] [NAME...]`;
+#                                             about 5 s, and a 7 GB copy of the cache's folder into out/ios27-cache first
+#                                             when there is none)
 #   scripts/setup/ios-toolchain.sh --test     build, sign and check a small executable (out/ios-test)
 #
-# The parts (scripts/ios/env.sh has the variables that override each):
+# The parts (scripts/ios/env.sh has most of the variables that override each; IOS_CLANG is used by ios-clang, not the
+# check below, and IOS_CCTOOLS is set by env.sh itself when sourced):
 #   SDK      macOS: Xcode's iPhoneOS SDK (xcrun --sdk iphoneos --show-sdk-path). Linux: the newest iPhoneOS*.sdk xtool
-#            extracted from Xcode: `xtool sdk install Xcode_27.1.xip` (the .xip is the owner's download from Apple).
-#            Headers come from it; the link is against the iOS 27 stubs below.
+#            extracted from Xcode, e.g. `xtool sdk install Xcode_27.1.xip` (no version is pinned here; the .xip is the
+#            owner's download from Apple). Headers come from it; the link is against the iOS 27 stubs below when an
+#            IOS_TBD with libSystem.B.tbd is present, else against the SDK alone.
 #   linker   macOS: Xcode's ld. Linux: Apple's ld64-956.6 (cctools-port at the kernel's pin, kernel/pins.sh) built
 #            with Apple's libtapi, so that it reads .tbd stubs: the kernel's ld64 in out/toolchain is built without it.
 #   clang    macOS: Xcode's. Linux: the host's, 19 or newer (arm64e).
