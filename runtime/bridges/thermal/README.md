@@ -1,7 +1,7 @@
 # Thermal bridge
 
 The phone's temperatures for iOS, a thermal pressure level on iOS's scale, and the step by which xnuhost holds itself
-back when the phone is hot. Host end: `onebridges::thermal` (`mod.rs`, `load.rs`, `session.rs`; in xnuhost, from the
+back when the phone is hot. Host end: `onebridges::thermal` (`mod.rs`, `load.rs`, `session.rs`, `clocks.rs`, `thermalctl.rs`, `tests.rs`; in xnuhost, from the
 crate `onebridges`; a Rust port of the C `thermal.c`, 2026-11-23). Guest end:
 `drivers/thermal/OneiOSThermal.cpp` (the registry) and `userland/helpers/oneios-thermal.c` (the notify state).
 Channel `OB_CH_THERMAL` (6) of `drivers/bridge/oneios_bridge_proto.h`. `docs/hardware.md` section 7d has the phone's
@@ -22,7 +22,7 @@ In a session One UI's system_server is gone, and with it Samsung's case-temperat
 These caps apply to every Linux thread, so xnuhost's vCPUs, iOS's task threads and the GPU follow them (a KGSL power
 constraint asks for the top level the thermal limit allows [inference: KGSL's `_adjust_pwrlevel` clamps a constraint to
 `thermal_pwrlevel`; not read in Samsung's source]). Nothing acts on the case temperature any more: the junction trips
-are 50-60 C above it. This bridge does, inside xnuhost only.
+are 50-60 C above it. This bridge reports the case to iOS (inside xnuhost only); its one step acts on the cell/battery rule (see `cap_for`).
 
 ## Sensors (read only)
 
@@ -40,7 +40,7 @@ Read every 5 s from xnuhost's start (about 40 files), whether or not iOS listens
 
 ### The two backends of the sensors (hw-backend-thermal, 2026-11-15)
 
-`hw-backend=samsung|treble` or `hw-backend-thermal=...` (`hw/hw_backend.rs`, `docs/hardware.md` 7e);
+`hw-backend=samsung|treble|auto` or `hw-backend-thermal=...` (`hw/hw_backend.rs`, `docs/hardware.md` 7e);
 `thermal::Options.backend` forces one, `Thermal::backend()` says which runs; `hw: thermal: backend X (why)`.
 Only the sensors differ: the levels, the hysteresis, xnuhost's step and the load line are the same code for both
 (the policy is fix-ram-locked's and not touched here).
@@ -84,9 +84,9 @@ not readable). Apple's meaning of the names [F, `ProcessInfo.ThermalState` docum
 
 Ported from `YumikoHayamato/OneiOS` branch `s25-ultra-sm8750` (876419b, the S25 Ultra's sessions 1-7 on 2026-11-19),
 behind two environment variables so the S24 Ultra keeps today's rule (one reading, 95/105 C). The host-device table
-sets both on the SM8750 phones (`galaxy-s25-ultra`, `galaxy-s25`; `docs/hardware.md` 7h).
+sets both on the SM8750 phones (`galaxy-s25-ultra`, `galaxy-s25-plus`, `galaxy-s25`, and the S26 rows; `docs/hardware.md` 7h).
 
-- **The kernel's trips, read on every phone** (files backend; the HAL backend reads none): at the bridge's start each
+- **The kernel's trips, read on every phone** (files backend; the HAL backend reads trips only for its start log line, not for the rule): at the bridge's start each
   SoC zone's (cpu, gpu, ddr) lowest passive trip from 60 to 129.9 C and lowest hot or critical trip from 60 to 149.9 C
   (`trip_point_N_type`/`_temp`; Qualcomm's 135 C passive trips are placeholders), the median of each over the zones.
   One line at the start, on every phone: `thermal: the SoC rule: heavy from 95.0 C, trapping from 105.0 C, on 1 reading;
@@ -103,7 +103,7 @@ sets both on the SM8750 phones (`galaxy-s25-ultra`, `galaxy-s25`; `docs/hardware
   (iOS's "too hot" screen), with the case at 37-46 C. With the trips and 3 readings the fork's sessions 3-7 had no SoC
   level; the levels came from the case. `tests.rs` (`trips`) replays that session's 33 SoC readings: 10 or more changes with
   today's rule, none with the S25 Ultra's.
-- The SoC rule takes no step (only the case and the cell do), so this changes what iOS is told, not what xnuhost runs.
+- The SoC rule takes no step (only the cell/battery rule does — the case step was removed 2026-11-24, `mod.rs` `cap_for`), so this changes what iOS is told, not what xnuhost runs.
 
 ## xnuhost's step
 
@@ -112,8 +112,8 @@ ours beyond a true over-temperature guard).**
 
 | When (`thermal::cap_for`) | Step | P vCPUs on (this phone) | E vCPUs on |
 |---|---|---|---|
-| otherwise: every level up to "trapping" by the case, every SoC temperature, the cell under 50 C | 0 | cpu2-7 (one per core with cpu-pin) | cpu0-1 |
-| the case (lrp) at 50 C ("sleeping"), or the cell at 50 C (the battery rule's "trapping"); each held down to its 2 C hysteresis | 2 (`BR_THERMAL_CAP_CRITICAL`) | cpu0-1, 5-6 (the P domain of the lowest top clock, 2.96 GHz, and the E cores) | cpu0-1 |
+| otherwise: every level up to "trapping" by the case (including the case at 50 C, "sleeping"), every SoC temperature, the cell under 50 C | 0 | cpu2-7 (one per core with cpu-pin) | cpu0-1 |
+| the cell at 50 C (the battery rule's "trapping") only; held down to its 2 C hysteresis. (The case-at-50 C trigger below is the pre-2026-11-24 rule; the step itself is also inert unless `thermal-cap=1` — this fork defaults it off, `config.rs`.) | 2 (`BR_THERMAL_CAP_CRITICAL`) | cpu0-1, 5-6 (the P domain of the lowest top clock, 2.96 GHz, and the E cores) | cpu0-1 |
 
 Until 2026-11-15 the steps began at "heavy": step 1 (the X4 left out) from the case at 44 C, the SoC at 95 C or the
 cell at 45 C, step 2 at "trapping" (the case at 46 C, the SoC at 105 C, the cell at 50 C), step 3 (the E cores only) at
@@ -128,8 +128,8 @@ the case took the X4 for the whole of a warm session. What stays, and why:
 - **iOS's own reaction** to the level it is told (its thermal state, as One UI's SSRM reacts on the phone): the levels
   and thresholds below are unchanged.
 - **This step**, where nothing else acts in a session (SSRM is gone with system_server; the charger only limits its
-  current): the case at 50 C is past what a hand should hold for long [inference], and a cell at 50 C is where charging
-  stops [inference]. Step 2, not 3: the E cores alone put eight vCPUs on two cores, the crowding behind the hang of
+  current): a cell at 50 C is where charging stops [inference]. (The case-at-50 C comfort step was removed
+  2026-11-24; the case at 50 C now only tells iOS "sleeping".) Step 2, not 3: the E cores alone put eight vCPUs on two cores, the crowding behind the hang of
   2026-11-13 (below).
 
 `Topology::thermal_mask` (`cpu/topology.rs`) works from the topology, not from these numbers, and still knows steps 1 and
@@ -169,9 +169,11 @@ core runs three vCPUs while another of the step's cores idles. Step 0 is unchang
 line names the P vCPUs' mask (`0x63` at step 2 now). Tests: `cargo test -p onebridges thermal::tests::masks` (the plan at steps 2 and 3, the
 pin at steps 0-2). Not run on the phone. Only xnuhost's own threads and its tasks' are changed: they end with the session, nothing outside
 the process is written, so a SIGKILL leaves nothing to restore. No cpufreq or devfreq node, nothing under `/sys/power`.
-`ONEIOS_THERMAL_CAP=0` in xnuhost's environment: the level is still sent to iOS, the step stays 0.
+`ONEIOS_THERMAL_CAP=0` in xnuhost's environment: the level is still sent to iOS, the step stays 0. (This fork's
+default is already off: `thermal-cap=0` in `config.rs`.)
 
-**The cap's dwell (`thermal-cap-dwell-ms`, 2026-12-03):** the S24 Ultra rides its 48-50 C SLEEPING threshold under a
+**The cap's dwell (`thermal-cap-dwell-ms`, 2026-12-03):** (the ride below predates the 2026-11-24 battery-only
+`cap_for`; today the dwell only holds battery-cap drops.) The S24 Ultra rides its 48-50 C SLEEPING threshold under a
 load that does not end: the step in at 50.0 C pins the vCPUs to the E cores and the slow P domain (SoC 95 -> 61 C in
 one poll), out again under 48.0 C (the hysteresis), the workload crowded back on the cores it lost and the case at
 50.0 C within 30-60 s — 15 SLEEPING-in and 12 out across the 2026-12-03 sessions, periods of 60-90 s. Each toggle
@@ -192,10 +194,11 @@ and `uclamp.max` atomically (`UTIL_CLAMP_MIN | UTIL_CLAMP_MAX` with `lo <= hi` b
 rounds above `hi`), clamps `v.ui_clamp`, `cpufreq_apply`, `vcpu_uclamp`, and late-starting vCPU threads in `place(0,
 vcpu)` to `THERMAL_UCLAMP_MAX`, and lifts with `UTIL_CLAMP_MAX` alone before restoring `THERMAL_UCLAMP_MAX = 1024`.
 Host-tested (`cargo test -p xnuhost --lib session::bridges::tests::thermal_ceiling_uclamp_helpers`); awaiting phone boot.
+(Acts only when the step is non-zero and `thermal-cap` is enabled; env alias `ONEIOS_THERMAL_CAP_UCLAMP_MAX`.)
 
 Log lines (xnuhost's log): `thermal: on: 29 zones; case 31.9 C (lrp), SoC 37.4 C (cpu-2-1-1), battery 29.2 C; nominal;
 read every 5000 ms`, then `thermal: heavy (was moderate; by case): ...` at each new level and `thermal: step 2 (sleeping): P
-vCPUs on host CPUs 0x63` (and `thermal: step 0 (...): ... (all of their kind)` when it lifts) at each new step: since 2026-11-15 only with the case or the cell at 50 C.
+vCPUs on host CPUs 0x63` (and `thermal: step 0 (...): ... (all of their kind)` when it lifts) at each new step: since 2026-11-15 only with the case or the cell at 50 C (case trigger removed 2026-11-24; now the cell/battery rule only, and the level name follows the actual level).
 
 **Where the heat comes from (2026-11-14):** every 30 s (`thermal::load::LOAD_MS`), one line:
 
@@ -245,7 +248,7 @@ reset stops the reports; the reads go on.
 
 ## Tests
 
-`cd runtime && cargo test -p onebridges thermal::` (11 tests, `tests.rs`: every check of the C's `test_thermal.c`; Linux;
+`cd runtime && cargo test -p onebridges thermal::` (16 tests, `tests.rs`; Linux;
 on a Mac in the container: `runtime/host-tests.sh`, part `workspace`): the
 limits parser, each rule and its hysteresis, the steps' CPUs and pins on the S24 Ultra's topology and on a one-kind host, the
 sysfs reader on a fake tree (an off zone, no `lrp`), the base S25's five thermistors (ap, cf, lp, pa, wf; only ap is a
