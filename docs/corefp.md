@@ -1,6 +1,6 @@
 # The FairPlay kit on a staged image set (Apple Music's libCoreFP.so, from the phone)
 
-Owner: corefp. Code: `tools/oneios-tool/crates/oneios-corefp/src/{unpack,elf,deps,patch,place}.rs`,
+Owner: corefp. Code: `tools/oneios-tool/crates/oneios-corefp/src/{unpack,elf,deps,patch,place,boot,fetch,run,selectors}.rs`,
 `tools/oneios-tool/crates/oneios-tool/src/build_fairplay.rs`; the intended phone root verb
 `app/app-android/app/src/full/assets/root/oneios_root.sh` (`corefp-place`) and the app screen
 `OneiosCorefp` + `OneiosJob.placeCorefp` — the iOS 27 page's menu, "Put Apple Music's FairPlay kit into
@@ -12,8 +12,7 @@ addon's `liboneios-fairplay.dylib` companion (PR #208, [sapd.md](sapd.md)).
 Apple ships its CoreFoundation port ("CoreFP") inside **Apple Music for Android** as
 `lib/arm64-v8a/libCoreFP.so` and its siblings. It is an ARM64 **Android ELF** importing only bionic libc plus the bootstrap's own `dlopen`/`dlsym`/`dlclose` stubs
 (`__errno`, `malloc`, ...; `corefp deps`), and it holds **no FairPlay key code**. The FairPlay
-channel on OneiOS is two other pieces: the kernel's software **FairPlayIOKit** bridge (series 0118, default
-on, `oneios-fairplay=1`: `fairplayd` finds the service and its IOKit channel completes instead of hanging)
+channel on OneiOS is two other pieces: the kernel's software **FairPlayIOKit** bridge (series 0118, enabled by default — no boot arg needed, `oneios-fairplay=0` disables; it is a boot-arg word via `boot-args-add`, not a dedicated switch key): `fairplayd` finds the service and its IOKit channel completes instead of hanging)
 and the **`liboneios-fairplay.dylib`** companion that hosted 0124 injects into `fairplayd.H2` (the runtime's
 boot addon carries it). The libCoreFP.so set is the **audit artifact** of the FairPlayIOKit selector map a
 staged boot prints (`oneios-fairplay: selector N from NAME`), and the package a phone-side tool can check
@@ -29,7 +28,7 @@ selectors relay to the companion, which has no handler for them and answers `kIO
 
 | Where the set is | Command | What it reads |
 |---|---|---|
-| A PC checkout | `oneios-tool build image … --patch-fairplay` (make-image; the flag is default-on when `--repo` is given, `--no-fairplay` opts out), or `oneios-tool image fairplay-patch SET` on an already-built set ([image-format.md](image-format.md) 6) | a local extracted set in `inputs/corefp` or `out/corefp`, or an APK/XAPK given with `--libs` |
+| A PC checkout | `oneios-tool build image … --patch-fairplay` (make-image; the flag is default-on when `--repo` is given, `--no-fairplay` opts out), or `oneios-tool image fairplay-patch SET` on an already-built set ([image-format.md](image-format.md) 6; writes overlay/seed files only, never `manifest.json`, so `corefp-kit` below still reports Missing on such a set) | a local extracted set in `inputs/corefp` or `out/corefp`, or an APK/XAPK given with `--libs` (`--seed-tree D` also lands libs+record in `D/oneios/corefp/`, no `STAGED.txt`; `--overlay` defaults to `SET/overlay`; `--kernel P` verifies the kernel and copies it beside the set to `--kernel-out`, default `out/fairplay-kernel/24B156`; `scripts/image/corefp-stage.sh` is the thin standalone wrapper, defaulting `--libs inputs/corefp` when present) |
 | **The phone** (a staged set in `/data/local/tmp/oneios/image`) | the app: iOS 27's menu → **Put Apple Music's FairPlay kit into the image**; or `oneios_root.sh corefp-place APK` (both intended, absent in the app tree today — use the PC verb) | the **installed Apple Music package** on the phone (the app reads its base APK from `PackageManager`) |
 
 The phone path calls the staged runtime's `oneios-tool image corefp-place` (`crates/oneios-corefp/src/place.rs`),
