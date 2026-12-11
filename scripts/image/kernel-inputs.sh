@@ -4,12 +4,16 @@
 #
 #   scripts/image/kernel-inputs.sh PROFILE      ->  out/kernel-inputs/<build>/kernelcache.macho, devicetree.bin,
 #                                                   SHA256SUMS (the kernel profile pins the kernelcache by it)
+# Only profiles that carry both a kernelcache and a devicetree work (the iPhone18,2 24A446/24B156 ones); other
+# profiles (e.g. the A56 ones) fail at the member list.
 # The members are read from inputs/<build>/ (the full fetch) when they are there. Otherwise only the three the kernel
 # needs (kernelcache, device tree, BuildManifest; about 24 MB) are fetched with HTTP range requests into
 # out/kernel-inputs/<build>/ipsw/ (oneios-tool build fetch --only), so the kernel needs no 10.6 GiB download.
+# (BuildManifest itself is not decoded here; fetch needs it to locate the members.)
 # INPUTS=DIR reads the members from DIR instead (and fetches into it when they are missing).
 # Tools: oneios-tool (tools/oneios-tool, Rust: `image profile`, `image im4p` with LZFSE decoded in Rust, `prelink pin`;
-# built when missing or stale, ONEIOS_TOOL=PATH for another, IM4P_TOOL=PATH for the decoder alone). It replaced
+# built when missing or stale, ONEIOS_TOOL=PATH for another, IM4P_TOOL=PATH for the decoder alone — it must still be
+# a oneios-tool binary accepting `image im4p`, and ONEIOS_TOOL is still built for profile/pin). It replaced
 # scripts/image/imagetool.py here on 2026-11-13 (which started the `lzfse` program for the payload: the same files
 # and the same line); that script was deleted on 2026-11-21.
 # The decoded kernelcache must have the SHA-256 the kernel profile pins (kernel/unixnu/profiles/os/*-<build>/
@@ -50,7 +54,7 @@ while IFS=$'\t' read -r role member name aea size out; do
   "${im4p[@]}" "$IN/$name" "$O/$dst"
 done < <(tool profile "$1" --members)
 ( cd "$O" && { sha256sum kernelcache.macho devicetree.bin 2>/dev/null || shasum -a 256 kernelcache.macho devicetree.bin; } > SHA256SUMS && cat SHA256SUMS )
-# The pin: whichever decoder ran, the kernelcache is the one the kernel profile names.
+# The pin: the decoded kernelcache is the one the kernel profile names.
 for pinned in "$ROOT"/kernel/unixnu/profiles/os/*-"$P_BUILD"/profile.toml; do
   [ -f "$pinned" ] || continue
   want=$("$ONEIOS_TOOL" prelink pin "$pinned" 2>/dev/null || true)
