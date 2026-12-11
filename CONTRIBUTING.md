@@ -1,7 +1,7 @@
 # Contributing to OneiOS
 
 PRs welcome — especially ports to other phones. This file is the whole process; [CLAUDE.md](CLAUDE.md) has the
-working rules agents and humans both follow, [docs/forks.md](docs/forks.md) maps every known fork.
+working rules agents and humans both follow, [docs/forks.md](docs/forks.md) maps the known device forks (status as of 2026-12-07; it warns it will go stale).
 
 ## How to send a PR
 
