@@ -4,19 +4,23 @@
 # for unlocked Android hosts running KVM (/dev/kvm, primary generic path) or Gunyah (/dev/gunyah,
 # Qualcomm/Samsung unlocked workaround).
 #
-#   scripts/bg.sh kernel-native-vm kernel/build-native-vm.sh
+#   scripts/bg.sh kernel-native-vm kernel/build-native-vm.sh   (bg.sh forwards only HOSTED_* vars;
+#                         put other vars after `env`, e.g. `bg.sh kernel-native-vm env JOBS=8 ...`)
 #   kernel/build-native-vm.sh --check          # dry-run preflight (no compile, no downloads)
-#   kernel/build-native-vm.sh --help
+#   kernel/build-native-vm.sh --help           # (-h too)
 #
 # Env:
-#   KERNEL_OUT=...        isolated output root (default $ROOT/out/kernel-native-vm; never clobbers
-#                         out/kernel or out/kernel-hosted*)
+#   KERNEL_OUT=...        isolated output root (default $ROOT/out/kernel-native-vm; the default
+#                         out/kernel tree, anything under it, and out/kernel-hosted* are refused —
+#                         relative paths are resolved against $PWD, symlinks are not detected)
 #   KERNEL_DEFCONFIG=...  defconfig in kernel/device/configs/ (default oneios_defconfig; refused if
-#                         CONFIG_XNU_HOSTED=y is set)
-#   STAGE=prepare|build   sources/tree only, or full kernel build (default build)
-#   CLEAN=1               remove the build tree first
+#                         a line sets CONFIG_XNU_HOSTED=y)
+#   STAGE=prepare|build   passed through to build-linux.sh/build-macos.sh, which act on it (default
+#                         build; prepare stops after the patched tree, toolchain/tool still build)
+#   CLEAN=1               removes $KERNEL_OUT/unixnu/oneios in the downstream build, after staging
 #   JOBS=N                parallelism
 #   XNU_LINUX_PREFIX=...  xnu-linux-toolchain prefix on Linux (default $ROOT/out/toolchain)
+#   ONEIOS_OS_PROFILE=... OS profile (default ios-27.0.1-24A446, via lib/stage.sh downstream)
 #
 # Output: $KERNEL_OUT/builds/<build id>/ (xnu.macho, xnu.macho.build.json, series.txt), linked as
 # $KERNEL_OUT/current. Never modifies kernel/build-hosted.sh or oneios_hosted_defconfig.
@@ -70,9 +74,15 @@ if grep -Eq '^[[:space:]]*CONFIG_XNU_HOSTED=y([[:space:]]|#|$)' "$DEFCONFIG_PATH
   die "$DEFCONFIG_PATH enables CONFIG_XNU_HOSTED=y; native VM builds require a non-hosted defconfig (oneios_defconfig)"
 fi
 
-# 2. Verify KERNEL_OUT stays isolated from default out/kernel and hosted trees.
+# 2. Verify KERNEL_OUT stays isolated from default out/kernel and hosted trees. Relative paths are
+# resolved against $PWD first; the kernel output tree itself and anything under it, and any
+# out/kernel-hosted* tree, are refused (symlinked spellings of the same trees are not detected).
 case "$OUT_DIR" in
-  "$ROOT/out/kernel"|"$ROOT/out/kernel/"|"$ROOT/out/kernel-hosted"|"$ROOT/out/kernel-hosted-"*)
+  /*) ;;
+  *) OUT_DIR=$PWD/$OUT_DIR ;;
+esac
+case "$OUT_DIR" in
+  "$ROOT/out/kernel"|"$ROOT/out/kernel/"*|"$ROOT/out/kernel-hosted"*)
     die "KERNEL_OUT=$OUT_DIR overlaps the default or hosted kernel output tree; use an isolated path (default: $ROOT/out/kernel-native-vm)" ;;
 esac
 
@@ -89,7 +99,9 @@ case "$HOST" in
     fi
     ;;
   Darwin)
-    for t in clang git xcodebuild; do
+    # python3: only for UniXNU's driver (kernel/lib/stage.sh), as on Linux; build-macos.sh's brew
+    # installs (cmake/ninja/unifdef/llvm/lld) are not probed here.
+    for t in clang git xcodebuild python3; do
       command -v "$t" >/dev/null 2>&1 || missing+=("$t")
     done
     if ! command -v cargo >/dev/null 2>&1 && [ ! -x "$HOME/.cargo/bin/cargo" ]; then
@@ -104,7 +116,8 @@ if [ ${#missing[@]} -ne 0 ]; then
   die "missing host tool(s): ${missing[*]}"
 fi
 
-# 4. Report external/UniXNU-droidvm Gunyah vCPU compatibility patch availability (Snapdragon workaround).
+# 4. Report (filename heuristic only, always exits 0) whether UniXNU-droidvm carries Gunyah vCPU
+# compatibility patch files (Snapdragon workaround); nothing is verified or applied here.
 report_gunyah_compat() {
   local droidvm=$ROOT/external/UniXNU-droidvm found
   if [ ! -d "$droidvm" ]; then
