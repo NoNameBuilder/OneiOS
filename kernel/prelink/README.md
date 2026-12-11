@@ -23,7 +23,7 @@ scripts/bg.sh prelink env REFERENCE=out/kernel/current-hosted/reference.macho ke
 | `kernel.kc.binds.json` | every import's binding (see the binds step below) |
 
 A build takes about 80 s on the Linux PC; on the Mac 45 s cold (mac-kernel's figure, before the audit step) and 19 s warm (the pairing is reused while the
-kernel, the kernelcache, the reference and XnuPrelink's matcher are the same). A new kernel needs a new `kernel.kc`: every native address in it is that kernel's.
+kernel, the kernelcache, the reference, XnuPrelink's matcher and the oneios-tool binary are the same). A new kernel needs a new `kernel.kc`: every native address in it is that kernel's.
 
 ## Steps (`build.sh`)
 
@@ -36,7 +36,7 @@ they were retired after every step's files and stdout were compared byte for byt
 (`tests/prelink/golden/`: the released kernel `326e2144` and the kernelcache alone, 2026-11-22; the Python chain's
 goldens were removed that day). Each Rust module carries its
 Python original's description. The build takes 14 s (Python: about two minutes) and needs neither `python3` nor
-`llvm-nm`; `llvm-mc` only with `X18=1`. XnuPrelink's checkout (`external/XnuPrelink`, pin `9b950f2`) was read
+`llvm-nm`; `llvm-mc` only with any non-empty `X18` (incl. `X18=0`, which also enables `--x18`). XnuPrelink's checkout (`external/XnuPrelink`, pin `9b950f2`) was read
 for its reviewed fixtures (`fixtures/`) only (absent in this checkout; fallback `external/Droid-VM-UniXNU/kits/XnuPrelink`); the matcher signature, written into the pairing and checked by the
 emitter, is over the Rust matcher's version and those fixtures (until 2026-11-22 over XnuPrelink's Python sources
 too; the same `kernel.kc` either way); `matcher.rs`, `emit.rs` and `layout.rs` are ports of that pin and must follow
@@ -44,7 +44,7 @@ it when it moves. The tools run by hand, not part of the build, are commands too
 `classes.py`, `unmapped.py`, `port-fixture.py`, `stubs-check.py`, `lead/imports.py` and `lead/between.py`; their
 output is frozen in `tools/oneios-tool/tests/prelinkpy`): `oneios-tool prelink classes`, `prelink unmapped`,
 `prelink port-fixture`, `prelink stubs-check KERNEL.KC`, `prelink lead-imports [--add] [--kext ID]` and
-`prelink lead-between NAME_A NAME_B [--add [NOTE]]` (`unmapped` takes `--xnuprelink --kernelcache --report` before its `ADDRESS`es; the lead tools hardcode 24A446 paths, take `--repo` only, and write `kernel/prelink/lead/lead-reviewed.json`).
+`prelink lead-between NAME_A NAME_B [--add [NOTE]]` (`unmapped` takes `--xnuprelink --kernelcache --report` before its `ADDRESS`es; the lead tools hardcode 24B156 paths, take `--repo` only, and write `kernel/prelink/lead/lead-reviewed.json`).
 
 **The whole build in one process (2026-11-15): `oneios-tool prelink build`.** For the phone, which has no bash, and
 for the OneOS app's `oneios-tool serve` (its `prelink` request): the steps below with the same arguments and files,
@@ -104,7 +104,7 @@ Every kext of the collection is a root, except one all of whose IOKit personalit
 does not present (an Apple SoC block, I2C/SPI/SPMI part, RTBuddy/AFK/AOP endpoint, SEP endpoint, PCIe, USB,
 Thunderbolt, accessory port), and fourteen decided by hand (`FORCE_OUT` in `roots.rs`: `kec.pthread`, the SEP keystore and its two clients, the ANE HAL, FairPlayIOKit, IOAudioCodecs, `com.apple.IOTextEncryptionFamily`, `com.apple.audio.TrustedClockingKEXT`, and since 2026-11-25 the sensor processor AppleSPU with the four kexts that link it, below). The profile's 31 roots are kept whatever their personalities. A left-out kext that a kept one
 links against returns for its code only, without personalities. FairPlayIOKit is out although it is not hardware
-(obfuscated calls through computed tables; reason in `prelink roots`). Since 2026-12-03 the opt-in software
+(obfuscated calls through computed tables; reason in `prelink roots`). Since 2026-12-03 the software
 **FairPlayIOKit bridge** (series 0118, `oneios-tool kernel gen fairplay`, on by default: `oneios-fairplay=0` disables) stands
 the service back up in the kernel's own classes (the pattern of the software AppleKeyStore, 0022), so a boot can
 evaluate fairplayd's channel without the obfuscated kext (kernel/patches/oneios-hosted/fairplay/README.md). Today (2026-11-12): 319 in the kernelcache, 130
@@ -129,8 +129,8 @@ fileset entries (135). With the release kernels of main 0f4ad03 (`current-hosted
 `current-hosted-rel272` `e5129d1e`): `audit: 2707 paired, 82 functions on the stub, 9 data unpaired; 0 failures`
 (24A446) and `2706 paired, 82 on the stub, 10 data unpaired; 0 failures` (24B156): 10 fewer functions on the stub
 than before (the left-out kexts' Tightbeam imports), `prelink stubs-check` 666 good, 0 bad on both. The pairing files
-(`pairs-*`, `stubs-*`, the reviewed records) are unchanged, so is the app's kb (`oneios-tool app kb 24A446 --check`,
-`24B156 --check`: none changed); the phone's prelink takes the rule from the runtime's own `bin/oneios-tool`, so a
+(`pairs-*`, `stubs-*`, the reviewed records) are unchanged, so was the app's kb then (`oneios-tool app kb 24A446 --check`,
+`24B156 --check`: none changed then; the kb folders are absent from the current app submodule now); the phone's prelink takes the rule from the runtime's own `bin/oneios-tool`, so a
 runtime built from this source leaves AppleSPU out on the phone too. A collection prelinked before still has it: xnuhost
 then gives no motion device, and the kernel registers no motion class. The kernels of this fix (`HOSTED_OUT=motion24a
 ONEIOS_CRYPTO=original`, `xnu.macho` `37792182...`; `HOSTED_OUT=motion272 ... ONEIOS_OS_PROFILE=ios-27.2.1-24B156`,
@@ -198,7 +198,7 @@ scheduler's E -> P edges, 2026-11-23, `HOSTED_OUT=anim`): `out/kernel/anim-24A44
 - `early_security_init`: AMFI's kmod start does nothing here (NULL `_realmain`); its policy registration is the
   eight-instruction wrapper at `0xfffffe00092329cc` (24A446; the 24B156 default build's is `0xfffffe000927b430`), which `OSKext::start` calls through
   `_NativePrelinkEarlySecurityInit` (`native-security-init.patch`). Evidence in the reviewed file.
-- AMFI's `PAGE_SHIFT_CONST` slot (`0xfffffe000812db68`) is bound to `unixnu_kernel_stack_shift`: the CoreEntitlements
+- AMFI's `PAGE_SHIFT_CONST` slot (`0xfffffe000812db68` on 24A446, `0xfffffe0008143ee0` on the default 24B156) is bound to `unixnu_kernel_stack_shift`: the CoreEntitlements
   stack check assumes 16 KiB-aligned stacks.
 - Launch constraints are the kernel's: `zzyc-owner-skip-launch-constraints.patch` (boot argument `sheng-no-lc=1`)
   and `/chosen/amfi-only-platform-code`. Nothing in the collection changes for them.
@@ -253,7 +253,7 @@ Debugging: `qemu-aarch64 -g PORT` and gdb (`set architecture aarch64`, `target r
 is at 0x2000004000, so an original address A is at A - 0xfffffe0007004000 + 0x2000004000.
 
 Pairing: the matcher with the reference, the inferred pairs (order, structors and factories, slots, kernel class
-objects), 624 functions and 27 data reviewed by hand here, the lead's and fable-user's records (below), and
+objects), 624 functions and 29 data reviewed by hand here, the lead's and fable-user's records (below), and
 50 carried over from XnuPrelink's iPad fixture. 214 original functions that kexts reference are on the panic stub
 and 18 data targets are unpaired; `kernel.kc.build.json` lists them per kext. That was the Linux build; the Mac build
 of 2026-11-12 (below) has 97 and 10.
@@ -458,7 +458,7 @@ the HMACs), `prelink audit` 3 s, the record and the chunk hashes 1 s.
 ## Records of several agents, and the import-order check
 
 - `reviewed-24A446-v54.json` is fable-prelink's. The lead keeps `lead/reviewed-lead-24A446-v54.json` and fable-user
-  `user/reviewed-user-24A446-v54.json` (functions only). `build.sh` merges them for each build
+  `user/reviewed-user-24A446-v54.json` (functions only; the default 24B156 build merges the 24B156 twins in the same folders). `build.sh` merges them for each build
   (`prelink merge-reviewed`, into `work/reviewed.merged.json`): the owner's record wins for an original both have, and
   every disagreement is printed and written under `merge.disagreements`. There is none today: the three of
   2026-11-11 were settled with the lead by the code (`0xfffffe000abd8788` is `lck_ticket_destroy`,
@@ -483,9 +483,7 @@ the HMACs), `prelink audit` 3 s, the record and the chunk hashes 1 s.
   **Still out of order and left**: `OSAction::SetAbortedHandler`/`Create_Impl` (DriverKit, not used here), the data `gIOCommandPoolSizeKey`
   and `gIOKitDebug` (one table each), and 17 of the matcher's `pure-leaf` pairs: functions whose whole body is
   `ret` or `mov w0, #N; ret` given to some other function with the same body. Those return what Apple's returned
-  whatever their name. `0xfffffe000ab827b8` was deliberately left at writing (returns 0, imported by 17 kexts where `kern_config_is_development` sorts); it is paired now
-  kexts where `kern_config_is_development` sorts; bound to this DEVELOPMENT kernel's function it would answer
-  true and switch the kexts' debug paths on.
+  whatever their name. `0xfffffe000ab827b8` was deliberately left at writing (returns 0, imported by 17 kexts); it is paired now as a leaf (`_memory_backing_aware_buffer_stage_reset` in `pairs-24A446.json`), so bound to this DEVELOPMENT kernel's function it answers through that leaf instead of switching the kexts' debug paths on.
 - Not paired on purpose at writing: `0xfffffe000abcf114` and `0xfffffe000b0dbf28` (both paired now: `_kern_os_zfree` and `_vnode_is_rsr`).
 - What the import order cannot do: tell two names apart that sort between the same neighbours, such as the
   overloads of one method. `0xfffffe000b391b04` was first recorded as `IOReportLegend::addLegendEntry` and is
@@ -570,7 +568,7 @@ How the 24B156 files were made, and how to make them for a next build:
   `early_security_init` lands on `0xfffffe000927b430`, the wrapper derived by hand on 2026-11-20.
   Its two methods agree: the port of the four class records above gives the same addresses as reading them again
   (only the family ranges' end bounds differ by a few bytes, which bind nothing).
-- **The display record** (`display/legacy-display-24B156-v54.json`): ported; the 379 vtable slots read again from
+- **The display record** (`kernel/patches/oneios-hosted/display/legacy-display-24B156-v54.json`): ported; the 379 vtable slots read again from
   both vtables (all where the map put them), the 17 field offsets voted from 24B156's code (all the same; `options`
   has no instruction in the family and is kept), the 10 checks the same bytes. `instance_size` set to 0x1de0 from
   the class record: `oneios-tool kernel gen display` now refuses a record whose kernelcache, size, vtable or slot
@@ -593,10 +591,10 @@ How the 24B156 files were made, and how to make them for a next build:
   - IOSerialFamily's two data imports (`0xfffffe000b77fe14`, 24A446's stub `0xfffffe000b727e14`; and
     `0xfffffe000b809168`, in 24A446 paired with `gIOKitDebugKey` by import order alone): on the stub, with 24A446's
     reason (IOSerialFamily's personalities are dropped, it never starts).
-- **The collection** (`09df28336b6f8342`, 96,698,368 bytes): audit **0 failures** (2,710 paired, 93 functions on
+- **The collection** (`09df28336b6f8342`, 96,698,368 bytes): audit **0 failures** (2,710 paired then — 2,713 pair records in `pairs-24B156.json` now (2,465 functions + 248 data), 93 functions on
   the stub, 10 data unpaired then — since 8 data for 24B156 / 7 for 24A446, see below), `prelink stubs-check` **666 good, 0 bad**. The class layouts read again with this
   collection's own prelink report are the same bytes (the slide 0x1f000000000 holds). The phone's way, `oneios-tool
-  prelink build` from the fork's `assets/kb-24B156/` alone (`oneios-tool app kb 24B156`), gives the same `kernel.kc`
+  prelink build` from the fork's `assets/kb-24B156/` alone (`oneios-tool app kb 24B156`; those kb folders are absent from the current app submodule now, so this phone way no longer holds as written), gave the same `kernel.kc`
   byte for byte. Not booted.
 - **2026-12-06 (Boot 15k, S24 Ultra, Camera -> Video):** switching Camera to Video panicked in
   `IOMultiMemoryDescriptor::initWithDescriptors` (`descriptors[0] == NULL`) called from `com.apple.iokit.IOSurface`.
@@ -611,7 +609,7 @@ How the 24B156 files were made, and how to make them for a next build:
   `0xfffffe0007ec7f60` -> `0xfffffe000b7b27e0` `__ZN12IOUserClient10gMetaClassE`), added both to
   `reviewed-24A446-v54.json` and `pairs-24A446.json` and removed them from `stubs-24A446.json` (unpaired data targets
   9 -> 7), and refreshed both `app/app-android/app/src/full/assets/kb/` (24A446) and `kb-24B156/` via `oneios-tool app
-  kb` so on-phone prelinking (`Update the kernel`) picks up both pairings.
+  kb` so on-phone prelinking (`Update the kernel`) picks up both pairings (those kb folders are absent from the current app submodule now).
 
 ## What is not done
 
@@ -624,6 +622,6 @@ How the 24B156 files were made, and how to make them for a next build:
   now a reviewed record). XnuPrelink's own order rule also made one (`lck_mtx_gate_close`). A strange fault in a
   kernel function reached from a kext is worth one `prelink unmapped --target` look at the caller's pair.
 - The class list (`abi/original-classes.json` of the iPad profile); `x18` use in kexts is not checked by default
-  (`X18=1 build.sh`, slow).
+  (`build.sh` with any non-empty `X18`, slow).
 - `prelink record` falls back to the absolute `OUT` path when it resolves outside the repository (a worktree with `out` as a symbolic link); it does not fail.
 - The phone run of the Mac collection: done 2026-11-12 (Home Screen reached), see "On the phone (2026-11-12, prelink)" above.
