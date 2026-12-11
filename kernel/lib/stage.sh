@@ -1,5 +1,7 @@
-# Sourced by build-linux.sh, build-macos.sh and series-tree.sh: the sources at their pins and the OneiOS layers staged into them.
-# Needs ROOT. Sets UNIXNU (the checkout), DEVICE (the device repository), OS_PROFILE, UNIXNU_OUT_DIR, TREE.
+# Sourced by build-linux.sh, build-macos.sh and series-tree.sh (series-tree.sh uses only the variables below — the
+# staging itself is stage_sources(), called by the two build scripts).
+# Needs ROOT. Sets UNIXNU (the checkout), DEVICE (the device repository), OS_PROFILE, UNIXNU_OUT_DIR, CONFIG_NAME,
+# TREE, plus pins.sh's variables; inputs KERNEL_OUT/KERNEL_DEFCONFIG; defines stage_sources/stage_tool/unixnu.
 # shellcheck shell=bash
 . "$ROOT/kernel/pins.sh"
 UNIXNU=$ROOT/external/Droid-VM-UniXNU
