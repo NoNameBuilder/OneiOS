@@ -60,7 +60,7 @@ Helpers started 2026-11-25 (T3 delegate tasks, each on its own branch; they repo
 
 The contract both were given: `runtime.json` keeps `"kernel"` (24A446) and adds `"kernels"`, an array of kernel
 objects with `"build"` (24B156's at `kernel/24B156/xnu.macho`, profile `ios-27.2.1-24B156`); the app's
-`assets/kb/` stays 24A446 and `assets/kb-24B156/` is added (format 2), staged at `<stage>/kb-24B156`; make-image
+`assets/kb/` stays 24A446 and `assets/kb-24B156/` is added (format 2), staged at `<stage>/kb-24B156` (then; now the primary source is the staged runtime's `lib/kb/<build>`, `<stage>/kb-<build>` only a legacy fallback); make-image
 gets `profile`, `xnu` and `kb` of the chosen build; `serve prelink` takes the staged set's build's kb and kernel.
 
 Left (in order):
@@ -82,7 +82,7 @@ Left (in order):
    the device copy's `board.toml`; then `HOSTED_OUT=ios272 ONEIOS_OS_PROFILE=ios-27.2.1-24B156 ONEIOS_CRYPTO=original
    kernel/build-hosted.sh` in tmux; then `kernel/prelink/build.sh` with `BUILD=24B156` and the ported records: audit
    0 failures, `prelink stubs-check` 0 bad; review every record the port marked.
-4. kb for 24B156 (the fork's `assets/kb-24B156/`), `runtime.json` `"kernels"` (runtime/package.sh), serve's
+4. kb for 24B156 (the fork's `assets/kb-24B156/`), `runtime.json` `"kernels"` (then `runtime/package.sh`, now deleted — the builder is `oneios-tool build package`), serve's
    make-image default kernel and kb by the profile's build; the second release kernel (`kernel/release-kernel.txt`,
    docs/releases.md); review and merge the two helpers' branches.
 5. The Mac's phone boot of 27.2.1 (make the image on the phone: this laptop has no room for the OS image).
@@ -100,7 +100,7 @@ Left 1 and 2 done, on `ios272/base` (kernel/prelink/README.md "Another build" ha
   as 24A446's but for addresses; the port of the same four records agrees with them address for address.
 - The display record: `instance_size` 0x1dd8 -> 0x1de0 (the port had kept 24A446's); `kernel gen display` now
   checks the record against the class record. Every field offset we use is the same.
-- The kernel build picks the build: `ONEIOS_OS_PROFILE=ios-27.2.1-24B156 kernel/build-hosted.sh` (written into the
+- The kernel build picks the build: `ONEIOS_OS_PROFILE=ios-27.2.1-24B156 HOSTED_OUT=<name> kernel/build-hosted.sh` (`HOSTED_OUT` is required; written into the
   device copy's `board.toml`; the generators read `<Class>-<build>-v54.json` from it); `BUILD=24B156
   kernel/prelink/build.sh`. Both are the defaults since 2026-12-04 (`ios-27.0.1-24A446` and `BUILD=24A446` build
   iOS 27.0.1's): the S24 Ultra boots iOS 27.2.1, and a kernel or Metal plug-in built for 27.2.1 on a 27.0.1 image
@@ -111,23 +111,23 @@ Left 3 and 4 done (2026-11-25, on `ios272/userland`, which has `ios272/base` mer
   kernel/build-hosted.sh` (457 s): `xnu-12377.121.6-ios-27.2.1-24B156-23df94f24c01`, 24,718,272 bytes, SHA-256
   `3439037c...a9f0`, releasable; every board archive says "bound at its 24B156 iPhone18,2 addresses", the display's
   parent size 0x1de0. The same kernel series as main's pinned 24A446 kernel `5966e71ce2aa`.
-  (That is the 2026-11-25 build; current pins in `kernel/release-kernel.txt`: 24A446 `…7343d382388a`,
-  24B156 `…53fdcda649a7`.)
+  (That is the 2026-11-25 build; the pins then in `kernel/release-kernel.txt` were 24A446 `…7343d382388a`,
+  24B156 `…53fdcda649a7` — today they are 24A446 `…0fe44627f0ba` / `c424144d…6cb6ad` and 24B156 `…529782de4370` / `c4e8b045…97d74b`.)
 - **Its collection**: `BUILD=24B156 kernel/prelink/build.sh` -> `09df2833...` (96,698,368 bytes): audit 0 failures,
   `stubs-check` 666 good, 0 bad, after the 10 left-outs were settled (kernel/prelink/README.md "Another build").
 - **The app's pairing files**: `oneios-tool app kb 24B156` wrote the fork's `assets/kb-24B156/`; `prelink build`
   from them alone gives the same `09df2833` (the phone's Update the kernel and Make iOS image path).
 - **The runtime carries both**: `runtime/package.sh` `KERNEL_MORE_DIRS` (`kernel/24B156/`, runtime.json
-  `"kernels"`) and `METAL_MORE_DIRS` (`lib/guest/24B156/`, `"metals"`, `"cameras"`); `scripts/release/release.sh`
+  `"kernels"`) and `METAL_MORE_DIRS` (`lib/guest/24B156/`, `"metals"`, `"cameras"`) — then; `runtime/package.sh` is since deleted and the default flipped (24B156 at root, 24A446 in subfolders, built by `oneios-tool build package`); `scripts/release/release.sh`
   takes each extra line of `kernel/release-kernel.txt` and builds the Metal plug-in for both targets. `serve
-  make-image` picks the plug-in, the kernel and `kb-<build>/` of the image's build; the app names them too.
+  make-image` picks the plug-in, the kernel and kb (`runtime/lib/kb/<build>` first, legacy `kb-<build>/` fallback) of the image's build; the app names them too.
 - **The Metal plug-in for 24B156**: `userland/metal/hooks/iPhone18,2-24B156.json` (the userland helper's, reviewed);
   built (`out/userland-u272/24B156`, the checks PASS); the capture plug-in has no per-build address and is shared.
 - **The app** (fork `ios272/app`, merged with `oneios` `99a7b0e`, then `oneios` fast-forwarded to it: `1311a47`, the
-  `app` pin here): Make iOS image offers "iOS 27.0.1 (24A446), tested" first and "iOS 27.2.1 (24B156), new: not booted
-  yet" second (that app is old; 27.2.1 has since booted on the phone); its `assets/kb-24B156/` from `oneios-tool app kb 24B156`; `./gradlew test --rerun-tasks`: 754 tests, 0
+  `app` pin then — today `5bc46fa2`): Make iOS image then offered "iOS 27.0.1 (24A446), tested" first and "iOS 27.2.1 (24B156), new: not booted
+  yet" second (today 24B156 is offered first as recommended, 24A446 second as older; that app is old; 27.2.1 has since booted on the phone); its `assets/kb-24B156/` from `oneios-tool app kb 24B156`; `./gradlew test --rerun-tasks`: 754 tests, 0
   failures (80 skipped).
 
 Not done then: no phone boot (the phone was not on that laptop); done since — the phone booted 27.2.1 (2026-12-04/06,
 [kernel/prelink/README.md](../kernel/prelink/README.md)); the 24B156 kernel is uploaded and pinned (2026-11-25: `kernel/publish.sh --hosted ios272 --upload`, SHA-256
-`4d429519…`, the second line of `kernel/release-kernel.txt` then; current pin `53fdcda649a7`; [releases.md](releases.md)); since then rebuilt from main `0f4ad03` as `1ff040fc5c9b` and released in **v0.1.29** with the app 0.5.93, which offers 27.2.1 (v0.1.28 had the kernel but the old app).
+`4d429519…`, the second line of `kernel/release-kernel.txt` then; the pin then was `53fdcda649a7` (today `529782de4370`); [releases.md](releases.md)); since then rebuilt from main `0f4ad03` as `1ff040fc5c9b` and released in **v0.1.29** with the app 0.5.93, which offers 27.2.1 (v0.1.28 had the kernel but the old app).
