@@ -12,7 +12,7 @@ GSI). It is built on [Rune](https://github.com/anomalyco/rune), Anomaly's GPU UI
 ## The window
 
 OpenCode Desktop's shell: a 44 pt title bar and a 240 pt sidebar on the deep backdrop, and the page in one raised
-frame with 10 pt corners, inset 8 pt from the window's edges.
+frame with 10 pt corners, inset 8 pt from the window's right/bottom edges (top 1 pt; left 0 when the sidebar is open, else 8 pt).
 
 - **Title bar:** sidebar toggle, the connected phone's **mode badge** (one colour per mode everywhere: green
   `Treble Boot (iOS)` when `ro.oneios.treble.standalone=1`, blue `Samsung / OneOS`, purple `Treble / Android One`
@@ -97,7 +97,7 @@ cargo build  --manifest-path tools/oneios-gui/Cargo.toml --release
 ### Release builds for Linux, Windows and macOS (from Linux)
 
 `tools/oneios-gui/cross-build.sh [VERSION] [linux] [windows] [macos]` builds every target at once from the build
-laptop. Each target gets its own `target-<name>/` folder, so the builds run in parallel. The results go to
+laptop. Each target gets its own `target-<name>/` folder (macOS: `target-macos-aarch64/` and `target-macos-x86_64/`), so the builds run in parallel. The results go to
 `out/gui-release/VERSION/`: the Linux x86_64 `.tar.zst`, the Windows x86_64 `.zip`, a universal macOS (arm64 +
 x86_64, merged with `lipo`) `.tar.zst`, and `SHA256SUMS`. Each target's log is `logs/<target>.log`.
 
@@ -112,12 +112,13 @@ The SDK stays on the build machine. The binaries are neither signed nor notarize
 right-click, Open.
 
 `oneios-gui` finds the repository (or `ONEIOS_REPO`) and `oneios-tool` (`$ONEIOS_TOOL`,
-`tools/oneios-tool/target/release/oneios-tool`, `PATH`, or a `cargo run` fallback).
+`tools/oneios-tool/target/release/oneios-tool`, `tools/oneios-tool/target/debug/oneios-tool`, `PATH`, or a `cargo run` fallback).
 
 ## Layout of the code
 
 | File | What |
 |---|---|
+| `src/main.rs`, `src/lib.rs` | Entry point; the module list |
 | `src/device.rs` | ADB / Fastboot detection and classification, live `pidof xnuhost`, the phone's log inventory |
 | `src/commands.rs` | Every `oneios-tool` / script invocation, live `phone log --follow`, the direct fallback and `dmesg` |
 | `src/logs.rs` | Log classification, `LogView`, file loading, pulls, snapshots, the Markdown bug report |
