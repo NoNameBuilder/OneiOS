@@ -766,7 +766,7 @@ xnuloader --bin mkkernel -- testkernel.elf kernel.kc os.img`); logs and the data
 | `all` | smoke, check, bench, parallel, rpc |
 
 `XNUHOST=FILE` and `IMAGE=DIR` boot another binary and image (for numbers on the same host and load), `QEMU=FILE`
-another qemu, `PIN=CPUS` pins any mode. Single runs are no comparison: on the i9-12900H laptop a boot's numbers moved
+another qemu, `PIN=CPUS` pins the smoke/bench/parallel/rpc/ab boots (not `check`, which is delegated and never reads `PIN`). Single runs are no comparison: on the i9-12900H laptop a boot's numbers moved
 10-30% with the cores they landed on (P or E) and the load, while alternated rounds on the same P cores agree within
 about 3%.
 

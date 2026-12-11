@@ -1,11 +1,21 @@
 #!/bin/sh
-# runtime/xnuhost/testkernel/check-arm64.sh XNUHOST IMAGE WORK: five boots (the first four the Makefile's
-# `make check-arm64`), for any xnuhost binary (the C one, the Rust one) and any test image (IMAGE/kernel.kc and
-# IMAGE/os.img, as mkkernel writes them from the test kernel's ELF). WORK holds the data store and the logs (check.log,
-# ramauto.log, lastwords.log, restart.log, trim.log). Under qemu-aarch64 on a PC, natively on an arm64 Linux host;
-# QEMU=... names another qemu.
+# runtime/xnuhost/testkernel/check-arm64.sh XNUHOST IMAGE WORK: the five boots of the Rust test kernel (the first
+# three were the old Makefile's `make check-arm64`), for any xnuhost binary that accepts the fixed command line
+# below (the Rust xnuhost the caller built; there is no C xnuhost any more) and any test image directory holding
+# kernel.kc and os.img as mkkernel writes them from the test kernel's ELF (this script never checks the names
+# exist). Exactly three arguments, else usage to stderr and exit 2. WORK holds the data store (testdata/data.img
+# removed before boots 1, 2, 4 and 5, not before 3) and the logs (check.log, ramauto.log, restart.log,
+# lastwords.log, trim.log, each overwritten only when its boot runs, so stale logs survive an early exit) plus
+# meminfo-3g, which boot 2 writes and nothing removes. Under qemu-aarch64 on a PC, natively on an arm64 Linux host
+# (there QEMU is ignored; elsewhere a non-executable QEMU value falls back to the PATH qemu-aarch64, and with none
+# the script prints "skipped" and exits 0). Timeouts: 30 s (boots 1-2), 60 s (boot 3), boot 4 none (a ~60 s poll
+# for the hold, then an unbounded wait for the signalled process); boot 1's runner status is masked by the tee
+# pipeline, its grep gates. Any failed gate exits 1; success falls through with 0. Boot 3 alone sets
+# XNUHOST_RUNNER for xnuhost's in-place restart; PIN is never read here, and an inherited XNUHOST_RESTARTS passes
+# through into boot 3's count.
 #   1. the normal boot: 3 vCPUs, 256 MiB, ram-giveback=1: 'TESTKERNEL: all passed'
-#   2. ram=auto on a host of 4 GiB, 3.5 GiB available (ram-meminfo), ram-tasks=64: 1024 or 1280 MiB, held and prefaulted
+#   2. ram=auto on a host of 4 GiB, 3.5 GiB available (ram-meminfo), ram-tasks=64: 1024 or 1280 MiB, held and
+#      prefaulted by default (the not-locked mlock-failure fallback also passes)
 #   3. a guest that keeps restarting: xnuhost starts again in place 8 times, then exit 3 (9 'TESTKERNEL: restart')
 #   4. the last words: SIGUSR1 from outside to xnuhost in the test kernel's hold (testkernel-hold): its line
 #      'xnuhost !! fatal signal 10 (SIGUSR1) ...: code 0, sent by pid <this shell>', then status 138 (it dies of the signal)
@@ -29,7 +39,7 @@ echo "check-arm64: booting the test kernel under ${run:-this arm64 Linux kernel}
 timeout 30 $run "$xnuhost" $common --cpus 3 --ram 256M --set ram-giveback=1 2>&1 | tee "$work/check.log"
 grep -q 'TESTKERNEL: all passed' "$work/check.log" || { echo "check-arm64: the test kernel did not pass"; exit 1; }
 
-echo "check-arm64: ram=auto on a host of 4 GiB, 3.5 GiB available (ram-meminfo), sized for 64 tasks (ram-tasks=64: the test kernel runs none): the guest gets what fits, 1024 MiB (1280 where the lock can work: a smaller headroom), held fixed and locked by default (ram-giveback=0; where mlock fails, a clean fallback)"
+echo "check-arm64: ram=auto on a host of 4 GiB, 3.5 GiB available (ram-meminfo), sized for 64 tasks (ram-tasks=64: the test kernel runs none): the guest gets what fits, 1024 MiB (1280 where the lock can work: a smaller headroom), held fixed and locked by default (ram-giveback=0 is that default; where mlock fails, the not-locked not-prefaulted line still passes)"
 printf 'MemTotal:        4194304 kB\nMemAvailable:    3670016 kB\n' > "$work/meminfo-3g"
 rm -f "$work/testdata/data.img"
 # shellcheck disable=SC2086
@@ -94,5 +104,5 @@ if ! { grep -q 'TESTKERNEL: all passed' "$work/trim.log" &&
   echo "check-arm64: the trim failed"
   exit 1
 fi
-grep -E 'tasks: trim: the first|PASS trim' "$work/trim.log"
+grep -E 'tasks: trim: the first' "$work/trim.log"
 echo "check-arm64: all five boots passed"
