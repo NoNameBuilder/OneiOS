@@ -9,11 +9,11 @@ thermal policy, or replace the GPU backend. The optional blur experiment require
 - Notify the copy worker when the mailbox gains work, not on every replacement of a job already
   waiting. Notification remains immediate on the first post; no wait is introduced to batch frames.
 - Keep small disjoint damage separate as pending frames are replaced or scanout buffers become
-  stale. Copy each retained region before one flip. If damage exceeds the bounded region set, use its
+  stale. Copy each retained region before one flip on the async/DIRTYFB paths (synchronous writers copy one bounding rectangle); if damage exceeds the bounded region set, use its
   bounding rectangle. The asynchronous DRM copy path takes its damage from 64x64 tile hashes of the
   guest's scanout against the frame on the panel for full-frame flushes (a partial guest flush, at most half
   the frame, is copied from its rectangle directly and leaves the baseline invalid): an unchanged
-  frame is neither copied nor flipped, and only changed tiles are copied. A sync (2D/Camera) frame and
+  frame is neither copied nor flipped, and only changed tiles are copied (a motion bypass since skips hashing for up to 24 frames when at least half the frame is dirty at a <40 ms gap, copying whole even when identical; non-trackable frames also whole-copy). A sync (2D/Camera) frame and
   a fallback to `DIRTYFB` invalidate that baseline so the next frame is copied whole. The `DIRTYFB`
   path copies the disjoint rectangles (the Dirty branch splits even for synchronous writers); the bounding-region rule holds on the flip/SetCrtc path.
 - Virtio-GPU publishes fences that retired together under one device-lock acquisition and signals
@@ -47,13 +47,13 @@ same case and SoC sensor IDs. Test fast handback and repeat with the camera/disp
 | --- | --- |
 | Coalesced mailbox wakes | At most one notification per nonempty interval rather than one per post. Only replaced pending frames benefit. |
 | Disjoint damage | In an illustrative diagonal pair of 64x64 updates, paint 8,192 pixels instead of a 4,492,800-pixel bounding box. This is a work bound, not a workload forecast. No pixel saving for full-screen damage. |
-| Tile-hash damage (`display=drm`) | Skips a frame that changes no tile (no copy, no KMS commit) and copies only changed 64x64 tiles for a local change. Hashing costs one pass over the scanout (about 0.4 ms at 720x1560 and 1.5 ms at 1440x3120 on an M4, release, one core). The hash is not cryptographic; a sync frame or a `DIRTYFB` fallback costs one whole-frame copy. |
+| Tile-hash damage (`display=drm`) | Skips a frame that changes no tile (no copy, no KMS commit) and copies only changed 64x64 tiles for a local change. Hashing costs one pass over the scanout (about 0.4 ms at 720x1560 and 1.5 ms at 1440x3120 on an M4, release, one core then; hashing now runs parallel across 4 strips and is skipped entirely below the parallel gate, and the motion bypass skips it during fast full-frame motion). The hash is not cryptographic; a sync frame or a `DIRTYFB` fallback costs one whole-frame copy. |
 | Completion batching | For N chains that retire together: one used-queue notification attempt instead of N; the existing level-triggered IRQ could already suppress repeated electrical assertions. No change in GPU execution throughput. |
 | Hosted AHB fences | Removes the 0–4 ms polling delay on the fence/eventfd path when an existing release fence becomes ready between retries (the no-eventfd fallback still polls), not the time needed for the compositor to release it. |
 | Render-pass blur (opt-in) | May reduce GPU time for blur-heavy frames; no expected change for work without those effects. |
 | Thermals | Less CPU work where the paths above are busy, but no verified degrees or sustained FPS estimate. |
 
-GPU-written scanout is a separate prototype. Require compatible DRM formats/modifiers and real
+GPU-written scanout was then a separate prototype (since implemented behind `display-drm-gpu-blit`, default-on for S24 Ultra takeover DRM). Require compatible DRM formats/modifiers and real
 release fences or confirmed page flips; a guessed retirement timeout must not release a GPU-owned
 buffer. Keep the CPU-copy path when import or fencing cannot be proven. iDroid's host driver and
 buffer APIs are not drop-in replacements for the OneiOS takeover stack.
