@@ -17,11 +17,11 @@ ROOT='sh /data/local/tmp/oneios/bin/oneios_root.sh' # the phone's root script ($
 
 ```sh
 mkdir -p $D && cd $D
-gh release download v$V --repo minhmc2007/OneiOS \
+gh release download v$V --repo akshaynexus/OneiOS \
     -p "oneios-runtime-$V-arm64.tar.zst" -p "oneios-runtime-$V-arm64.tar.zst.sha256"
 shasum -a 256 -c oneios-runtime-$V-arm64.tar.zst.sha256     # must say OK
 mkdir runtime && zstd -dc oneios-runtime-$V-arm64.tar.zst | tar -xf - -C runtime
-grep -A6 '"kernels"' runtime/runtime.json                    # build ids and sha256 of kernel/xnu.macho and kernel/24B156/xnu.macho
+grep -A20 '"kernels"' runtime/runtime.json                   # build ids and sha256 of kernel/xnu.macho and kernel/24B156/xnu.macho (-A6 stops inside the first entry)
 cd -
 ```
 
