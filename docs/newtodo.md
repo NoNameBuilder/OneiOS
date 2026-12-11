@@ -181,10 +181,9 @@ Closed, CI-test only: #44 (proved fork #9 on macOS), #50 (fork #10's branch; its
 Everything below is on `main` (and the fork's `oneios`), built and host-tested, **not run on the phone yet**. Build
 the runtime and the APK from these two, then:
 
-- **Remove** `owner-hide-vmm=bluetoothd,BlueTool` and `bt-transport-override=10` (both proven harmful: item #32 and
-  "The virtual transport is bluetoothd's own", `docs/hardware.md` 4). xnuhost now logs an error line for either.
+- **Remove** `owner-hide-vmm=bluetoothd,BlueTool` (proven harmful: item #32, "The virtual transport is bluetoothd's own", `docs/hardware.md` 4; xnuhost now logs an error line for it) and `bt-transport-override=10` (since 2026-11-23 what the guest's driver gives bluetoothd already: an info line, and only `oneios-bt-hci=0` makes it the simulated controller; any other N gets the error line).
 - **RAM:** `ram=auto` alone. Since #39 (fix-ram-locked) the default is `ram-giveback=0 ram-prefault=1 ram-lock=1`, and
-  `ram=auto` takes (MemAvailable − 768 MiB − 256 MiB) / 1.08 when the lock can work: about 6912 MiB on this phone.
+  `ram=auto` takes (MemAvailable − 768 MiB − 256 MiB) / 1.08 when the lock can work: about 6912 MiB on this phone (then; today the reserves are 1792 MiB unlocked / 1536 MiB locked, page tables 0%, hold 7%).
   (Since 2026-11-23: (MemAvailable − 1536 − 256 − 400 tasks × 4 MiB) / 1.07, 4608 MiB; docs/booter.md 2.2.)
   Writing `ram-giveback=0 ram-prefault=1 ram-lock=1` out does the same. Lines that prove it: `CAP_IPC_LOCK yes`,
   `the guest gets 6912 MiB ... less 768 MiB headroom with the lock`, `memory: fixed RAM: held and locked`,
@@ -263,7 +262,7 @@ Built and host-tested on the Linux PC, **not run on the phone**. Details: `docs/
     priority 8, and only assetsd, searchd and analyticsd of them stay background by name; iconservicesagent and the
     posters are classed by role and by whether the render server reads their surfaces). Their CPU placement is
     the CPU agent's.
-- **Tests:** `make -C runtime/xnuhost test` (the new `test_gpu_policy` 116 checks; `test_xnuhost` with the hint checks;
+- **Tests:** then `make -C runtime/xnuhost test` (no Makefile any more; the GPU policy tests now live in `runtime/xnuhost/src/gpu3d_kgsl/policy/tests.rs`, run by cargo) (the new `test_gpu_policy` 116 checks; `test_xnuhost` with the hint checks;
   `test_drm2kgsl`'s new priority scenario built, skipped here: `/dev/udmabuf` is root:kvm), `drivers/tests/host.sh`
   (`test_bl_request` 2044), `cargo test -p oneios-kernel --test golden` (the staged hint edits), the hosted kernel
   `HOSTED_OUT=fixgpu` built (800 s) and prelinked (audit 0 failures, stubs 666 good, `kernel.kc` 49f718cb), a PC boot
@@ -300,7 +299,7 @@ Found there and fixed since (all on `main`, built and host-tested, **not run on 
 | f7bb1c3, #28 | the display helper's `.so` lacked libnativewindow (panel stayed on the OneOS splash) | `-lnativewindow`; `-Wl,-z,defs` on every Android `.so`, and `runtime/package/elf-check.sh` (NEEDED and symbols against the NDK's API 30 stubs) in the build, the package and CI |
 | #31 | no CLI for the session's by-hand fixes | `phone display-restart [--lib --dex]`, `phone touch status\|wake`, `phone backlight status\|set N` |
 | #29 | the slider reads 0 (IOKit truncates floats); a brightness of 0 slept the touch IC | the slider's 16.16 `DisplayBrightnessSliderPosition` and `brightness-nits-cap` read; hosted **0069** passes iOS's real display power (`IOMobileFramebufferRequestPowerChange`) so the IC sleeps only at a real off and wakes at every on and power-key press; the bridge's close always writes One UI's level |
-| #26 | the power key does nothing (LockButton reaches UISensor, then nothing) | off by default: `oneios-hid-buttons-builtin=1` (buttons published Built-In, Consumer Control: backboardd listed them as an external keyboard), `oneios-button-haptics=1` (a stand-in `AppleSPUHapticsAudioDriver`) |
+| #26 | the power key does nothing (LockButton reaches UISensor, then nothing) | `oneios-hid-buttons-builtin=1` (default 1 since landed; buttons published Built-In, Consumer Control: backboardd listed them as an external keyboard), `oneios-button-haptics=1` off by default (a stand-in `AppleSPUHapticsAudioDriver`) |
 | #30 | the host swapped 2.1 GiB of iOS's RAM (Settings watchdog-killed, heat) | `ram=auto` fits: (MemAvailable at start − 1 GiB − 256 MiB) / 1.08; hosted **0067** in the series; the warning `the host swaps iOS's RAM: N MiB ...`; `ram-giveback=0` stays opt-in (the default since fix-ram-locked, 2026-11-15: item 5) |
 | #27 | "it runs damn hot" | a `thermal: 30 s:` line (host CPU, swap rates, battery temperature and current, xnuhost's CPU); `oneios-cpu-sys:` kernel time per process |
 | #33 | every WebContent process died in `sys_icache_invalidate` (a cache-maintenance fault taken as a write) | the stub and hosted **0071**: a fault with ISS.CM is a read; `test_jit_icache` |
@@ -343,7 +342,7 @@ Actions is on for the fork); rerunning a failed CI job needs the token's Actions
 - **Off by default on `main`** (merged so that nothing is lost, inert until turned on): the fixed RAM
   (`ram-giveback=0`), the graceful return (`return-graceful-ms=`), the wide display path (`display-format=rgba16f`),
   the bigger HID queue (`oneios-hid-queue-kib=`), the GPU read wait (`oneios-gpu-read-wait=1`), the stand-in
-  actuator (`haptics=sim`), the fork's USB repairs (the file `/data/local/tmp/oneios/usb-repair`), AAudio's low
+  actuator (`haptics=sim`), the fork's USB repairs (on by default; opt out with `/data/local/tmp/oneios/usb-repair.off` or `ONEIOS_USB_REPAIR=0`), AAudio's low
   latency (`ONEIOS_AUDIO_PERF=low`; since 2026-11-15 LOW_LATENCY and MMAP exclusive are the default, `ONEIOS_AUDIO_PERF=none` the old path).
 - **On by default and new on `main`, none of it run on the phone yet:** the audio helper's lower latency (#21),
   `pull-data` in chunks with resume and per-chunk sums (#25), the Wi-Fi scan TIMESTAMP and channel list (#22),
@@ -379,7 +378,7 @@ Actions is on for the fork); rerunning a failed CI job needs the token's Actions
    the image's `xnuhost.conf`, beside the default ones:
    `oneios-ubt=configd,wifid,logd,Spotlight,kbd,backboardd,Preferences,InputUI oneios-ubt-at=20 oneios-ubt-every=10
    oneios-ubt-count=150 oneios-iouc=kbd,Spotlight,WidgetRenderer_Default,chronod oneios-sysfail=configd,kbd,Spotlight
-   oneios-hid-queue-kib=256 owner-hide-vmm=bluetoothd,BlueTool`. In the session: Wi-Fi with a known network in
+   oneios-hid-queue-kib=256 owner-hide-vmm=bluetoothd,BlueTool` (then; xnuhost now logs an error line for it \u2014 take it out). In the session: Wi-Fi with a known network in
    range, type a Wi-Fi password for a minute, stay on a widget page, flip Bluetooth, tap keys with click sounds on,
    plug and unplug USB, then return. After it: `oneios-tool phone pull-data data.img` and the searches of each item.
 1a. **The heat** (`docs/hardware.md` 7d "It runs damn hot", branch `fix-thermal-log`): read the new
@@ -406,7 +405,7 @@ Actions is on for the fork); rerunning a failed CI job needs the token's Actions
    zram, Settings froze, and the swap traffic (about 9.5 MB/s in, 8 MB/s out) was also the main heat. fix-ram-fit:
    `ram=auto` now takes no more than what fits beside the session's needs (MemAvailable at the start less 1 GiB
    headroom, 256 MiB for KGSL and 8 % of the guest for page tables: about 6.4-7.2 GiB on this phone, by its start
-   MemAvailable); an error line when `ram=` by hand is more than fits; `memory: the host swaps iOS's RAM: N MiB ...` with
+   MemAvailable; superseded since: reserves 1792/1536 MiB, page tables 0%, hold 7%, awake/idle task terms); an error line when `ram=` by hand is more than fits; `memory: the host swaps iOS's RAM: N MiB ...` with
    the host's swap rates when it happens; kernel 0067 in the series; no prefault without the lock (the PC boot B swapped 841 MiB of a prefaulted, unlocked guest). PC results and the lines to read:
    `docs/booter.md` 2.2 "What fits". GPU memory is the guest's own RAM, so no separate pool is needed (`docs/gpu.md` 2).
    **2026-11-15 (main `3233fed` on the phone):** with `ram-giveback=1` at a fitted 6,656 MiB (start MemAvailable
@@ -420,7 +419,7 @@ Actions is on for the fork); rerunning a failed CI job needs the token's Actions
    the same, 961 against 910 MiB in 15 min, so it was not kept); the valve runs in the main loop at nice 0, is never under 128 MiB with the
    lock, and what fits leaves it 256 MiB more; the prefault stops if MemAvailable falls under the valve's level; the 5 s
    swap check reads nothing while all is locked and the mincore covers only the unlocked part; the thermal step only at
-   a critical temperature (the case or the cell at 50 C), all cores otherwise. The next boot (the owner's `ram=auto
+   a critical temperature (the cell critical only; the case trigger was removed), all cores otherwise. The next boot (the owner's `ram=auto
    ram-giveback=0 ram-prefault=1 ram-lock=1`, now the defaults) should show `CAP_IPC_LOCK yes`, `memory: the guest's RAM
    is held: N MiB prefaulted in T ms, locked`, no `the host swaps iOS's RAM`, `oneios-mem: free pages given back to the
    host: no`, the `thermal: 30 s:` line without swap traffic, and `stopping:` right after the return's SIGTERM.
@@ -436,13 +435,13 @@ Actions is on for the fork); rerunning a failed CI job needs the token's Actions
    power-key boot with `oneios-actuator=0`. **Power key (fix-power-key, 2026-11-14; confirmed broken in the 9f6dc38
    session):** a stand-in for the button haptics service ButtonResolver waits for, `oneios-button-haptics=1` (off by
    default; built, not on the phone) and, since a PC boot showed backboardd taking the buttons for an external keyboard
-   (`eventSource: externalKeyboard`, `destinations:<none>`), `oneios-hid-buttons-builtin=1` (off by default); the 15:35
+   (`eventSource: externalKeyboard`, `destinations:<none>`), `oneios-hid-buttons-builtin=1` (default 1 since landed); the 15:35
    boot also brought `BacklightMode.inc` (`oneios-bl-mode=0` is the test of that). The A-E boots and the lines to read are in `docs/hardware.md` 5, "The power
    key: a stand-in for the button haptics service".
 7. **Blank widgets** (`docs/gpu.md` 5.1, PR #16): the `oneios-gpu-surfaces/pixels/locks/sync` lines and the host's
    `gpu: KGSL imports` say where the image is lost; the four guesses and how to read them are there. The likely
    fix (guess 1) is in the Metal plug-in: the Mac builds it, with a new trust list and seed.
-8. **Bluetooth** (`docs/hardware.md` 4, PR #20): with `owner-hide-vmm=bluetoothd,BlueTool`, does `Booting chipset`
+8. **Bluetooth** (`docs/hardware.md` 4, PR #20): with `owner-hide-vmm=bluetoothd,BlueTool` (then; now an error line \u2014 take it out), does `Booting chipset`
    appear; then what the non-VM path needs (likely an `AppleOLYHAL` with `HWIdentifiers`). Also the PC's
    root-device stall with the Bluetooth driver on.
 9. **Display colour and blur** (`kernel/patches/oneios-hosted/display/README.md`, PR #15): on the phone
@@ -451,9 +450,9 @@ Actions is on for the fork); rerunning a failed CI job needs the token's Actions
    the image set. Ask the owner for real iPhone 18 Pro screenshots (Control Center over the Home Screen, Settings'
    navigation bar over content).
 10. **Audio** (`docs/hardware.md` 6, PR #21): `latency about N ms` (about 100 expected, was 130-137), the owner's
-    click-recording test, then `oneios-audio-latency=` set from it and made the default.
+    click-recording test, then `oneios-audio-latency=` set from it (since: measured per boot and injected; the kernel default is only the fallback).
 11. **USB and adb in a session** (`oneos/interface.md` 6a, PR #24, OneOS #1): first check the cable and the Mac's
-    port with One UI whole; a session with repairs off (plug, unplug, plug), then one with the `usb-repair` file.
+    port with One UI whole; a session with repairs off (plug, unplug, plug), then one with repairs on (the default; opt out via `usb-repair.off`).
     The fork's three new app tests run first in its CI.
 12. **`pull-data` over wireless adb** (PR #25): the chunked copy has run on the stand-in only; check busybox's `dd`
     and `sha256sum` on the phone, `--verify end` against `--verify chunk`, a break and a resume.
@@ -475,9 +474,9 @@ Actions is on for the fork); rerunning a failed CI job needs the token's Actions
 ## Decisions waiting for the owner
 
 - Two caps of ours remain against the rule "all CPU cores, no caps of ours on the GPU" (found by fix-ram-locked):
-  #40 sets `uclamp.max` 512 on iOS threads the kernel hints as background, and #42 runs background GPU contexts at
+  #40 set `uclamp.max` 512 on iOS threads the kernel hints as background (since dropped: no ceiling, the owner's rule), and #42 runs background GPU contexts at
   KGSL's lowest level at a still screen (`gpu-level=hold` or `gpu-priority=0` turn it off). Both are named in
-  `runtime/bridges/thermal/README.md`. Keep them, or remove them?
+  `runtime/bridges/thermal/README.md`. The uclamp cap is decided (dropped); the GPU-background level stays as built.
 - OneOS #6 moves the switch's shell into the root cpuset (a cgroup v1 hierarchy of its own; the cpu and memory
   cgroups are unchanged). If the rule "never leave its cgroup" is meant to cover the cpuset too, revert it.
 - (answered 2026-11-21: the owner retired all Python of the repository. `imagetool.py`, `remotezip.py` and
@@ -618,7 +617,7 @@ Actions is on for the fork); rerunning a failed CI job needs the token's Actions
    guest-send-to-server-read time went 73 -> 33 ms (the phone's shape) and 268 -> 22 ms after a 200 ms start stall;
    predicted host path about 98-106 ms (Android's mixer and HAL after the read, 65-73 ms, are unchanged). The
    reported latency is unchanged (6480; 5040 predicted, set by boot argument after the phone measures; the kernel build of
-   that default was stopped at the hand-off), LOW_LATENCY is opt-in (`ONEIOS_AUDIO_PERF=low`). On the phone: read the lines that section lists (`the server
+   that default was stopped at the hand-off), LOW_LATENCY then opt-in (`ONEIOS_AUDIO_PERF=low`; since 2026-11-15 the default, see below). On the phone: read the lines that section lists (`the server
    pulls N frames every M ms`, `margin`, `latency about N ms`) and time a key click against a recording.
    **Since 2026-11-15 (fix-audio-latency, the 8644ae9 session's 105-123 ms on the host side):** LOW_LATENCY with MMAP
    exclusive by default (no callback, no realtime thread), the speaker's ring 1920 frames (iOS's I/O buffer at most
@@ -679,8 +678,8 @@ Actions is on for the fork); rerunning a failed CI job needs the token's Actions
       illegal instruction on the S24's standard Arm cores) versus the separated-W^X-heaps path. Our kernel's commpage
       leaves that byte zero (open-source `commpage.c` never writes it), so WebKit takes separated heaps. The CODE
       SIGNING line (from the remap in that path) confirms it.
-    - **The host carries separated-heaps JIT.** New test-kernel case `test_jit` (`runtime/xnuhost/tests/testkernel.c`,
-      `make check-arm64`, passed under qemu-aarch64 2026-11-12): a W+X `task_map`, the same physical page mapped
+    - **The host carries separated-heaps JIT.** New test-kernel case `test_jit` (then `runtime/xnuhost/tests/testkernel.c` + `make check-arm64`; now `runtime/xnuhost/testkernel/` + `check-arm64.sh`,
+      passed under qemu-aarch64 2026-11-12): a W+X `task_map`, the same physical page mapped
       read-execute at a second address, a thread writing code through the read-write alias and running it through the
       read-execute alias with i-cache maintenance. So the hosted pmap/host-mmap W^X aliasing is not the cause.
     - **Open, phone-only:** (a) whether One UI's kernel (SELinux/KernelSU) permits a W+X mapping of the RAM memfd for
@@ -789,7 +788,7 @@ Actions is on for the fork); rerunning a failed CI job needs the token's Actions
 
 ## Later
 
-- **Rust tools:** `tools/oneios-tool/todo_rust.md` section 7 lists the Python that is left and why; ioslog in
+- **Rust tools:** `tools/oneios-tool/todo_rust.md` section 7 lists the Python that is left and why (since retired, done 2026-11-21); ioslog in
   parallel waits for macos-unifiedlogs to open its oversize-string module.
 - The board's L1-L3 items (a direct KGSL path after measuring, `min_runtime` in the image).
 - Turnip sub-allocation and batched pipeline-cache writes (a plug-in rebuild with a new trust list).
@@ -828,9 +827,9 @@ Actions is on for the fork); rerunning a failed CI job needs the token's Actions
    `oneios-tool` when it is missing): `scripts/bg.sh k flock /tmp/oneios-kbuild.lock env HOSTED_OUT=prelink
    XNU_FILESET_REFERENCE=1 kernel/build-hosted.sh`, then `env REFERENCE=out/kernel/current-hosted-prelink/reference.macho
    KERNEL=out/kernel/current-hosted-prelink/xnu.macho kernel/prelink/build.sh` (the audit must show 0 failures;
-   `oneios-tool prelink stubs-check` 666 good), `runtime/package.sh VERSION`; on the Mac only, the Metal and camera
+   `oneios-tool prelink stubs-check` 666 good), then `runtime/package.sh VERSION` (since deleted; now `oneios-tool build package`); on the Mac only, the Metal and camera
    plug-ins (`userland/metal/build.sh`, `userland/camera/build.sh`, with `out/ios27-tbd` linked); and the image
-   (`env INPUTS=<main>/inputs/24A446 OUT=out/image scripts/image/build.sh --no-pack PROFILE`) only when the seed or
+   (then `env INPUTS=<main>/inputs/24A446 OUT=out/image scripts/image/build.sh --no-pack PROFILE`, since deleted; now `oneios-tool build image`) only when the seed or
    the trust list changes (a new seed starts the phone's Data store over).
 4. Stage and run through `oneios-tool` (CLAUDE.md's rule; `docs/building.md` sections 6-7): `oneios-tool phone
    stage runtime DIR` / `stage image DIR`, `phone sums`, `app stage-scripts` when the app is not used, then
