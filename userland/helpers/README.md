@@ -5,8 +5,8 @@ with the toolchain of `scripts/ios` (docs/building.md section 9): Xcode's clang,
 cross toolchain on Linux, linked against the guest's iOS 27 stubs and signed by the same Rust signer as
 `oneios-tool ios sign`. Independent compilations run in parallel under the tool's bounded job count. OUT_DIR defaults
 to `out/userland/helpers`. `oneios-tool build helpers host [OUT_DIR]` (or `--host`) builds the four testable helpers
-for the host without the iOS SDK. Built on the Mac (Xcode 27.2) on 2026-11-12; not built on Linux since the theos
-branch went.
+for the host without the iOS SDK. Built on the Mac (Xcode 27.2) on 2026-11-12; the Linux cross toolchain path
+is live again (see above) since the theos branch went.
 
 | File | What | Host test |
 |---|---|---|
@@ -14,6 +14,8 @@ branch went.
 | `oneios-bootstat.c` | Prints `ONEIOS-GUEST stage=...` on the console as backboardd and SpringBoard come up, then lock and screen changes | the same |
 | `oneios-seed.c` | First start: unpacks the image set's `data.seed` (pax tar) into the new, empty Data volume as root: owners, modes, links, extended attributes; marks the volume with the seed's SHA-256. Refuses paths that leave the volume | the same |
 | `oneios-mg.c` | Asks MobileGestalt for the identity and checks it against `identity.expect` (iPhone, 1440x3120, the image's scale) | none: needs CoreFoundation |
+| `oneios-thermal.c` | Posts the host thermal level as `com.apple.system.thermalpressurelevel` (service `thermal`) | the same (`tests/host.sh`) |
+| `oneios-oslog.m` (+ `.entitlements`) | Streams OSLog to `/dev/oneios-oslog`; core-only, no host build | none: needs the iOS SDK |
 
 `oneios-tool image tweaks apply --helpers DIR` (roottweak's, ported) installs every signed Mach-O of DIR in `/private/var/oneios/bin` and lists its
 CDHash in `owner-trust.json`. The guest runs a binary only if the kernel's owner trust cache has that hash.
