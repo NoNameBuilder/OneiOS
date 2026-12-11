@@ -76,7 +76,7 @@ NDK's `ANativeWindow` on that `Surface`, from the mapped memfd straight into the
 
 ## What it does
 
-The hosted AHardwareBuffer path waits for a release fence or completion notification when all buffers are busy, rather than polling every 4 ms. See [frame handoff](../../docs/idroid-frame-handoff.md#hosted-wait-on-the-release-fences).
+The hosted AHardwareBuffer path waits for a release fence or completion notification when all buffers are busy (with a 4 ms timed-wait fallback when no eventfd is available), rather than polling every 4 ms. See [frame handoff](../../docs/idroid-frame-handoff.md#hosted-wait-on-the-release-fences).
 
 - **Protocol.** Connects to `display.sock` (waiting for it to appear, `--wait`), works out the panel (below), sends
   `panel {"XHDP", width, height, hz, flags}`, where flags bit 0 (`PANEL_DIRECT`) is set by default (`direct` starts true;
@@ -85,8 +85,9 @@ The hosted AHardwareBuffer path waits for a release fence or completion notifica
   maps the frame read-only. The session folder is writable by the guest, so nothing is trusted: the path must be
   a socket (not a link), the sizes are bounded, the stride must cover a row, the frame must fit in the memfd,
   flush rectangles are clipped, unknown messages are ignored.
-- **Layers.** The frame's layer has buffers of the guest's size. The guest renders the panel's native mode
-  (1440x3120), so in a session the layer covers the panel pixel for pixel: no matrix, no bars, no background
+- **Layers.** The frame's layer has buffers of the guest's size. On device rows the guest frame is the
+  device row's size (e.g. 1179x2556 on S25 Ultra/Plus, panel fallback 1440x3120), so in a session where that
+  equals the panel mode the layer covers the panel pixel for pixel: no matrix, no bars, no background
   layer (the log says `the frame is the panel's size: shown 1:1, not scaled`). A frame of another size (a
   mismatch: an override on xnuhost's side, or a panel that stayed in a lower mode) is scaled by the compositor
   to the largest rectangle of its aspect, centred, over a black layer that fills the bars (1320x2868 on
@@ -104,7 +105,7 @@ The hosted AHardwareBuffer path waits for a release fence or completion notifica
   smoothness: Standard), which neither the size nor the mode id shows (ported 2026-11-25 from
   orumanayurpanjayat-ux/OneiOS `84cb2ef`, CREDITS.md). The native mode is told by its id, not only its size
   (1440x3120 at 60 Hz is another mode than 1440x3120 at 120 Hz): when the active id or size differs (FHD+
-  1080x2340 is One UI's default resolution setting) the helper waits up to a second (20 x 50 ms) for the mode to
+  1080x2340 is One UI's default resolution setting) the helper waits up to a second (20 x 50 ms; 10 tries when the Samsung signal is present, plus a further wait after clear) for the mode to
   become active; when it is already active it does not wait. On Samsung Android 17, a projected takeover that
   changes display size also brackets the request with `startChangeResolution(true/false)`, stages the target
   `setDisplaySize` and projection, then reapplies the dimensions actually reported by SurfaceFlinger. Missing
@@ -136,8 +137,9 @@ The hosted AHardwareBuffer path waits for a release fence or completion notifica
   direct frames (the default; `--no-direct` asks xnuhost for the old way) the helper says so in its `panel` report,
   xnuhost hands it guest RAM and a table of frame descriptions (`XHDM`), and a `frame` message (`XHDS`) makes the
   helper read that frame's rows straight from the guest's pages (the compositor's surface, scattered over RAM; the
-  table has its segments) into its snapshot and answer `done` (`XHDA`) at once, which is when xnuhost answers the
-  guest's flush; then it fills and posts a buffer from the snapshot. Until 2026-11-23 `done` went after the post, so
+  table has its segments) into its snapshot and answer `done` (`XHDA`) at once (under the default `display-ack=done` that is when
+  xnuhost answers the guest's flush; device rows default `display-ack=send`, where xnuhost answers at send
+  and `done` only times the copy); then it fills and posts a buffer from the snapshot. Until 2026-11-23 `done` went after the post, so
   the guest's next frame also waited for `ANativeWindow_lock` (a free buffer: to the panel's vsync when the queue is
   full, "buffer wait mean 4.1 ms" on the phone, 2026-11-22) and the fill; now it is drawn while the helper posts
   (`docs/gpu.md` 2.5). **Since 2026-11-24 (fix/frame-path) the read and the post are two threads** (`src/xhd/run.rs`):
@@ -148,8 +150,9 @@ The hosted AHardwareBuffer path waits for a release fence or completion notifica
   3.6 ms), so the guest's next frame waited for a vsync on top of the read. Host test `test_run_answers_before_the_post`:
   with every lock of a stand-in layer taking 100 ms, 20 frames are each answered within 50 ms (all of them inside the
   first lock), and every post is one whole frame, in order. `display-post=serial` in xnuhost.conf (docs/switches.md)
-  gives the one loop's timing back (`test_run_serial`). Not run on the phone yet. xnuhost copies nothing then. A frame that only xnuhost's own pixels changed is answered after
-  its post, as before. The memfd stays for what xnuhost still draws itself
+  gives the one loop's timing back (`test_run_serial`). Not run on the phone yet. xnuhost copies nothing then. A
+  memfd-only frame (only xnuhost's own pixels changed) is not answered by the helper (only direct.pending
+  frames are answered; the post still happens). The memfd stays for what xnuhost still draws itself
   (the boot console, 2D resources): it is put into the snapshot too. A frame that cannot be read (a slot reused, a
   segment outside RAM, no snapshot: half-float frames or no memory for it) is answered with the failure flag and
   xnuhost copies the frames itself from then on. The guest flushes its whole surface every frame, so the helper finds
@@ -204,7 +207,7 @@ The hosted AHardwareBuffer path waits for a release fence or completion notifica
   dead client's layers.
 
 ```
-oneios-display (--session DIR | --socket PATH) [--takeover] [--wait SECONDS] [--logical WxH]
+oneios-display (--session DIR | --socket PATH) --lib PATH [--takeover] [--wait SECONDS] [--logical WxH]
                [--hz N] [--format bgra|rgbx] [--dataspace auto|unknown|srgb|p3|scrgb|scrgb-linear] [--no-projection] [--no-direct]
 ```
 
@@ -282,7 +285,7 @@ a helper that fails, the session goes on with a dark screen and the way back wor
 `oneios_return.sh` ends it after xnuhost (SIGTERM, one second, SIGKILL) before it restarts the composer and
 surfaceflinger; the watcher kills it before it starts the return; the cgroup kill gets it in any case.
 
-In the runtime package: `bin/oneios-display`, `bin/liboneios-display.so`, `lib/oneios-display.dex`.
+In the runtime package: `bin/oneios-display`, `bin/displayctl`, `bin/liboneios-display.so`, `lib/oneios-display.dex`.
 
 ## The phone test: `displayctl`
 
@@ -375,9 +378,10 @@ extended sRGB: components below 0 and above 1), white at 1.0, white at 2.0. What
   not measured yet.
 - **The snapshot (2026-11-22; row-read optimization 2026-11-24).** The helper's own copy of the picture (`Snapshot`,
   `src/xhd/snapshot.rs`, 18 MB at 1440x3120 and one hash per tile, made before the first post), which every post is
-  filled from. A direct frame is read into it when it comes (`Snapshot::update`): each scanline is viewed zero-copy in guest RAM when the row is contiguous (`row_view`), falling back to a full-row scratch copy (`row_into`) only across a segment boundary, then divided into tiles and hashed from that view/copy (zero-copy tiles re-hashed from the copied bytes). A changed
+  filled from. A direct frame is read into it when it comes (production `Snapshot::scan`; `update` is the
+  test-only entry): each scanline is viewed zero-copy in guest RAM when the row is contiguous (`row_view`), falling back to a full-row scratch copy (`row_into`) only across a segment boundary, then divided into tiles and hashed from that view/copy (zero-copy tiles re-hashed from the copied bytes; rows equal to the snapshot skip hashing). A changed
   tile is copied into the snapshot only when its hash differs. So the hash always says what the snapshot holds and a
-  failed partial row cannot publish mixed data. At 1440 pixels wide the helper now uses 24 tiles of 60 pixels each;
+  failed partial row cannot publish mixed data. At width >= 256 the helper now uses 24 tiles;
   small frames keep the original four-tile layout. This avoids repeated segment-table walks within each row and narrows
   the changed rectangle for localized updates. The change has not been measured on the S24 Ultra yet.
   Before the 2026-11-22 one-pass change, the hash read all 18 MB and then changed tiles were read a second time:
