@@ -1,22 +1,25 @@
 #!/bin/sh
 # Read-only host check for OneiOS porting (run on the phone as root beside One UI).
-# Exits 0 when model, device and SoC are one of the phones this tree has a record for; 2 otherwise.
+# Exits 0 when model, device and SoC are one of the phones this tree has a record for (Mi A3 also accepts an
+# empty or Trinket SoC when board=trinket); 2 on such a mismatch. A failing udmabuf read after "profile ok"
+# is not remapped to 2.
 # Prints the GPU, udmabuf and CPU facts a port needs; changes nothing.
 #   SM-S928* e3q  SM8650   Galaxy S24 Ultra (home)                       Adreno 750, KGSL
 #   SM-S938* pa3q SM8750   Galaxy S25 Ultra (docs/s25.md)                Adreno 830, KGSL
 #   SM-S931* pa1q SM8750   Galaxy S25 (docs/s25.md)                      Adreno 830, KGSL
 #   SM-S936* pa2q SM8750   Galaxy S25+ (docs/s25.md)                     Adreno 830, KGSL
 #   SM-S948* m3q  SM8850   Galaxy S26 Ultra (docs/s26.md)            Adreno 840, KGSL
-#   SM-S942*/SM-S941* m1q SM8850 Galaxy S26  (SC-51G/SCG36)             Adreno 840, KGSL
-#   SM-S947* m2q SM8850 Galaxy S26+ (Snapdragon; m2s s5e9965 Exynos)    Adreno 840, KGSL
+#   SM-S942*/SM-S941* m1q SM8850 Galaxy S26  (SC-51G/SCG36; m1s s5e9965 Exynos) Adreno 840, KGSL (Exynos: no KGSL node, 2D)
+#   SM-S947* m2q SM8850 Galaxy S26+ (Snapdragon; m2s s5e9965 Exynos)    Adreno 840, KGSL (Exynos: 2D, as above)
 #   SM-F741* b6q SM8650   Galaxy Z Flip6 (docs/flip6.md)                Adreno 750, KGSL
 #   SM-S911* dm1q SM8550   Galaxy S23 (docs/s23.md, issue #111)    Adreno 740, KGSL
 #   SM-S906* g0q  SM8450   Galaxy S22+ (docs/s22.md)                Adreno 730, KGSL (kernel 5.10, no udmabuf)
 #   SM-A566* a56x s5e8855  Galaxy A56 (docs/a56.md)                      Xclipse 540, amdgpu
 #   SM-A556* a55x s5e8845  Galaxy A55 (docs/a55.md)                      Xclipse 530, sgpu/amdgpu (2D)
-#   Mi A3    laurel_sprout SM6125/trinket Xiaomi Mi A3 (docs/laurel-sprout.md) Adreno 610, KGSL (4.14 often lacks udmabuf -> 2D)
+#   Mi A3    laurel_sprout SM6125/Trinket/trinket (or empty SoC, board=trinket) Xiaomi Mi A3 (docs/laurel-sprout.md)
+#                   Adreno 610, KGSL (4.14 often lacks udmabuf -> 2D)
 # Stand-in (host tests, scripts/port/test-verify-host.sh): VERIFY_HOST_GETPROP names the getprop to run,
-# VERIFY_HOST_ROOT is prefixed to every /sys and /dev path.
+# VERIFY_HOST_ROOT is prefixed to every /sys and /dev path read (the printed render-node paths stay /dev/dri/renderD128).
 
 set -eu
 
