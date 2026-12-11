@@ -1037,13 +1037,13 @@ Two pacing controls. The generic default is `done`; the Galaxy S23, S24 Ultra, S
   beat rejoins the tick's absolute 1/hz grid after a late fire (whole missed beats skipped, no notification burst)
   and is scheduled before the client notifications go out, so the intervals stay a constant 1/hz apart
   (kernel/patches/oneios-hosted/display/README.md, "The tick's grid").
-- `gpu-anim-hold-ms=N` (`0..=10000`, built-in default `0` = off; most host rows set one: 1200 on S24 Ultra/S23/S26 Ultra,
-  400 on S25/S26; also `ONEIOS_GPU_ANIM_HOLD_MS`): opt-in animation-window GPU
+- `gpu-anim-hold-ms=N` (`0..=10000`, built-in default `0` = off; most host rows set one: 1200 on S24 Ultra/S23/S26 Ultra/S26 Plus,
+  400 on base S25 and base S26 (S25 Ultra/Plus set none, so 0); also `ONEIOS_GPU_ANIM_HOLD_MS`): opt-in animation-window GPU
   residency floor wired to touch activity (`touch_activity`) and foreground app launches (`hint()` entering
   `Class::Front`). Holds `Level::Top` and the 120 Hz `8333 us` budget across the animation/launch window (e.g.
   `1500` ms) so spawn-fault stalls (`interval_us > 35 ms`) past the 500 ms touch hold do not double the budget to
   `16667 us` and step `Top -> Mid -> Governor` mid-animation; steps down normally once the window expires and clears
-  on `display_off` / `quiesce`.
+  on `display_off` / `quiesce`. A config gate also sets `gpu-frame-offload` on `SM-S938*` (S25 Ultra; `config.rs`), off elsewhere unless given.
 
 **2026-12-03 FPS-reality audit (`out/session-logs/2026-12-03-addon24446/xnuhost3.log`, runtime `0.1.58-perf0119`):**
 - `display-ack=send` was ignored by that older binary (`ignoring unknown key display-ack`), `sheng-vsync-grid=1` was
@@ -2104,7 +2104,7 @@ is a port, not a rebase. What is left for it: (1) an `Instance` over Turnip's `v
 purgeable states and functions written over the new API; (3) each of the 51 patches judged again (most mend code paths
 the new runtime does not have); (4) a phone boot of every Metal client (backboardd, SpringBoard, WebKit, the camera,
 the posters). Several days of work and boots; started as the rt port (next paragraph), built only with `METAL_RUNTIME=rt`.
-Since v0.1.38 the release default is rt (`release.sh` refuses legacy publication without `ONEIOS_ALLOW_LEGACY_METAL=1`);
+Since v0.1.50 the release default is rt (`release.sh` refuses legacy publication without `ONEIOS_ALLOW_LEGACY_METAL=1`);
 a manual `userland/metal/build.sh` still defaults to 624bab3, and the 20F66 line builds legacy because rt is refused there.
 
 **Upstream commits looked at for our faults** (named in the task, then `git log 624bab3..5d725aeec~1` of the old
