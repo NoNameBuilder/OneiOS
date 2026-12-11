@@ -8,26 +8,38 @@
 #             a made-up meminfo, the restart loop (exit 3 after 9 'TESTKERNEL: restart'), the last words (a
 #             SIGUSR1 from outside: its 'fatal signal' line, status 138), the task trim (task-trim-idle=1)
 #   bench     the trap path's costs (docs/booter.md 2.6a): the test kernel's benchmarks, then xnuhost's "perf:" report
-#   parallel  N threads of one task, one per vCPU (docs/booter.md 2.6b): the speed-up for 1, 2, 4 and 8 threads
+#   parallel  N threads of one task, one per vCPU (docs/booter.md 2.6b): the speed-up for 1, 2, 4, ... doubling
+#             up to the vCPU count (with the default 8 vCPUs: 1, 2, 4, 8)
 #   rpc       the Mach RPC round trip (docs/booter.md 2.6d), once per interrupt path (RPC_MODES)
-#   ab        two binaries compared: the bench and rpc boots of XNUHOST and XNUHOST_B in turn, AB_ROUNDS rounds, all
-#             pinned to the same cores, then each BENCH line's mean over the rounds for both and B's difference in %.
+#   all       expands to smoke check bench parallel rpc (ab excluded; any modes after all are discarded)
+#   ab        two binaries compared: the bench and rpc boots of XNUHOST and XNUHOST_B in turn, AB_ROUNDS rounds, on
+#             the same cores when PIN resolves (unpinned when it does not, see PIN below), then each BENCH line's
+#             mean over the rounds for both and B's difference in %.
 #             One run of each is not a comparison: a boot's numbers move 10-30% with the host cores it lands on (a
 #             hybrid PC's fast and slow cores) and the load; alternate rounds on the same cores move by about 3%.
 #               XNUHOST_B=FILE  the other binary (required: e.g. a build of another commit)
 #               AB_ROUNDS=N     rounds (default 4); logs in WORK/ab (A.N.txt, B.N.txt)
-#               PIN=CPUS        the host CPUs (taskset -c); for ab the default is one thread of each fastest core
-#                               (cpufreq's cpuinfo_max_freq within 10% of the top, the first of its siblings)
+#               PIN=CPUS        the host CPUs (taskset -c), prefixing the smoke/bench/parallel/rpc/ab boots but
+#                               not check (delegated; the sub-script re-resolves its runner and never reads PIN).
+#                               For ab with PIN empty the default is one thread of each fastest core (cpufreq's
+#                               cpuinfo_max_freq within 10% of the top, the first of its siblings); unreadable max
+#                               frequencies or missing topology widen that set, and an empty result pins nothing.
 # It builds, unless given: the static xnuhost (cargo, aarch64-linux-android, crt-static, target dir target/machine-static),
-# the test kernel (testkernel/build.sh) and its image (the loader crate's mkkernel: kernel.kc, os.img).
-#   XNUHOST=FILE   boot this binary instead (e.g. a Rust xnuhost of another commit)
-#   IMAGE=DIR      this test image (kernel.kc, os.img) instead of building one
-#   WORK=DIR       the data store, the logs and the built image (default runtime/target/machine-check)
-#   QEMU=FILE      another qemu-aarch64
+# the test kernel (testkernel/build.sh) and its image (the loader crate's mkkernel: kernel.kc, os.img). A smoke-only
+# run builds neither (it exits after the machine-smoke example); otherwise each missing piece is built on its own.
+#   XNUHOST=FILE   boot this binary instead (e.g. a Rust xnuhost of another commit; not validated here)
+#   IMAGE=DIR      this test image (kernel.kc, os.img) instead of building one (not validated here)
+#   WORK=DIR       the data store, the logs and the built image (default runtime/target/machine-check; persists
+#                  across runs: only data.img and this run's ab round files are removed)
+#   QEMU=FILE      another qemu-aarch64 (ignored on an arm64 Linux host; a non-executable value falls back to the
+#                  PATH qemu-aarch64, and with none the script prints "skipped" and exits 0 before building)
 #   BENCH_SCALE=N, BENCH_SET="--set spin-host=5 ..."      the bench's scale and xnuhost settings
 #   PAR_CPUS=8, PAR_SCALE=N, PAR_SET="--set cpu-pin=2"   the parallel test's vCPUs, scale, settings
 #   RPC_MODES="0 1 2", RPC_SCALE=N, RPC_SET=...          the rpc test's modes (0 ArmCpu's trapped GIC, 1 host calls,
 #                                                         2 one vCPU, no IPI: the floor), scale, settings
+# Timeouts and exits: smoke's 60 s failure exits the script; bench/parallel/rpc (120 s/300 s/120 s per mode) are
+# ||true-masked, so a matched FAIL line is printed but the script still exits 0; check enforces its own timeouts in
+# testkernel/check-arm64.sh. Usage errors, PIN without taskset, and ab without an executable XNUHOST_B exit 2.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 runtime=$(dirname "$here")
@@ -135,7 +147,7 @@ for what in "$@"; do
       for side in A B; do
         bin=$XNUHOST; [ $side = B ] && bin=$b
         echo "ab: round $i $side (load $(cut -d' ' -f1 /proc/loadavg))"
-        # PIN is set: the boots below run on the same cores
+        # With PIN set the boots below run on the same cores; empty PIN passes through and they run unpinned
         WORK=$work/ab/work XNUHOST=$bin IMAGE=$IMAGE PIN=$PIN sh "$0" bench rpc > "$work/ab/$side.$i.txt" 2>&1 || true
       done
       i=$((i + 1))
