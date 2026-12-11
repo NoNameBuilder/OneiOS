@@ -1,5 +1,7 @@
 #!/bin/sh
-# Stage OneiOS files on the phone over adb, as the OneOS fork's app would (docs/building.md, "Test cycle on the phone").
+# Stage OneiOS files on the phone over adb. The runtime verbs go through the fork app's root script
+# (oneios_root.sh begin/receive/finish, docs/building.md "Test cycle on the phone"); the image and sums verbs
+# are this script's own adb/su shell lines.
 #
 #   scripts/phone/stage.sh runtime DIR    DIR: an unpacked runtime package (runtime.json at its top). Goes through the
 #                                         fork's own root script (oneios_root.sh begin / receive / finish), so
@@ -8,17 +10,27 @@
 #                                         runtime.json's: to put back a backed-up stage whose files were replaced by
 #                                         hand (the phone's 0.1.6 of 2026-11-11). Modes still come from runtime.json.
 #   scripts/phone/stage.sh image DIR      DIR: some files of an image set, at their paths in the set (kernel.kc,
-#                                         kernel.kc.hashes, manifest.json, overlay/userland/xnuhost.conf ...). Each one
-#                                         replaces the staged file, and its lines in image.sha256 and image.ids are
-#                                         written again (the preflight checks both). The rest of image/ is untouched.
-#   scripts/phone/stage.sh sums           print the sha256 of the staged kernel.kc, kernel.kc.hashes, manifest.json,
-#                                         data.seed's line in image.sha256, xnuhost.conf and every runtime file
+#                                         kernel.kc.hashes, manifest.json, overlay/userland/xnuhost.conf ...). Non-conf
+#                                         files must already be staged; each replaces the staged file (0644, root:root)
+#                                         and rewrites its line in image.sha256/image.ids when that line exists. The
+#                                         conf paths (xnuhost.conf, overlay/userland/xnuhost.conf) may append a missing
+#                                         line. The rest of image/ is untouched, but files commit one by one, so a later
+#                                         failure leaves earlier files replaced.
+#   scripts/phone/stage.sh sums           print sha256 for image/kernel.kc, image/kernel.kc.hashes and
+#                                         image/manifest.json; then image/overlay/userland/xnuhost.conf and
+#                                         config/xnuhost.conf when present; then the recorded data.seed line from
+#                                         image.sha256; then runtime.conf and the recorded runtime.sha256 contents
+#                                         (runtime files are not re-hashed).
 #
-# Needs: adb with one phone, KernelSU root (su), the fork's stage at /data/local/tmp/oneios with bin/oneios_root.sh;
-# for runtime: oneios-tool (found or built as the build scripts do, ONEIOS_TOOL=PATH for another), sha256sum or shasum.
-# `oneios-tool phone stage` does the same (tools/oneios-tool/README.md "phone"); this script stays as its reference
-# until that has run on the phone.
-# Refuses while a session is open (session/xnuhost.pid names a live process). Changes nothing of One UI's.
+# Needs: adb reaching the phone (this script does not count devices or check a serial), any `su` that gives root,
+# the fork's stage at /data/local/tmp/oneios, and bin/oneios_root.sh for the runtime verbs. For the runtime verbs
+# only: oneios-tool found or built as the build scripts do (ONEIOS_TOOL=executable path, not a bare PATH name; an
+# auto-build needs cargo), and host sha256sum or shasum. The image and sums verbs use the phone's sha256sum.
+# Extra arguments after DIR are ignored. `oneios-tool phone stage` covers the same verbs with extra guards
+# (single-phone/root checks, sums refusing an open session, first image import); this script stays as the
+# reference adb lines. runtime and image refuse while a session is open (session/xnuhost.pid names a live
+# process whose cmdline contains xnuhost); sums does not check. Changes nothing of One UI's: writes stay under
+# the stage plus the fixed /data/local/tmp/oneios-stage-tmp folder (cleared on success, left behind on failure).
 set -eu
 STAGE=/data/local/tmp/oneios
 TMP=/data/local/tmp/oneios-stage-tmp
@@ -37,7 +49,7 @@ runtime|runtime-asis)
 	d=${2:?DIR}; [ -f "$d/runtime.json" ] || die "$d has no runtime.json"
 	ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 	. "$ROOT/scripts/lib/oneios-tool.sh"
-	oneios_tool "$ROOT" || die "runtime.json is read with oneios-tool (Rust): cargo build --release --manifest-path tools/oneios-tool/Cargo.toml"
+	oneios_tool "$ROOT" || die "runtime.json is read with oneios-tool (Rust): cargo build --release --manifest-path tools/oneios-tool/Cargo.toml --target-dir tools/oneios-tool/target"
 	open_check
 	adb shell "rm -rf $TMP" && adb push "$d" "$TMP" >/dev/null
 	# The root script's lines, from runtime.json (read with `oneios-tool json`: a Python block wrote the same lines
@@ -90,5 +102,5 @@ image)
 sums)
 	printf '%s\n' "cd $STAGE && sha256sum image/kernel.kc image/kernel.kc.hashes image/manifest.json && { [ ! -f image/overlay/userland/xnuhost.conf ] || sha256sum image/overlay/userland/xnuhost.conf; } && { [ ! -f config/xnuhost.conf ] || sha256sum config/xnuhost.conf; } && grep ' data.seed\$' image.sha256 && cat runtime.conf && cat runtime.sha256" | root
 	;;
-*) sed -n '2,15p' "$0"; exit 2 ;;
+*) sed -n '2,/^set -eu$/p' "$0" | sed '$d'; exit 2 ;;
 esac

@@ -979,9 +979,9 @@ upgrade preparation with a pre-upgrade Data store are separate checks.
 
 **Phone and app work goes through `oneios-tool`** (`phone`, `app`, `cycle`; `tools/oneios-tool/README.md` has every
 option). Use adb, the shell scripts or other tools directly only when the CLI fails or lacks the command, then say
-so and fix or extend the CLI. **The CLI has not run on the real phone yet** (written and tested against a stand-in
-phone on a box without one, 2026-11-12): until its first run there, the commands of "The same by hand" below are
-the ones that were run, and `scripts/phone/stage.sh` stays.
+so and fix or extend the CLI. Some phone commands (`status`, `stage runtime`, `stage image`, `sums`, `image-check`,
+`switch`, `log`) ran on the real phone on 2026-11-12; others are still stand-in-tested only.
+`scripts/phone/stage.sh` stays as the reference adb lines for the stage verbs.
 
 The app's checkout is the submodule `app/` (section 7): clone with `git clone --recurse-submodules`, and
 `git submodule update --init --remote app` brings it to the head of the fork's branch `oneios` before an `app` or `cycle`
