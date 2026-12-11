@@ -153,7 +153,8 @@ for no subcommand (`prelink` also for an unknown one) and 1 for wrong arguments,
   the first time, as in imagetool.py (it reads its arguments by position and its options by name).
 - `sym`: an address may be negative (`dsc.py`'s `int()` takes `-0x20`), so its words may start with a hyphen;
   clap then hands an option that follows a word over as a word, and `sym` reads it as the option it is.
-- `log`: every subcommand takes every option (one it has no use for is ignored).
+- `log`: the eleven report subcommands share one options struct (an option one has no use for is ignored);
+  `redact` and `bundle` take their own options.
 The help text is clap's now (`--help`); `image`'s old usage text is still what a wrong `image` command prints.
 
 **`--jobs N` and `--nice N` (2026-11-15), before the tool's name:** `oneios-tool --jobs 4 --nice 15 image apfs-copy ...`.
@@ -1093,7 +1094,7 @@ oneios-tool ioslog boots SOURCE                       # the boots: UUID, start, 
 oneios-tool ioslog checks SOURCE [--boot last|all|UUID] [--examples N]
 oneios-tool ioslog health [SOURCE] [--boot last|all|UUID] [--top N] [--detail] [--examples N] [-o FILE] [--stage DIR]
                                                       # hangs, watchdog kills, XPC timeouts, jetsam kills, crashes, stuck
-                                                      # idle demotions, encode failures, VirtualAudio's start: one line per kind ("health" below)
+                                                      # idle demotions, encode failures, sensors, VirtualAudio's start: one line per kind ("health" below)
 oneios-tool ioslog keyboard [SOURCE] [the same options as health]
                                                       # the keyboard's path: key taps by app, hangs, asset locks and
                                                       # queries, language models, keyboard layouts ("keyboard" below)
@@ -1152,7 +1153,7 @@ oneios-tool ioslog save SOURCE NAME.logarchive        # the copy the manual step
   ioslog-filters` use it. Test: `cargo test -p oneios-ioslog guest_clock` (the library's own resolver, a 19.2 MHz boot
   with three records, a 125/3 and a 1/1 boot).
 - Reading iOS's log of a phone boot needs no copy of `data.img`: `oneios-tool phone pull-log DIR` runs `ioslog show` on
-  the phone and pulls only the gzipped text (and writes the health and keyboard reports).
+  the phone and pulls only the gzipped text (and writes the health, keyboard and haptics reports).
 - Copying `data.img` from the phone is `oneios-tool phone pull-data OUT [--ioslog]` ("phone" below). Not there: an
   `Info.plist` in the saved archive (Apple's `log show --archive` wants one; Mandiant's tool does not).
 
@@ -2482,7 +2483,7 @@ on the phone**. `scripts/phone/stage.sh` stays until they have.
 
 ```sh
 oneios-tool phone install-ipa FILE.ipa --ios-udid UDID  # host ideviceinstaller from PATH; installs a signed, provisioned app on an already paired USB iOS device, not via ADB (docs/building.md)
-oneios-tool phone status                      # root, the host phone, the installed app, Treble standalone mode/slot/live xnuhost pid, the session, the boot screen's step, `oneios_root.sh status` (when staged; Treble log summary otherwise); a retained PID file alone is not live (read only)
+oneios-tool phone status                      # root, the host phone, the installed app, Treble standalone mode/slot/live xnuhost pid, the session, the boot screen's step, `oneios_root.sh status` (when staged; otherwise one stat line per log present: path, bytes, changed time); a retained PID file alone is not live (read only)
 oneios-tool phone stage runtime DIR           # an unpacked runtime package, through oneios_root.sh begin/receive/finish
                                               #   (finish's ten fields: runtime.json's kernel build_id, sha256, xnu last,
                                               #   or `none` each; the fork's script since 53abb04, fixed here 2026-11-21)
@@ -2608,14 +2609,14 @@ stand-in files and on the stand-in phone; **not run on the phone**.
 The rules of `docs/building.md` section 6 are in the tool (`crates/oneios-phone/src/adb.rs`):
 - **One phone only.** `--serial`, `ANDROID_SERIAL`, or the only phone attached; several attached is refused, and
   so is a phone adb lists as anything but `device`.
-- **Root first.** Every command asks `su -c 'id -u'` before anything else and says so when the answer is not 0
+- **Root first.** Every command that talks to the phone asks `su -c 'id -u'` before anything else and says so when the answer is not 0 (the exceptions never go through adb root at all: `install-ipa`, which drives the host's ideviceinstaller, `sparse-write`, a local file, and `procs --from`, which reads a saved log)
   (KernelSU's root does not survive a restart of the phone). Nothing is changed then. With no `su` on the phone but
   `adbd` itself running as root (`adb root`: LineageOS's rooted debugging, the Xiaomi Mi A3), a plain `id -u` of 0 is
   taken instead and the root scripts run as `sh -s` (`Adb::need_root`, `root_cmd`; 2026-11-30, used on the Mi A3 for
   `phone status`, `conf push`, `pull-log`).
 - **Named files only.** No command sends `find`, `ls -R`, `du` or any walk of a tree to the phone (a walk of
   sysfs or /proc panicked the phone's kernel on 2026-11-12). `stage image` lists the *local* folder.
-- **Nothing but status, return, log and the session's own commands runs beside a session.** A session is open when
+- **Nothing but status, return, log, `pull-log`, `conf show` and the session's own commands runs beside a session.** A session is open when
   `session/xnuhost.pid` names a live process that is still an xnuhost (stage.sh's test). `sums` refuses too, which
   stage.sh's does not: it reads the whole kernel collection.
 - **The session's own commands run only in a session** (`display-restart`, `touch`, `backlight`): without one they
@@ -2673,8 +2674,8 @@ What each does:
   runs `ioslog boots OUT`, `ioslog checks OUT` and `ioslog health OUT`: the health report with its details goes
   to `ioslog-health.txt` in OUT's folder, and its head and one line per kind are printed ("health" above). A step
   that fails ends the command with status 1 (`ioslog boots ended with status 1`; `ioslog health: REASON`), and the
-  copy stays. `phone log` itself reads the stage's log files only, never the Data store: `pull-data --ioslog` is
-  the `phone` command that reads it. "The copy that goes on" below has the design, the options and the test.
+  copy stays. `phone log` itself reads the stage's log files only, never the Data store: `pull-data --ioslog` and
+  `pull-log` (which reads the staged store on the phone) are the `phone` commands that read it. "The copy that goes on" below has the design, the options and the test.
 - `sparse-write OUT` is the copy without the phone, and the first port's `pull-data` by hand (one stream, no
   resume, no sums): `adb exec-out "su -c
   '/data/adb/ksu/bin/busybox gzip -1 -c /data/local/tmp/oneios/data/data.img'" | oneios-tool phone sparse-write
