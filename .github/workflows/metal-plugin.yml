@@ -2,7 +2,7 @@
 # stubs from its pinned SystemOS shared cache; other targets use Xcode SDK stubs and their committed hook maps. Apple
 # inputs stay in the job and are never uploaded. This is reusable by the runtime workflow and can also be run manually.
 #
-#   Actions -> metal-plugin -> Run workflow, target "iPhone18,2 24A446"
+#   Actions -> metal-plugin -> Run workflow, target "iPhone18,2 24B156"
 #
 # What it builds, and why the flags: docs/gpu.md section 7, userland/metal/build.sh. The bundle's
 # oneios-target must be the guest's (the image set's build id), or `oneios-tool image tweaks` will not
@@ -15,7 +15,7 @@ on:
         description: 'The guest to build for: "<product> <build>" (userland/metal/hooks/<product>-<build>.json)'
         required: false
         type: string
-        default: 'iPhone18,2 24A446'
+        default: 'iPhone18,2 24B156'
       artifact_name:
         description: 'The uploaded artifact name'
         required: false
@@ -27,7 +27,7 @@ on:
         description: 'The guest to build for: "<product> <build>" (userland/metal/hooks/<product>-<build>.json)'
         required: true
         type: string
-        default: 'iPhone18,2 24A446'
+        default: 'iPhone18,2 24B156'
       artifact_name:
         description: 'The uploaded artifact name'
         required: false
