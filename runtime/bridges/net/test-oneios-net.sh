@@ -1,8 +1,9 @@
 #!/bin/sh
-# The tap's script against a stand-in phone: a fake `ip` and `iptables` record every change, and a stand-in
-# /sys and /proc hold an interface. What it checks: `up` builds the address, forwarding, policy rules and NAT
-# from the tap's name and the uplink's ifindex; every rule delete names our selector, so netd's own rule at
-# priority 16000 (fwmark 0x10063/0x1ffff iif lo lookup local_network) is never touched; `down` removes only ours.
+# The tap's script against a stand-in phone: fake `ip`/`iptables` log every call (only the guest rule is kept
+# as state, in a file), and a stand-in /sys and /proc hold an interface. What it checks: `up` builds the
+# address, forwarding, policy rules and NAT from the tap's name and the uplink's ifindex; every rule delete it
+# checks names our selector. No foreign/netd rule (e.g. priority 16000) is seeded, so this test does not prove
+# such a rule survives; it proves the checked deletes name the 16010/16020 selectors.
 #   sh runtime/bridges/net/test-oneios-net.sh
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -29,13 +30,13 @@ echo rmnet0 > "$tmp/uplink"   # the default network the stand-in `ip route get` 
 {
   printf '%s\n' '#!/bin/sh'
   printf 'echo "iptables $*" >> %s\n' "$log"
-  printf '%s\n' 'case "$*" in *" -C "*) exit 1;; esac' # a fresh phone: no chain jump or rule yet
+  printf '%s\n' 'case "$*" in *" -C "*) exit 1;; esac' # stateless fake: -C always exits 1 (no iptables state is kept)
   printf '%s\n' 'exit 0'
 } > "$tmp/bin/iptables"
 chmod +x "$tmp/bin/ip" "$tmp/bin/iptables"
 
 run() {
-  PATH=$tmp/bin:$PATH ONEIOS_NET_SYS=$tmp/sys ONEIOS_NET_PROC=$tmp/proc sh "$script" "$@"
+  PATH=$tmp/bin:$PATH ONEIOS_NET_SYS=$tmp/sys ONEIOS_NET_PROC=$tmp/proc ONEIOS_NET_UPLINK= sh "$script" "$@"
 }
 check() { # DESCRIPTION PATTERN: the log has a line matching the pattern (grep -F: no regex metacharacters in the calls)
   if ! grep -qF -- "$2" "$log"; then
@@ -98,4 +99,4 @@ check "the forward jump removed" "iptables -w -D FORWARD -j oneios_fwd"
 check "the NAT jump removed" "iptables -w -t nat -D POSTROUTING -j oneios_fwd"
 [ ! -e "$tmp/rule" ] || { echo "FAIL: down left the guest rule"; exit 1; }
 
-echo "oneios-net: pass (up, follow and down; only our rules, never netd's 16000)"
+echo "oneios-net: pass (up, follow and down; deletes name our selectors)"
