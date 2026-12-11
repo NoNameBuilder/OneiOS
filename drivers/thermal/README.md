@@ -13,7 +13,7 @@ At start it asks the host (`OB_THERMAL_QUERY` on `OB_CH_THERMAL`), waits up to 1
 | `ThermalPressureLevel` | iOS's level: 0 nominal, 10 light, 20 moderate, 30 heavy, 40 trapping, 50 sleeping |
 | `ThermalPressureLevelName` | its name |
 | `ThermalReason` | `case`, `SoC`, `battery` (the readings that set it) |
-| `HostStep` | xnuhost's CPU step, 0-3 |
+| `HostStep` | xnuhost's CPU step (wire allows 0-3; the producer only emits 0, or `CAP_CRITICAL`=2 when thermal-cap opts in — default off forces 0) |
 | `Temperatures` | `Case`, `SoC`, `CPU`, `GPU`, `DDR`, `XO`, `Board`, `Battery` in hundredths of a degree C, each only when the phone has it |
 
 Each new state from the host updates them; a new level or step also logs a line and sends
@@ -24,7 +24,7 @@ ONEIOS THERMAL: on: OneiOSThermal published
 ONEIOS THERMAL: heavy (30) by case: case 44.3 C, SoC 61.0 C, battery 36.2 C; the host's CPU step 1
 ```
 
-Off: `oneios_thermal=0`, or a host that serves no thermal channel (`ONEIOS THERMAL: off: ...`, one line).
+Off: `oneios_thermal=0`, or a host that serves no thermal channel, or any setup failure (no memory, timeout\nwaiting for the first state, no nub, attach/make/start failure) — each prints one `ONEIOS THERMAL: off: ...` line.
 
 ## How iOS gets the level
 
