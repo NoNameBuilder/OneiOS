@@ -12,10 +12,11 @@ Scope (set by the owner at writing): one phone, the Galaxy S24 Ultra (SM8650, Ad
 locked bootloader, KernelSU 3.3.0 loaded late, SELinux enforcing). Target guest: iOS 27.0.1 userland of
 iPhone18,2. Main track: iOS 27 as a OneOS/OneLineage-style guest on the running One UI kernel. The
 Gunyah VM is a side note (section 8). The OnePlus phones and the native reboot-switch are dropped
-(section 9). (Today the tree carries a 15-row host table — S22…S26 families, A55/A56, Mi A3 —
-in `host_device.rs`, and an iOS 16.5 profile alongside iOS 27; file paths named below are as of
-2026-11-10 and most have since moved: `android/vphone-native` → `runtime/xnuhost`, probe scripts →
-`oneios-tool`, stage dir → `/data/local/tmp/oneios`.)
+(section 9). (Today the tree carries a 15-row host table — S22…S26 families, Flip6, A55/A56, Mi A3 —
+in `host_device.rs`, and an iOS 16.5 profile alongside iOS 27; file paths, script names, driver
+names and the M0 deliverables named below are as of 2026-11-10 and most have since moved:
+`android/vphone-native` → `runtime/xnuhost`, probe scripts still in `tools/probe/` (only pc-side
+helpers went to `oneios-tool`), stage dir → `/data/local/tmp/oneios/image`.)
 
 Marks: **[F]** fact from a source (link or path given). **[I]** inference of this plan, not demonstrated
 anywhere. **[U]** unknown until measured on the phone.
