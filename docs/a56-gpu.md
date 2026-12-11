@@ -281,12 +281,7 @@ the ABI names no BOs in a submission.
 **amdgpu winsys and screen (0004, 0005, 0007).** The amdgpu winsys on Darwin compares two GPU descriptors as equal only when
 they are the same descriptor (Darwin cannot compare file descriptions; it logged a warning for each screen).
 `oneios_radeonsi_screen_create` opens the GPU descriptor, parses Gallium's and radeonsi's option tables (as the pipe
-loader merges them), captures Mesa's `stderr` during `radeonsi_screen_create` (a non-blocking pipe under the screen
-lock whose write end is swapped in as the `stderr` `FILE*` for the call and `fclose`d after it — never `dup2`, which
-backboardd's sandbox profile's `syscall-unix` mask denies and kills the process for, syscall 90, A55 2026-12-08 —
-re-emitting the text to `stderr`, forwarding every non-vdrm line to `os_log`/`mesa_log`, and populating `why` with the
-most specific `amdgpu:`/`radeonsi:` line if creation fails), and closes its descriptor (the winsys keeps a duplicate);
-NULL with the reason in `why`, from `vdrm_darwin_last_error()` or the captured Mesa `stderr`. Patch `0007` adds Samsung
+loader merges them), captures Mesa's `stderr` during `radeonsi_screen_create` **only in the `#ifndef HAVE_VDRM_DARWIN` (Linux host-test) build** (a non-blocking pipe `dup2`d onto fd 2 under the screen lock, restored after the call, the text re-emitted to `stderr` with every non-vdrm line forwarded to `os_log`/`mesa_log` and `why` populated with the most specific `amdgpu:`/`radeonsi:` line if creation fails; the Darwin build never captures — backboardd's sandbox `syscall-unix` mask denies `dup2`, syscall 90, which killed the A55's 2026-12-08 boot — so on Darwin `why` comes from `vdrm_darwin_last_error()` when set, else the generic 'screen initialization failed'), and closes its descriptor (the winsys keeps a duplicate); NULL with the reason in `why`. Patch `0007` adds Samsung
 Xclipse 540 (`FAMILY_XCLIPSE = 0x93`, DRM 3.49 over virtio, custom GFX 11.x/10.x minors, addrlib, non-fatal FW queries,
 `AMDGPU_INFO_MEMORY` fallback, and zero-cache/CU/attribute-ring guards). On Linux the
 same file opens the first `virtio_gpu` render node instead (for the host build). The library's sources and exported
@@ -339,7 +334,7 @@ texture: 64x64 RGBA8 of 0xff0e1a56 read back`, and `PASS: 0 failed`. iOS's log (
 `vdrm-darwin: connected: IOAcceleratorES open type 0x4149, tunnel selector N, ABI 1, capset 6 context type 2 (drm 3.N),
 context N, shmem handle N (16 KiB, responses at N), guest-allocated BOs` from every process that opens the GPU, and
 `oneios-radeonsi: screen "..." (AMD, ...), N MiB of memory, compute 1` for every screen; a failure gives
-`vdrm-darwin: <why>` or `oneios-radeonsi: radeonsi: no screen: <why>`. xnuhost's side of the same submit is section 2's.
+`vdrm-darwin: <why>` or `oneios-radeonsi: radeonsi: <vdrm error | screen initialization failed>`. xnuhost's side of the same submit is section 2's.
 
 **What the other stages must match:** the kernel's user client answers GETPARAM `CREATE_GUEST_HANDLE` = 1 (or nothing
 connects), GET_CAPS of capset 6 with context type 2 and `virgl_renderer_capset_drm` as Mesa cecc0e9 lays it out
@@ -605,7 +600,7 @@ GLEngine's table, our `gldChoosePixelFormat` refuses, EAGLContexts are nil.
   it, the `oneios-gpu-amd-cpu` processes (backboardd, SpringBoard, ...) still have the four Metal keys hidden but see
   `IOGLESBundleName`. Without `oneios-gpu-amd=1` nothing changes.
 - xnuhost: when it picks the amdgpu renderer (section 2) and the same gpuaddon carries
-  `addons/OneiOSRadeonGL.bundle/OneiOSRadeonGL` with a matching `oneios-target`, it adds `oneios-gpu-amd-gl=1`. Then it
+  `addons/OneiOSRadeonGL.bundle/OneiOSRadeonGL` with a matching `oneios-target`, it adds `oneios-gpu-amd-gl=1` **only when the kernel reads that switch** (`kernel_knows_gl`; a kernel that does not gets the `gpu: OpenGL ES: the kernel does not read oneios-gpu-amd-gl ...: Metal alone, CPU composition, the CoreImage fixup kept` log and no word). Then it
   leaves out the CoreImage text fixup of docs/gpu.md 5.2, because our bundle answers CoreImage's EAGLContext. The fixup
   goes only when xnuhost found the bundle itself **and** the boot arguments' first `oneios-gpu-amd-gl=` word is `=1`
   (`config::ios16_gl_driver`). A hand-written `=1` without the bundle keeps the fixup. `boot-args=...
@@ -779,8 +774,7 @@ sibling class:
 
 Its properties:
 - `MetalPluginName` `OneiOSRadeonMetal` and `MetalPluginClassName` `OneiOSRadeonMetalDevice` (K3);
-- `IOGLESBundleName` `AppleMetalGLRenderer`, as before (OpenGL ES on the process's Metal device; Jesvi-iOS names the
-  same one on 20F66);
+- `IOGLESBundleName` `OneiOSRadeonGL` when the accelerator kind is RADEON and `oneios-gpu-amd-gl>0`, else the stock `AppleMetalGLRenderer` (section 4a);
 - `NativeSandboxGrantProcess`: the client list, as before;
 - `OneiOSDrmContext` `"amdgpu"`, new, for the plug-in and for ioreg.
 
@@ -864,7 +858,7 @@ In `kern_descrip.c`, 0031's dyld lines also name `OneiOSRadeon*` files.
   `kernel.kc` `f090804d...`: audit 0 failures. The same on `release-kernel-a56` (branch `a56gpu/release-kernel-a56`):
   `...-f8def7dad866`, prelink audit 0 failures, never uploaded: superseded by the release kernel
   `xnu-12377.121.6-ios-27.0.1-24A446-181d8bf2d60a` (`release-kernel-a56` 0888d97: 0108 and 0109 on 16bd44f9d737's
-  branch; pinned in `kernel/release-kernel.txt`, docs/releases.md), the one A56 kernel with this stage in it. 0108 also applies on `release-kernel-a56`'s series
+  branch; pinned in `kernel/release-kernel.txt` then — the pin has since moved to `0fe44627f0ba` — docs/releases.md), the one A56 kernel with this stage in it then. 0108 also applies on `release-kernel-a56`'s series
   (to 0092 and 0102-0107: `git apply` of all 183 patches in order on a scratch tree).
 - **Not done:** any boot. There is no A56 here and no qemu boot (qemu has no 3D: none of these lines would show).
   The plug-in, Mesa and the host renderer are the other stages.
@@ -914,7 +908,7 @@ The safe refusals:
   `oneios-metal-profile=N` changes the feature profile (default 1). A process without a device keeps today's road.
 - OpenGL ES (section 4a): xnuhost adds `oneios-gpu-amd-gl=1` when the gpuaddon carries `OneiOSRadeonGL.bundle` **and the
   kernel reads that switch** (its kernel.kc names `oneios-gpu-amd-gl`: the A56 kernel `5966e71ce2aa` on; an older one, as
-  the pinned `181d8bf2d60a`, gives `gpu: OpenGL ES: the kernel does not read oneios-gpu-amd-gl ...: Metal alone, CPU
+  the then-pinned `181d8bf2d60a` (the pin in `kernel/release-kernel.txt` has since moved to `0fe44627f0ba`), gives `gpu: OpenGL ES: the kernel does not read oneios-gpu-amd-gl ...: Metal alone, CPU
   composition, the CoreImage fixup kept`, since on it SpringBoard would find no GL driver with the fixup left out);
   `boot-args=... oneios-gpu-amd-gl=0` in `xnuhost.conf` keeps the GL bundle unnamed (CPU composition, and the CoreImage
   fixup of docs/gpu.md 5.2 back). In iOS, `OneiOSRadeonGL.bundle/off` closes the gate in every process,
@@ -1058,11 +1052,11 @@ exposed why guest `radeonsi` screen creation failed:
 3. **Kernel 3.49 / `sgpu` query & field guards (`0007-amdgpu-xclipse540.patch`, `gpu3d_amdgpu.rs`):** made
    `AMDGPU_INFO_FW_VERSION` (`ME`/`MEC`/`PFP`, unused on GFX11) non-fatal on virtio `< 3.54` or `FAMILY_XCLIPSE`; added
    `AMDGPU_INFO_MEMORY` -> `AMDGPU_INFO_VRAM_GTT` fallback in both `gpu3d_amdgpu.rs` and `ac_gpu_info.c`; guarded zero
-   `gl2c_cache_size`/`mall_size`/`num_shader_engines`/`cu_bitmap` so `l2_cache_size`, `num_cu`, and GFX11
+   `gl2c_cache_size`/`num_shader_engines`/`cu_bitmap` (`mall_size` is named only in the patch header — no guard hunk) so `l2_cache_size`, `num_cu`, and GFX11
    `attribute_ring_size_per_se` never divide by zero or allocate a 0-byte `attribute_pos_prim_ring`. Updated
    `gpu3d_amdgpu.rs` to report `Samsung Xclipse 540 (73a0)` for `FAMILY_XCLIPSE` and log `ext_rev` and `gfx M.N` on
    probe.
-4. **Lasting `stderr` diagnostic capture (`0005-oneios-radeonsi-screen.patch`, `air_metal.c`, `gl_core.c`):**
+4. **Lasting `stderr` diagnostic capture (`0005-oneios-radeonsi-screen.patch`; `air_metal.c`/`gl_core.c` only pass `why` through — no capture there):**
    `oneios_radeonsi_screen_create` captures Mesa's `stderr` during `radeonsi_screen_create` (the capture is in the
    `#ifndef HAVE_VDRM_DARWIN` build only — the Linux host-test path — and dup2s a non-blocking pipe onto fd 2,
    then re-emits the text to `stderr` and forwards every non-vdrm line to `os_log`/`mesa_log`. On the Darwin build
@@ -1079,7 +1073,7 @@ exposed why guest `radeonsi` screen creation failed:
 - `userland/metal-amd/host-test.sh`: `patches` (`0001`–`0007`, `5001`–`5002`), `linux`, `vdrm` (51/51), and `screen`
   (`tests/radeonsi_screen_test.c`: full Mesa `radeonsi` + `amdgpu_winsys` + `addrlib` + ACO screen & context creation
   over Darwin `vdrm` with exact A56 `SM-A566E` values for GFX 11.0 + 0 SDMA + zero cache + FW/MEMORY fallback, GFX 11.4 +
-  2 SEs, plus DRM 3.40 and unknown family 999 failures proving `stderr` capture into `why` and `os_log`).
+  2 SEs, plus DRM 3.40 and unknown family 999 failures asserting the Darwin `why` ('radeonsi: screen initialization failed', also in `os_log`); the Linux-only `stderr` capture is excluded under `HAVE_VDRM_DARWIN`).
 
 **Expected proof lines on the next A56 boot:**
 - `xnuhost.log`: `gpu: amdgpu on /dev/dri/renderD128: amdgpu 3.49.0, device 0x73a0 rev 0x00 ext_rev 0x.. family 147, gfx 11.N, ...`
@@ -1088,5 +1082,5 @@ exposed why guest `radeonsi` screen creation failed:
 
 **Separate issue noted in Issue #98 logs (outside GPU files):** `xnuhost.log` also logged `wifi: no room in the boot
 arguments for owner-hide-vmm=wifip2pd` and `camera: no room in the boot arguments for owner-hide-vmm=cameracaptured`
-because the A56's combined boot arguments hit XNU's `BOOT_LINE_LENGTH` limit (550 bytes); that lives in `runtime/xnuhost`
+because the A56's combined boot arguments hit XNU's `BOOT_LINE_LENGTH` limit (1024 bytes on that kernel; the hosted kernel takes 4096 since 0130); that lives in `runtime/xnuhost`
 boot-arg assembly and is tracked separately from the GPU fixes above.
