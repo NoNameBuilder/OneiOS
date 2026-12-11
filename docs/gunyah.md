@@ -37,7 +37,7 @@ translation:
 
 - iOS syscalls, Mach traps, and page faults stay inside guest EL1/EL0 hardware exception paths — no seccomp trap relay,
   no per-iOS-task Linux process, and no `XNU_HOSTED` pmap/userfaultfd layer.
-- The crosvm runner plan emits only `--block` (x4), a conditional `--gpu backend=virglrenderer,...` and the virtio-console serial in the current code (`runtime/gunyah/src/crosvm.rs`); no input/snd/net/media args yet. Hardware bridges use **Project Treble** interfaces (`hw-backend=auto|treble`).
+- The crosvm runner plan emits `--hypervisor`, `--mem`, `--cpus`, `--socket`, the virtio-console serial, `--block` (x4), a conditional `--gpu backend=virglrenderer,...`, optional `--device-tree-overlay`/`--params`, and the kernel positional (`runtime/gunyah/src/crosvm.rs`); no input/snd/net/media args yet. Hardware bridges use **Project Treble** interfaces (`hw-backend=auto|treble`).
 
 | Path | Target devices | Kernel build | Hypervisor / runner | Host HAL bridge | `vm-backend` | Status |
 |---|---|---|---|---|---|---|
@@ -177,11 +177,11 @@ All VM backend switches are registered in [runtime/switches/src/lib.rs](../runti
 
 | Key | Values | Default | Meaning | Phone |
 |---|---|---|---|---|
-| `vm-backend` | `xnuhost\|auto\|kvm\|gunyah` | `xnuhost` | `xnuhost`: hosted XNU process (default, required on locked S24 Ultra). `kvm`: primary native-EL1 VM path on unlocked Android phones via `/dev/kvm` + Project Treble (no Gunyah needed). `gunyah`: Qualcomm/Samsung unlocked workaround via `/dev/gunyah`. `auto`: probe `/dev/kvm` then `/dev/gunyah`, falling back to `xnuhost`. | Host-tested only (not booted) |
-| `gunyah-mem-mib` | `0..=65536` | `0` | Guest RAM in MiB for the VM runner (`0` = auto-sized minus `ram-session-reserve`; bounded by available 2 MiB hugepages on Gunyah). | Host-tested only (not booted) |
+| `vm-backend` | `xnuhost\|auto\|kvm\|gunyah` | `xnuhost` | `xnuhost`: hosted XNU process (default, required on locked S24 Ultra). `kvm`: primary native-EL1 VM path on unlocked Android phones via `/dev/kvm` + Project Treble (no Gunyah needed). `gunyah`: Qualcomm/Samsung unlocked workaround via `/dev/gunyah`. `auto`: probe `/dev/kvm` then `/dev/gunyah`; if neither is usable the runner refuses and directs to `xnuhost` (it does not launch it). The `oneios-gunyah` binary's own built-in default is `auto`. | Host-tested only (not booted) |
+| `gunyah-mem-mib` | `0..=65536` in xnuhost (the runner accepts `auto`/`0` or an explicit `512..=32768`) | `0` | Guest RAM in MiB for the VM runner (`0`/`auto` = auto-sized: 2 MiB hugepage budget minus `ram-session-reserve`, also capped by MemAvailable and 12288 MiB). | Host-tested only (not booted) |
 | `gunyah-vcpus` | `0..=8` | `0` | Guest vCPU count for the VM runner (`0` = auto from host CPU topology). | Host-tested only (not booted) |
 | `gunyah-crosvm` | path (< 512 bytes) | `""` (empty) | Optional explicit path to the `crosvm` binary; empty auto-discovers. | Host-tested only (not booted) |
-| `gunyah-force` | `0\|1` (`flag`: also `no/yes/false/true`) | `0` | `1`: bypass host probe safety gates for experimental unlocked-kernel testing (may panic or reset a locked device). `0`: respect probe verdict. | Host-tested only (not booted) |
+| `gunyah-force` | `0\|1` (`flag`: also `no/yes/false/true`) | `0` | `1`: bypass only the Unavailable/NeedsModules/LowHugepages Gunyah verdicts (locked-firmware bypass additionally needs a dry run: `force && dry_run`); experimental unlocked-kernel testing only (may panic or reset a locked device). `0`: respect probe verdict. xnuhost spellings `1/yes/true`, `0/no/false`; the runner also accepts `on`/`off`. | Host-tested only (not booted) |
 
 Example fragment in `<stage>/config/xnuhost.conf` (or `overlay/userland/xnuhost.conf` written by `oneios-tool build image --vm-backend`):
 
@@ -223,12 +223,12 @@ oneios-gunyah --set vm-backend=kvm --image DIR --dry-run
 See [building.md](building.md) section 4 for toolchain prerequisites (NDK 28.2, `aarch64-linux-android`):
 
 ```sh
-# Full runtime build including static bin/oneios-gunyah (requires runtime/gunyah/Cargo.toml)
+# Full runtime build: bin/oneios-gunyah is auto-included with no flag while runtime/gunyah/Cargo.toml is present (it is at HEAD)
+runtime/build.sh out/stage
+# --with-gunyah / WITH_GUNYAH=1 only make a missing Cargo.toml fatal (exit 1); they do not gate inclusion:
 runtime/build.sh --with-gunyah out/stage
-# Equivalent environment toggle:
-WITH_GUNYAH=1 runtime/build.sh out/stage
 
-# Build only static bin/oneios-gunyah (no external/virglrenderer required; default output out/gunyah)
+# Build only static bin/oneios-gunyah (no external/virglrenderer required; default output out/gunyah, or $GUNYAH_STAGE for the bare verb)
 runtime/build.sh gunyah
 runtime/build.sh gunyah out/stage-gunyah
 ```
@@ -242,7 +242,7 @@ clearly with exit 1.
 See [releases.md](releases.md) for manifest and verification rules:
 
 ```sh
-# Standard package (no gunyah_runner field when bin/oneios-gunyah is absent)
+# Standard package (no gunyah_runner field only when bin/oneios-gunyah is absent; the default runtime build auto-stages it while runtime/gunyah/Cargo.toml is present, so a standard package then carries it even without --with-gunyah)
 oneios-tool build package 0.1.0-dev
 
 # Package requiring bin/oneios-gunyah (fails if not staged; records "gunyah_runner": "bin/oneios-gunyah")
