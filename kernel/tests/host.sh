@@ -92,8 +92,8 @@ else
 fi
 # Hosted 0118's FairPlayIOKit bridge (kernel/patches/oneios-hosted/fairplay): the archive is in the build list and
 # the defconfig's force-load order; the patch wires oneios_fairplay_start into oneios_board_late_start; the start
-# gate is checked before the service is allocated; the boot default is off (an S24 Ultra default is not flipped
-# without a booted A/B comparison).
+# gate is checked before the service is allocated; the boot default is on in this branch (`oneios-fairplay=0`
+# disables; not published as a release default before its S24 Ultra A/B boot).
 fairplay=kernel/patches/oneios-hosted/fairplay/OneiOSFairPlay.cpp
 p0118=kernel/patches/oneios-hosted/0118-fairplayiokit.patch
 grep -q 'for name in storage board aes keystore fairplay net' kernel/build-hosted.sh ||

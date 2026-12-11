@@ -8,7 +8,7 @@ host-call ABI (`runtime/xnuhost/include/xnuhost/hostcall.h`). Date: 2026-11-10.
 corecrypto's start-up self-test, no user-mode code path had run, and nothing had run on the phone; the sections below
 record how far it later got. Details below.
 
-The archives of this layer (the disks, software AES, the key store, the Wi-Fi, HID, audio, the GPU, the display) are
+The archives of this layer (the disks, board, software AES, the key store, FairPlay, the network stack, HID, audio, codec, baseband, the GPU, the display — 12 in `hosted_build.rs`'s `ARCHIVES`) are
 each built by `oneios-tool kernel gen NAME` (`tools/oneios-tool/crates/oneios-kernel`, one module per archive), which
 `kernel/build-hosted.sh` adds to the board's archives. Until 2026-11-13 these were Python scripts in the archives'
 folders (`NAME/build-oneios-NAME.py`); where a comment in a source or a patch here still names one, it means the
@@ -527,7 +527,7 @@ Landed (commit `bbe3bcc`): `kernel_map` / `kernel_unmap` with `xh_info.kva_base/
 `vm.max_map_count`; PSCI `CPU_ON` entry with x1 = vector, x2 = the vCPU's `struct xh_cpu *`; the rule that an upcall
 which migrated its thread ends with `frame_resume` on the current vCPU, and that host calls are made masked.
 
-Open (all four answered by xnuhost `9bb0dca` and `242ee8f`; see the 0003 section below):
+Answered (the four below were answered by xnuhost `9bb0dca` and `242ee8f`; see the 0003 section below):
 
 1. `mmio_emulate(cpu, frame, phys)`: emulate the load or store at `frame->pc` against a device address, for
    device pages IOKit maps at kernel addresses (not through `ml_io_map`).
@@ -909,7 +909,8 @@ decision, 2026-11-12: no pressure feedback, no cache cap, no change to XNU's fre
   phone's): `ram_discard` of one 16 KiB page 5.2 us, of 1 MiB in one run 90 us (1.4 us a page); zero-filling a 16 KiB
   page that was given back 11.7 us against 6.0 us resident (the host's first touch of each 4 KiB part): +5.7 us per
   16 KiB, about 0.36 ms per MiB used again, paid only for pages given back and reused (never for pages cycling
-  through keep). With the order change the boots were faster, not slower (above). So the default is on.
+  through keep). With the order change the boots were faster, not slower (above). So the default was on — since
+  superseded by opt-in below (0058/0066, `ram-giveback=0` default).
 - **Not run on the phone.** Risks: a host with shmem huge pages for the memfd (`shmem_enabled` `always`/`within_size`,
   or a per-size mTHP setting) may split or merely zero a punched range instead of freeing it (this PC: `advise`; the
   phone's: unknown, read `/sys/kernel/mm/transparent_hugepage/shmem_enabled`); a page XNU frees while the GPU's
@@ -2833,7 +2834,7 @@ Host-tested (`kernel/tests/host.sh`, `.github/scripts/check-invariants.sh`), bui
 
 ## 0118-fairplayiokit.patch + fairplay/ (2026-12-03)
 
-The opt-in **FairPlayIOKit bridge** (docs/userland.md 4a "App Store and FairPlay"; folder README has the details).
+The **FairPlayIOKit bridge** (default on in this branch — `oneios-fairplay=0` disables; docs/userland.md 4a "App Store and FairPlay"; folder README has the details).
 The real kext `com.apple.driver.FairPlayIOKit` is FORCE_OUT (obfuscated computed tables); without a
 service of that name fairplayd's IOKit channel had nothing to connect to, and droidvm saw its services hang
 `lockdownd` and the apps behind it. The archive of `fairplay/` (`oneios-tool kernel gen fairplay`,
