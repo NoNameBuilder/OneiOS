@@ -135,7 +135,7 @@ to One UI alongside frame pacing. Both changes reduce host work per operation, n
 ## Medium-use acceptance target: SoC, not case
 
 Target 30–40 °C on the **SoC** sensor during medium use, at native 1440x3120 on the 120 Hz DRM
-path (a test condition; the S24 Ultra default display remains SHM), with at least 100 presented frames per second during active scrolling after warm-up. This is
+path (a test condition; the S24 Ultra takeover profile defaults to DRM, generic default stays SHM), with at least 100 presented frames per second during active scrolling after warm-up. This is
 a validation goal, not a throttle point, a forecast, or a reason to change the thermal safeguards.
 The earlier SM-S928B capture reached a sampled 97.3 °C SoC and 53.2 °C case, and peaked at 101.8
 presented FPS in a roughly 10-second window. It does not establish sustained FPS. The owner's 33 °C
