@@ -28,8 +28,9 @@ cd runtime && cargo test -p oneios-display   # host: the socket protocol, the fi
 `oneios-tool build runtime STAGE` builds the same display artifacts and strips the three ELF files into the stage. Needs an Android NDK
 (`NDK`, `ANDROID_NDK_ROOT` or `ANDROID_NDK_HOME`; without one the default path is NDK 28.2.13676358, and the hard gate is the
 NDK's API 30 clang), rustup's
-`aarch64-linux-android` target, a JDK (`javac`) and `d8` from the Android SDK's build-tools (`ANDROID_SDK_ROOT`,
-`ANDROID_HOME`, or the SDK the NDK is in). No `android.jar`: the Java source reaches the framework by reflection only.
+`aarch64-linux-android` target, a JDK (`javac`; `JDK` names its home) and `d8` from the Android SDK's build-tools
+(`ANDROID_SDK_ROOT`, `ANDROID_HOME`, the SDK the NDK is in, or finally `PATH`). No `android.jar`: the Java source
+reaches the framework by reflection only.
 The Rust builder links the library with `cargo rustc --release --locked --target aarch64-linux-android --jobs N -p oneios-display
 --lib --features jni --crate-type cdylib -- -C link-arg=-Wl,-z,defs -C link-arg=-Wl,-soname,liboneios-display.so`
 (`-z defs`: a symbol that none of its libraries has fails the link; the dataspace calls are libnativewindow's),
@@ -219,7 +220,7 @@ hello, 4 the layer's buffers failed, 5 an exception (the framework's classes cha
 It grabs no input device, uses no realtime thread, writes nothing under `/sys/power`, and changes nothing that
 outlives surfaceflinger.
 
-## Write-only buffers: `display-present=ahb` (2026-11-25, not booted)
+## Write-only buffers: `display-present=ahb` (2026-11-25; parent-route child surface since 2026-11-30)
 
 Ported from YumikoHayamato/OneiOS `cdb297bbf` (the S25 Ultra fork of this repository, CREDITS.md; their C in
 `jni.c`, rewritten here in Rust: `src/xhd/present.rs`, the NDK half in `src/jni.rs`). The window path's buffers are the
@@ -281,7 +282,8 @@ The OneOS fork (`oneios` branch) starts it from `oneios_switch.sh` once xnuhost 
 preflight hashed: `runtime/bin/oneios-display --session <stage>/session --takeover --wait 60`, in a session of
 its own, in the cgroup `oneios_session`, pid in `control/display.pid`, output in `control/display.log` (the
 guest cannot write `control/`). It is not needed for the session to run: with a runtime that has no helper, or
-a helper that fails, the session goes on with a dark screen and the way back works as before.
+a helper that fails, the session goes on with a dark screen and the way back works as before. In a takeover
+with `display=drm` the switch does not start the helper at all (xnuhost is the DRM master then).
 `oneios_return.sh` ends it after xnuhost (SIGTERM, one second, SIGKILL) before it restarts the composer and
 surfaceflinger; the watcher kills it before it starts the return; the cgroup kill gets it in any case.
 
@@ -448,9 +450,10 @@ same pid file. Tested against the stand-in phone only (`tools/oneios-tool/tests/
 the phone yet.
 
 To get the picture back by hand during a session (as root on the phone, the switch script's own command):
-`busybox setsid /data/local/tmp/oneios/runtime/bin/oneios-display --session /data/local/tmp/oneios/session --takeover --wait 60 >> /data/local/tmp/oneios/control/display.log 2>&1 & echo $! >> /data/local/tmp/oneios/control/display.pid`
-(the pid appended to `control/display.pid`: the fork's boot-screen hand-off and the return find the helper by it; without it the
-OneOS boot screen stays up under the helper's layer, as on 2026-11-13, and shows when the helper ends.)
+`busybox setsid /data/local/tmp/oneios/runtime/bin/oneios-display --session /data/local/tmp/oneios/session --takeover --wait 60 >> /data/local/tmp/oneios/control/display.log 2>&1 & echo $! > /data/local/tmp/oneios/control/display.pid`
+(as the switch writes it: the pid overwrites `control/display.pid`, by which the fork's boot-screen hand-off and the
+return find the helper; without it the OneOS boot screen stays up under the helper's layer, as on 2026-11-13, and shows
+when the helper ends. The switch also sets the helper's OOM score 0 and its cgroup; the return needs neither.)
 
 **The OneOS boot screen and this layer (2026-11-14, read in the fork 3876dd5) [F, I].** The fork's renderer
 (`OneOSBootStatus`, `control/bootui/renderer.log`) puts its layer at z 2,000,000,000; this helper's is at

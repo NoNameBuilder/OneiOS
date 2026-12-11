@@ -4,8 +4,9 @@
 //!
 //! ANativeWindow_setBuffersDataSpace and _get are API 28 and libnativewindow's (linked below: libandroid does not have
 //! them; without it the library links but app_process cannot load it, the 2026-11-14 phone session: "cannot locate
-//! symbol ANativeWindow_getBuffersDataSpace"); the library is built for 30, so they are there. build.rs links the
-//! cdylib with -z defs, so a symbol no named library has is a link error here, not on the phone.
+//! symbol ANativeWindow_getBuffersDataSpace"); the library is built for 30, so they are there. The builder
+//! links the cdylib with -Wl,-z,defs (build_runtime.rs), so a symbol no named library has is a link error here, not
+//! on the phone.
 use crate::sys;
 use crate::xhd::{self, run, Direct, Frame, DATASPACE_UNKNOWN, PANEL_DIRECT};
 use std::ffi::{c_char, c_void, CStr};

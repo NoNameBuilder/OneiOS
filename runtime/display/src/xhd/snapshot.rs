@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 //! The helper's own copy of the guest's frame (B,G,R,X), and the hash of each tile: the picture the layer is to show,
-//! which every post fills its buffer from. [`Snapshot::update`] reads each guest row once into `row`, hashes the
-//! tiles from that stable copy, and copies a tile into `pixels` only when its hash differs. The hash therefore always
-//! describes the bytes copied into the snapshot. Wide frames use up to 24 horizontal tiles (60 pixels at the S24
+//! which every post fills its buffer from. [`Snapshot::update`] scans each guest row in place (a zero-copy
+//! `row_view` of guest RAM, with the `row` scratch only when a row crosses a non-contiguous segment boundary),
+//! hashes the tiles from that view, and copies a tile into `pixels` only when its hash differs; on the zero-copy
+//! path the copied bytes are re-hashed, so the stored hash always describes the bytes in the snapshot even if the
+//! guest mutated the tile mid-copy. Wide frames use up to 24 horizontal tiles (60 pixels at the S24
 //! Ultra's 1440-pixel width); small frames keep the original four-tile layout. A tile's hash covers B,G,R, not X.
 //! `full`: every pixel is the newest picture's (the first update or put of the whole frame makes it so).
 use super::direct::Direct;
