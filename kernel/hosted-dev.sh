@@ -1,17 +1,23 @@
 #!/bin/bash
 # Work on the hosted machine layer in place, without a full rebuild per change.
-#   kernel/hosted-dev.sh base     once after a full kernel/build-hosted.sh: record the tree without the hosted patch
-#   kernel/hosted-dev.sh build    incremental build of the work tree as edited -> out/kernel/current-hosted/xnu.macho
-#   kernel/hosted-dev.sh patch    write kernel/patches/oneios-hosted/0001-hosted-machine-layer.patch from the work tree
-#                                 (and tell the build that the tree already has it, so the next build stays incremental)
-# The work tree is out/kernel-hosted/unixnu/oneios/<profile>/oneios_hosted/tree/.cache/xnu-work. A full
-# kernel/build-hosted.sh from the committed patch is the check that the patch alone reproduces the tree.
+#   kernel/hosted-dev.sh base     after a full kernel/build-hosted.sh: record the tree without $PATCH (default
+#                                 0001 only — the other series patches stay in `base`; repeatable, index-only)
+#   kernel/hosted-dev.sh build    incremental build of the work tree as edited -> out/kernel/current-hosted[-NAME]/xnu.macho
+#                                 (lead/unset tree unless HOSTED_OUT names one; device/archives/defconfig rerun anyway)
+#   kernel/hosted-dev.sh patch    write kernel/patches/oneios-hosted/<$PATCH> from the work tree (and, when the
+#                                 patch is in the build record, tell the build the tree already has it)
+# The work tree is out/kernel-hosted[-NAME]/unixnu/oneios/<profile>/oneios_hosted/tree/.cache/xnu-work. A full
+# kernel/build-hosted.sh from the committed series is the check that the series reproduces the tree.
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# HOSTED_OUT=NAME selects the work tree of `HOSTED_OUT=NAME kernel/build-hosted.sh`; HOSTED_PATCH=FILE (a name in
+# HOSTED_OUT=NAME selects the work tree of `HOSTED_OUT=NAME kernel/build-hosted.sh` (not `build kernel --out`);
+# HOSTED_PATCH=FILE (a name in
 # kernel/patches/oneios-hosted, default 0001-hosted-machine-layer.patch) is the patch that `base` leaves out and
-# `patch` writes. A new patch: build with it absent, `base`, edit, `patch`, add its name to `series`.
+# `patch` writes. HOSTED_SERIES is not read here: `build` inherits it (series-file override) while `base`/`patch`
+# ignore it, so "add its name to `series`" means the effective series file. A new patch: build with it absent,
+# `base`, edit, `patch`, add its name to `series`.
 # ONEIOS_OS_PROFILE names the OS profile of the tree (default ios-27.2.1-24B156, as kernel/build-hosted.sh).
+# ONEIOS_CRYPTO passes through `build` (default source; switching it changes the signature -> tree restart).
 [ "${HOSTED_OUT:-}" != lead ] || HOSTED_OUT=
 WORK=$ROOT/out/kernel-hosted${HOSTED_OUT:+-$HOSTED_OUT}/unixnu/oneios/${ONEIOS_OS_PROFILE:-ios-27.2.1-24B156}/oneios_hosted
 TREE=$WORK/tree/.cache/xnu-work
