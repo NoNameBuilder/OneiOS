@@ -32,10 +32,10 @@ manifests:
 3. **Kernel/sysfs/DRM/NDK contracts**:
    - **Audio & Video codecs**: Android NDK `libaaudio.so` (AAudio) and `libmediandk.so` (MediaCodec / Codec2
      `android.hardware.media.c2`) are already Treble-neutral across SoCs.
-   - **Input**: Linux `evdev` (`/dev/input/event0..31` / `event0..63`) probed strictly by ioctl capability bits
+   - **Input**: Linux `evdev` (`/dev/input/event0..63` in the Treble probe) probed strictly by ioctl capability bits
      (`INPUT_PROP_DIRECT`, `ABS_MT_*`, `KEY_POWER`/`KEY_VOLUME*`) without grabbing side keys.
    - **Backlight**: `/sys/class/backlight/{panel0-backlight,panel1-backlight,backlight,lcd-backlight,panel}` plus
-     SoC-named panel backlight nodes (`mt6370_pmu_bled`, `sprd_backlight`, `qcom-wled`, `amdgpu_bl0`) and AOSP's
+     SoC-named panel backlight nodes (`mt6370_pmu_bled`, `sprd_backlight`, `qcom-wled`, `soc:qcom,dsi-display-primary`, `amdgpu_bl0`) and AOSP's
      standard Lights HAL LED node `/sys/class/leds/lcd-backlight` (named paths only — never a broad sysfs walk).
    - **Thermal & Power**: AIDL `android.hardware.thermal.IThermal/default` and `android.hardware.health.IHealth/default`
      first; vendor-neutral `/sys/class/thermal/thermal_zone*` classification and `/sys/class/power_supply/*` discovery:
@@ -43,7 +43,7 @@ manifests:
      absent needs `hw-backend-fallback=1`.
    - **GPU & Display**: `/dev/kgsl-3d0` (Qualcomm Adreno KGSL), `/dev/dri/renderD128..135` (`amdgpu`/`sgpu`, `msm`,
      `panfrost`/`panthor`, `mali`, `powervr`), `/dev/mali0` (proprietary ARM Mali), `/dev/pvrsrvkm` / `/dev/pvr_sync`
-     (Imagination PowerVR), `/dev/udmabuf`, `/dev/dma_heap/*`, DRM KMS `/dev/dri/card0..7`, and `oneios-display`
+     (Imagination PowerVR), `/dev/udmabuf`, `/dev/dma_heap/{system,qcom,system,mtk_mm,system-uncached,reserved}` (five named heaps), DRM KMS `/dev/dri/card0..7`, and `oneios-display`
      SurfaceControl / `AHardwareBuffer` composition.
 
 ## 2. Reference Architecture Survey (TrebleDroid, Open Mapple, OneOS, Droid-VM, Forks)
@@ -59,13 +59,13 @@ manifests:
 
 | Subsystem | Samsung / S24 Ultra Default (`samsung`, unchanged) | Gap Found on Non-Samsung Treble Devices | Project Treble Backend Implementation (`treble` / `auto`) |
 |---|---|---|---|
-| **Backend selection & probing** | `hw-backend=samsung` (default), `hw-backend-fallback=0`, Samsung `galaxy-*` rows in `host_device.rs`. | No VINTF manifest reader, no unified hardware capability prober, no CPU ISA/PAC check, no `auto` selector for non-Samsung Android hosts. | Added `runtime/bridges/hw/treble.rs` (zero-dependency VINTF XML parser, read-only `/proc/cpuinfo` ARMv8.3 PAC/LSE/RCpc probe `probe_cpu_isa`, and named-path sysfs/DRM/GPU/Wi-Fi prober), `treble_power.rs` (read-only cpufreq/devfreq/cooling/ADPF), `treble_input.rs` (bitmask evdev classifier with `never_grab` side keys), `treble_hal.rs` (full HAL readiness matrix + host HAL verdict for iOS), `hw-backend=auto` (resolving non-`galaxy-*` / `hw-backend=treble` table rows like `xiaomi-mi-a3` and unlisted non-Samsung phones to `treble`), `bridgectl treble`, and `oneios-tool phone hw` `treble.txt`. |
+| **Backend selection & probing** | `hw-backend=samsung` (default), `hw-backend-fallback` unset (stored `None`; the log prints `=0`), Samsung `galaxy-*` rows in `host_device.rs`. | No VINTF manifest reader, no unified hardware capability prober, no CPU ISA/PAC check, no `auto` selector for non-Samsung Android hosts. | Added `runtime/bridges/hw/treble.rs` (zero-dependency VINTF XML parser, read-only `/proc/cpuinfo` ARMv8.3 PAC/LSE/RCpc probe `probe_cpu_isa`, and named-path sysfs/DRM/GPU/Wi-Fi prober), `treble_power.rs` (read-only cpufreq/devfreq/cooling/ADPF), `treble_input.rs` (bitmask evdev classifier with `never_grab` side keys), `treble_hal.rs` (full HAL readiness matrix + host HAL verdict for iOS), `hw-backend=auto` (resolving non-`galaxy-*` / `hw-backend=treble` table rows like `xiaomi-mi-a3` and unlisted non-Samsung phones to `treble`; an unmatched Samsung model/SoC/manufacturer or unreadable props stays `samsung`), `bridgectl treble`, and `oneios-tool phone hw` `treble.txt`. |
 | **Thermal & Power management** | `Sensors::find` matches only Qualcomm/Samsung zones (`cpu-*`, `cpuss-*`, `gpuss-*`, `ddr`, `xo-therm`), Samsung `/sys/class/sec/sec-ap-thermistor`, and `/sys/class/power_supply/battery/lrp`. | `IThermal` AIDL works when registered, but non-Samsung `IThermal` HALs that omit `SKIN`/`BATTERY` fell back only to Samsung `lrp`/`sec-ap-thermistor`; HIDL-only Treble devices with `hw-backend-fallback=1` missed Tensor (`BIG`/`MID`/`LITTLE`/`G3D`/`virtual-skin`), MediaTek (`mtkts_*`, `soc_max`), Exynos (`MIF`, `sgpu`, `xclipse`), and generic (`shell_front`, `quiet-therm`) zones. | Added `classify_thermal_zone` (excluding `cpu-hw-trip-*`, `*-trip*`, `bcl*`, `*_lvl*`) and `thermal::TrebleZones` with kernel `trip_point_*` medians. In Treble mode, `IThermal/default` remains primary, supplements missing `SKIN`/`BATTERY` from generic Treble zones if Samsung `lrp`/`ap` are absent, and falls back to `TrebleZones` on non-Samsung hosts when `hw-backend-fallback=1`. VINTF probe also reports `android.hardware.power` (`IPower` / ADPF) availability alongside existing `uclamp` / `cpufreq` support (`runtime/bridges/cpu/`, `thermal/clocks.rs`). |
 | **Battery / Power supply** | Hardcoded `/sys/class/power_supply/battery` and charger list `usb,ac,wireless,pogo`. | Non-Samsung devices name fuel gauges `mtk-gauge`, `bms`, `maxfg`, `max1720x_battery`, or `Battery`, and chargers `Mains`, `tcpm-source-psy-*`, `usb-pd`, `wls`. | `IHealth/default` AIDL remains primary in Treble mode; added `discover_power_supplies` (`type == "Battery"` and charger `type` detection excluding `otg`, `reverse`, `boost`, `dc`) and `battery::read_raw_treble` as generic sysfs fallback when `hw-backend-fallback=1`. |
-| **Backlight & Touch IC** | `/sys/class/backlight/panel` -> `panel0-backlight` -> dir scan; halved 510/51000 ranges; Samsung `/sys/class/sec/tsp*/enabled`. | `TREBLE_NAMES` only checked 5 `/sys/class/backlight/*` names, missing AOSP Lights HAL `/sys/class/leds/lcd-backlight` and SoC-named backlights (`mt6370_pmu_bled`, `sprd_backlight`, `qcom-wled`, `amdgpu_bl0`). | Extended Treble named-path lookup (`panel_find_named`) with `TREBLE_BACKLIGHT_EXTRA` and sibling `../leds/lcd-backlight` (still strictly named paths, zero directory listing, touch IC untouched). |
-| **Camera** | `backend_hal/ffi.rs` hardcoded `android.hardware.camera.provider.ICameraProvider/internal/0`; `xnuhost` did not log `hw::select(Bridge::Camera)`. | Non-Samsung/MediaTek/GSI devices register `ICameraProvider/legacy/0`, `default`, `external/0`, or vendor-named instances; older devices use HIDL `2.4`–`2.7`. | Added VINTF-backed `discover_provider_instances` in `onecamera::backend_hal` (with `ONEIOS_CAMERA_PROVIDER` override, keeping `internal/0` first for S24 Ultra), wired retry loop + refcount cleanup in `ffi.rs`, and added `hw::select(Bridge::Camera)` in `session/bridges.rs`. VINTF diagnostics report HIDL-only camera providers cleanly. |
-| **GPU acceleration** | Checks `/dev/kgsl-3d0` (Adreno) and `/dev/dri/renderD128` (`amdgpu`/`sgpu` for Xclipse); falls back to 2D. | No structured classification for mainline `msm`, ARM Mali (`panfrost`/`panthor` vs `/dev/mali0`), Imagination PowerVR (`/dev/pvrsrvkm`), `/dev/udmabuf` limits, `/dev/dma_heap/*`, Vulkan ICDs, or VINTF composer/allocator HALs. | Added named-path `probe_gpu` classifying `KgslAdreno`, `DrmAmdgpu`, `DrmMsm`, `DrmMali`, `MaliProp`, `PowerVr`, `GenericDrm`, and `Software2d`; logged concisely in `xnuhost` (`gpu: treble probe: ...`) only when there is no 3D and (no KGSL or the global `hw-backend=treble`) (zero extra work on S24 Ultra). |
-| **Display (DRM & SHM)** | `display=drm` hardcoded `/dev/dri/card0`; `display=shm` already uses SurfaceControl + AHB (`oneios-display`). | Multi-card SoCs (separate GPU and display DRM devices) may expose the built-in panel on `/dev/dri/card1`..`card7`. | Added `discover_drm_card` and `kms::open_for_backend`: Samsung default stays `/dev/dri/card0`; `hw-backend-display=treble` probes `/dev/dri/card0..7` for a connected built-in panel (`DSI`, `eDP`, `LVDS`, `DPI`) before falling back to `card0`. Samsung `panel_vrr` already no-ops cleanly on non-Samsung panels. Verified live on Xiaomi Mi A3 (`laurel_sprout`) in standalone Treble mode (`scripts/phone/treble-standalone.sh`: Android framework + `vendor.hwcomposer-2-4` stopped, triple-buffered KMS `720x1560@60` on `/dev/dri/card0`). |
+| **Backlight & Touch IC** | `/sys/class/backlight/panel` -> `panel0-backlight` -> dir scan; halved 510/51000 ranges; Samsung `/sys/class/sec/tsp*/enabled`. | `TREBLE_NAMES` only checked 5 `/sys/class/backlight/*` names, missing AOSP Lights HAL `/sys/class/leds/lcd-backlight` and SoC-named backlights (`mt6370_pmu_bled`, `sprd_backlight`, `qcom-wled`, `soc:qcom,dsi-display-primary`, `amdgpu_bl0`). | Extended Treble named-path lookup (`panel_find_named`) with `TREBLE_BACKLIGHT_EXTRA` and sibling `../leds/lcd-backlight` (still strictly named paths, zero directory listing, touch IC untouched). |
+| **Camera** | `backend_hal/ffi.rs` hardcoded `android.hardware.camera.provider.ICameraProvider/internal/0`; `xnuhost` did not log `hw::select(Bridge::Camera)`. | Non-Samsung/MediaTek/GSI devices register `ICameraProvider/legacy/0`, `default`, `external/0`, or vendor-named instances; older devices use HIDL camera providers (any version accepted; `2.4`/`2.7` are test fixtures). | Added VINTF-backed `discover_provider_instances` in `onecamera::backend_hal` (with `ONEIOS_CAMERA_PROVIDER` override, keeping `internal/0` first for S24 Ultra), wired retry loop + refcount cleanup in `ffi.rs`, and added `hw::select(Bridge::Camera)` in `session/bridges.rs`. VINTF diagnostics report HIDL-only camera providers cleanly. |
+| **GPU acceleration** | Checks `/dev/kgsl-3d0` (Adreno) and `/dev/dri/renderD128` (`amdgpu`/`sgpu` for Xclipse); falls back to 2D. | No structured classification for mainline `msm`, ARM Mali (`panfrost`/`panthor` vs `/dev/mali0`), Imagination PowerVR (`/dev/pvrsrvkm`), `/dev/udmabuf` limits, named `/dev/dma_heap` heaps, Vulkan ICDs, or VINTF composer/allocator HALs. | Added named-path `probe_gpu` classifying `KgslAdreno`, `DrmAmdgpu`, `DrmMsm`, `DrmMali`, `MaliProp`, `PowerVr`, `GenericDrm`, and `Software2d`; logged concisely in `xnuhost` (`gpu: treble probe: ...`) only when there is no 3D and (no KGSL or the global `hw-backend=treble`) (zero extra work on S24 Ultra). |
+| **Display (DRM & SHM)** | `display=drm` hardcoded `/dev/dri/card0`; `display=shm` already uses SurfaceControl + AHB (`oneios-display`). | Multi-card SoCs (separate GPU and display DRM devices) may expose the built-in panel on `/dev/dri/card1`..`card7`. | Added `discover_drm_card` and `kms::open_for_backend`: Samsung default stays `/dev/dri/card0`; `hw-backend-display=treble` probes `/dev/dri/card0..7` for a connected built-in panel (`DSI`, `eDP`, `LVDS`, `DPI`) before falling back to `card0`. Samsung `panel_vrr` already no-ops cleanly on non-Samsung panels. Verified live on Xiaomi Mi A3 (`laurel_sprout`) in standalone Treble mode (`scripts/phone/treble-standalone.sh` stops the running `*composer*` services + surfaceflinger and runs `--display drm`; the Mi A3 panel is `720x1560@60` on `/dev/dri/card0`). |
 | **Wi-Fi** | Hardcoded `"wlan0"` in `session/bridges.rs`; AIDL `ISupplicant/default` + nl80211 already vendor-neutral. | Some Treble devices expose the primary STA interface as `swlan0`, `mlan0`, or `wifi0`. | Added named-path `discover_wifi_iface` (`wlan0`, `swlan0`, `mlan0`, `wifi0`, `wlp1s0`, checking `phy80211`/`wireless`, never P2P/AP) and wired `hw::select(Bridge::Wifi)` in `session/bridges.rs` (Samsung default stays `"wlan0"`). |
 | **Bluetooth** | `hci_hidl.rs` probes HIDL 1.1 -> HIDL 1.0 on `/dev/hwbinder`, then AIDL `IBluetoothHci/default` on `/dev/binder`. | Already supports both HIDL and AIDL; missing Samsung `/mnt/vendor/efs/bluetooth/bt_addr` already falls back to a deterministic generated MAC. | Tracked in `VintfManifest::subsystem_summary` (`bridgectl treble`). |
 | **Audio, Codec, Input** | AAudio (`oneios-audio`), MediaCodec (`oneios-encoder`), evdev capability scan (`input.rs`, `pen.rs`). | Already vendor-neutral; side keys are never grabbed. | Tracked in `VintfManifest::subsystem_summary` (`audio`, `codec2`). |
@@ -102,21 +102,22 @@ modules provide full Project Treble classification and host HAL readiness checks
 3. **Full HAL readiness matrix & host HAL verdict (`runtime/bridges/hw/treble_hal.rs`)**:
    - Evaluates five structured subsystem rows over `VintfInventory` + `/dev` + `/vendor` + `/system`:
      **graphics/display** (`IComposer`/`composer3`, `IAllocator`, `IMapper`, Vulkan ICDs, GPU render node, `SurfaceFlinger`
-     vs `DRM/KMS` recommendation), **camera** (AIDL `ICameraProvider` instances + HIDL `2.4`–`2.7` fallback),
+     vs `DRM/KMS` recommendation), **camera** (AIDL `ICameraProvider` instances + HIDL fallback (any version)),
      **audio/media** (`audio`/`audio.core`, `libaaudio.so`, Codec2 `IComponentStore`, `libmediandk.so`),
      **connectivity** (`IWifi`/`ISupplicant`/`IHostapd`, `IBluetoothHci` AIDL/HIDL, `IRadio`), and
      **sensors/haptics** (`ISensors`, `IVibrator`, evdev `EV_FF`).
    - Produces an explicit `TrebleVerdict` (`Ready`, `Degraded(reasons)`, or `Missing(reasons)`) evaluating whether the
      host Android device's Project Treble vendor HALs can back an iOS session on OneiOS, checking `/dev/binder`,
-     `/dev/hwbinder` (when HIDL HALs are declared), `/vendor/etc/vintf/`, display/GPU, and touchscreen/side-key input
-     readiness.
+     `/dev/hwbinder` (when HIDL HALs are declared), `/vendor/etc/vintf/` (vendor or odm, with parsed HALs),
+     display/GPU, and touchscreen readiness (side-key safety is computed and printed but does not gate the
+     verdict; missing audio/media also degrades it).
 
 ## 5. Usage and Porting Workflow
 
 ### S24 Ultra Default Guarantee
 
 When `hw-backend` is omitted (the built-in default), `HwSettings` stays `Backend::Unset`, every bridge selects
-`Backend::Samsung` (`the default`), `hw-backend-fallback` stays `0`, and **zero Galaxy S24 Ultra defaults or log lines
+`Backend::Samsung` (`the default`), `hw-backend-fallback` stays unset (`None`; the log prints `=0`), and **zero Galaxy S24 Ultra defaults or log lines
 change**.
 
 ### Enabling the Project Treble Backend
@@ -125,7 +126,7 @@ In `/data/local/tmp/oneios/config/xnuhost.conf` (or via `--set` / `--hw-backend`
 
 ```ini
 # Automatic: galaxy-* host-table rows stay samsung; non-galaxy-* rows (e.g. xiaomi-mi-a3), hw-backend=treble rows
-# and unlisted non-Samsung phones go treble
+# and unlisted non-Samsung phones go treble (an unmatched Samsung model/SoC, or unreadable props, stays samsung)
 hw-backend=auto
 hw-backend-fallback=1
 
@@ -155,8 +156,9 @@ bridgectl treble
 ONEIOS_HOST_PROPS=phone.props ONEIOS_HOST_ROOT=/path/to/snapshot bridgectl treble
 ```
 
-`oneios-tool phone hw --out DIR` also captures `treble.txt` (VINTF manifests and named GPU/DRM/backlight node presence
-without walking sysfs).
+`oneios-tool phone hw --out DIR` also captures `treble.txt` (the two `manifest.xml` files only — no fragments —
+plus presence of `renderD128/129`, `card0..3`, `/dev/mali0`, `/dev/pvrsrvkm`, `/dev/udmabuf`, `/dev/dma_heap/system`,
+and five named backlight `max_brightness` paths; a narrower list than `bridgectl treble`'s probe, never walking sysfs).
 
 ## 6. Verification Status and Phone Proof Lines
 
