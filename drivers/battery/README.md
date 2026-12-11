@@ -13,7 +13,7 @@ kernel's own flags (`oneios-tool kernel drivers --check`, `kernel/build-hosted.s
 |---|---|
 | `powerd` matches `IOServiceMatching("IOPMPowerSource")` [F 24A446 disassembly] | `OneiOSBattery`, a subclass of XNU's `IOPMPowerSource`, on a nub under IOResources (the shape of UniXNU-droidvm's `DroidVMBattery.cpp`) |
 | `powerd`'s reader needs `BatteryInstalled` = true, `CurrentCapacity`, `MaxCapacity` [F]; it also takes `ExternalConnected`, `ExternalChargeCapable`, `IsCharging`, `FullyCharged`, `AppleRawExternalConnected`, `AtCriticalLevel` | the host's first state is published before `registerService()` with no message; later a host message that changes a value is published, then `updateStatus()` (which messages `kIOPMMessageBatteryStatusHasChanged`); one that changes nothing sets nothing. `AdapterDetails` and `Location`, which it also reads, are not published [I: `DroidVMBattery` leaves them out too] |
-| `CycleCount`, `Voltage`, `Amperage`, `InstantAmperage`, `Temperature`, `TimeRemaining`, `DesignCapacity`, `NominalChargeCapacity`, `AppleRawCurrentCapacity`, `AppleRawMaxCapacity` | published; `TimeRemaining` 0xFFFF while unknown |
+| `CycleCount`, `Voltage`, `Amperage`, `InstantAmperage`, `Temperature`, `TimeRemaining`, `DesignCapacity`, `NominalChargeCapacity`, `AppleRawCurrentCapacity`, `AppleRawMaxCapacity` | published (`Voltage` only when the host reports mV != 0, `Amperage`/`InstantAmperage`/`Temperature` only when known — unknown keeps the last published value); `TimeRemaining` 0xFFFF while unknown |
 
 `AmperageRemaining` is not a key 24A446's `powerd` reads, so it is not published. No `AppleSmartBattery*` object exists here: iOS's
 battery health and per-cell paths (`AppleSmartBatteryPack`) find nothing and stay off.
