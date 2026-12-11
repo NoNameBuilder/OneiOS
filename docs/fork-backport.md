@@ -146,9 +146,9 @@ shards goes to the earlier shard of the table, and the later one is told to leav
 | Shard | Branch | Owns (paths) | Typical fork work |
 |---|---|---|---|
 | 1. Runtime hot path | `port/runtime-hotpath-DATE` | `runtime/xnuhost/src/{task,cpu,mem,hostmem,hostcalls,virtio_gpu,display,frame_path,perf}.rs`, `runtime/xnuhost/stub/`, `runtime/abi/`, `runtime/core/` | lost-wakeup fixes, fewer syscalls per frame, lock scope (rewritten from C into Rust) |
-| 2. Wi-Fi / BT / HAL bridges | `port/bridges-DATE` | `runtime/bridges/` (all but `thermal/`), `drivers/` | HAL versions, AIDL clients, audio/encoder fixes |
-| 3. Kernel, drivers, kernelgen | `port/kernel-DATE` | `kernel/patches/oneios-hosted/`, `kernel/build-*.sh`, `kernel/prelink/`, `tools/oneios-tool/crates/oneios-kernel/`, `tools/oneios-tool/tests/kernelgen/` | hosted patches (renumbered past the fork series; `series` order, not numeric — e.g. 0136 before 0126, 0137 after 0130, 0135 last), board archives |
-| 4. Multi-device profiles, drm2kgsl, loader | `port/devices-DATE` | `profiles/host-*.toml`, `runtime/xnuhost/src/config.rs` **rows of other phones only**, `runtime/xnuhost/drm2kgsl/`, `runtime/xnuhost/src/gpu3d*`, `runtime/loader/`, `runtime/bridges/thermal/`, `tools/oneios-tool/crates/oneios-phone/src/host.rs`, `scripts/port/`, `docs/s25.md`, `docs/s26.md`, `docs/a56*.md` | a new phone's host row, its SoC facts, stand-in tests |
+| 2. Wi-Fi / BT / HAL bridges | `port/bridges-DATE` | `runtime/bridges/` (all but `thermal/` and `hw/host_device.rs`, which is shard 4's), `drivers/` | HAL versions, AIDL clients, audio/encoder fixes |
+| 3. Kernel, drivers, kernelgen | `port/kernel-DATE` | `kernel/patches/oneios-hosted/`, `kernel/build-*.sh`, `kernel/prelink/`, `tools/oneios-tool/crates/oneios-kernel/`, `tools/oneios-tool/tests/kernelgen/` | hosted patches (renumbered past the fork series — 0135/0136/0137 are upstream-origin, their numbers colliding with fork-local 0131–0134; `series` order, not numeric — e.g. 0136 before 0126, 0137 after 0130, 0135 last), board archives |
+| 4. Multi-device profiles, drm2kgsl, loader | `port/devices-DATE` | `profiles/host-*.toml`, `runtime/bridges/hw/host_device.rs` **rows of other phones only** (the 15-row `TABLE`; `config.rs` consumes it via `host_device_layer`, it holds no rows), `runtime/xnuhost/drm2kgsl/`, `runtime/xnuhost/src/gpu3d*`, `runtime/loader/`, `runtime/bridges/thermal/`, `tools/oneios-tool/crates/oneios-phone/src/host.rs`, `scripts/port/`, `docs/s25.md`, `docs/s26.md`, `docs/a56*.md` | a new phone's host row, its SoC facts, stand-in tests |
 | 5. Metal-RT frontend | `port/metal-rt-DATE` | `userland/metal/` | Metal plug-in fixes, rebased onto `userland/metal/rt` (never the legacy 624bab3 stack) |
 | 6. Tooling, CI, docs | `port/tooling-DATE` | `tools/oneios-tool/` (but the crates of shards 3 and 4), `.github/`, `scripts/` (but `scripts/port/`), `docs/` (but `forks.md` and the device docs of shard 4) | `oneios-tool` commands, CI fixes |
 | 7. OneOS app / switcher | branch `port/app-DATE` in `akshaynexus/OneOS` (base `oneios`) | the `app/` submodule's repo only | switch script, manager UI; the OneiOS side bumps `app/` in Phase 4 |
@@ -210,8 +210,7 @@ End with: PR <full URL>, head <SHA>, checks and reviews <state>.
 Every PR passes all of these before it merges. A candidate that cannot pass is DEFER or REFUSE, with the reason in
 `docs/forks.md`.
 
-- **No unbooted S24 Ultra default flips.** `runtime/xnuhost/src/config.rs` (the S24 Ultra row and the global
-  defaults), `kernel/patches/oneios-hosted/display/OneiOSDisplay.cpp`, `userland/metal/rt/RtSwitches.inc` and the
+- **No unbooted S24 Ultra default flips.** `runtime/bridges/hw/host_device.rs` (the S24 Ultra row), the global defaults in `runtime/xnuhost/src/config.rs` (`GIVEN_KEYS` and friends), `kernel/patches/oneios-hosted/display/OneiOSDisplay.cpp`, `userland/metal/rt/RtSwitches.inc` and the
   capability flags of `userland/metal/rt/bridge/src/abi/device.rs` keep their values; new behaviour comes behind a
   switch, default off, or in another phone's row, until an A/B phone boot compares `frame:`, `touch:` and `thermal:`
   lines (CLAUDE.md, 2026-11-29).
@@ -226,7 +225,7 @@ Every PR passes all of these before it merges. A candidate that cannot pass is D
   realtime threads, no cgroup or OOM changes, nothing under `/sys/power`); Python scripts of any kind; a fork's
   README framing, its `app/` pin or `.gitmodules` redirect; one-boot probes (log lines that fix nothing).
 - **C runtime patches are rewritten in Rust** in the matching module (`runtime/RUST.md`), with a host test.
-- **Kernel changes** are numbered hosted patches under `#if XNU_HOSTED`, inserted in `series` in dependency order with a comment (numbered past the fork series through 0137; order is not numeric — 0135 last, 0136/0137 mid-series); an
+- **Kernel changes** are numbered hosted patches under `#if XNU_HOSTED`, inserted in `series` in dependency order with a comment (numbered past the fork series through 0137 — 0135/0136/0137 upstream-origin, colliding in number with fork-local 0131–0134; order is not numeric — 0135 last, 0136/0137 mid-series); an
   assert is never silenced without the reason in the patch.
 - **No Apple files** (`.github/scripts/check-tracked-files.sh`), no email address or personal detail.
 
@@ -234,8 +233,8 @@ Every PR passes all of these before it merges. A candidate that cannot pass is D
 |---|---|---|
 | A bug fix in shared code (lost wakeup, leak, busy loop, a wrong size), host-testable | TAKE | its shard; a host test that failed before |
 | A speed-up on the S24 Ultra's path that changes timing or what reaches the GPU or display | TAKE OPT-IN | switch default off; the PR lists the A/B lines |
-| A new phone: host row, SoC facts, stand-in tests | TAKE | shard 4; S24 Ultra row untouched |
-| A fork's own S24 Ultra defaults (`GIVEN_KEYS`, panel, GPU profile) | DEFER | owner and an A/B boot |
+| A new phone: host row, SoC facts, stand-in tests | TAKE | shard 4 (`runtime/bridges/hw/host_device.rs`); S24 Ultra row untouched |
+| A fork's own S24 Ultra defaults (panel, GPU profile in its `host_device.rs` row; `GIVEN_KEYS` in `config.rs` is the global merge list, not the row) | DEFER | owner and an A/B boot |
 | A Metal change on the non-rt `metal2vulkan` stack | DEFER | a dedicated Metal pass rebased on `userland/metal/rt` |
 | A different VM architecture (native Gunyah/crosvm), takeover/thermal experiments | REFUSE | docs/forks.md, with the reason |
 | Python, a one-boot probe, swap, Apple files | REFUSE | — |
@@ -259,9 +258,9 @@ git diff origin/main...HEAD | grep -nE '^\+.*(vm_compressor|python3|SCHED_FIFO|/
 2. **`OneOS` changed** (shard 7 merged into `akshaynexus/OneOS` `oneios`): bump the submodule in OneiOS:
    `git -C app fetch origin oneios && git -C app checkout origin/oneios && git commit -- app` with the app commits
    in the message, and update `docs/releases.md` (and `oneos/interface.md` if the ABI changed).
-3. **`docs/forks.md`**: a new section `## The survey of DATE (branch)` at the top, same form as the earlier ones:
-   the method (the Phase 1 commands run), then one table row per repo: pushed, new since the last pass, and
-   **Ported** / **Already here** / **Not taken** with the commit SHAs and reasons; then "What a phone must show".
+3. **`docs/forks.md`**: a new section at the top, same form as the latest one (currently `## S25 Ultra / S26 Ultra fork review (DATE, branch)`):
+   the method (the Phase 1 commands run), then one table row per repo: head SHA, what it adds since the last pass, and
+   **Taken:** / **Not taken:** with the commit SHAs and reasons; then "What a phone must show".
    A new device or a new non-fork repo also gets a row in `scripts/tracker/devices.tsv`.
 4. **The iOSOnAnd tracker** (the `/track` skill, `.claude/skills/track/SKILL.md`, and its update setting): for each
    device a merged port touched, `fork-sync --repo akshaynexus/OneiOS --device SLUG --best-result "..."` and the
