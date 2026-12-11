@@ -2800,7 +2800,12 @@ impl Config {
         self.native_touch_wake_host = native_touch_wake_host(entry, &facts);
         self.s24_motion_coalesce_host = entry.name == "galaxy-s24-ultra"
             && ["SM-S928B", "SM-S928U"].iter().any(|model| facts.model.eq_ignore_ascii_case(model));
-        self.s25_plus_gpsd_loop_host = entry.name == "galaxy-s25-plus" && facts.model.eq_ignore_ascii_case("SM-S936B");
+        self.s25_plus_gpsd_loop_host = (entry.name == "galaxy-s25-plus"
+            && facts.model.eq_ignore_ascii_case("SM-S936B"))
+            || (entry.name == "galaxy-s24-ultra"
+                && facts.model.get(..7).is_some_and(|m| m.eq_ignore_ascii_case("SM-S928")))
+            || (entry.name == "galaxy-s25-ultra"
+                && facts.model.get(..7).is_some_and(|m| m.eq_ignore_ascii_case("SM-S938")));
         self.s25_locationd_loop_host =
             entry.name == "galaxy-s25" && facts.model.to_ascii_uppercase().starts_with("SM-S931");
         let mut taken = Vec::new();

@@ -1244,7 +1244,7 @@ impl Session {
         }
         let boot_arg_size = if long_boot_args { config::BOOT_ARGS_SIZE } else { config::BOOT_ARGS_SIZE_OLD_KERNEL };
         if config.apply_s25_plus_gpsd_workaround(build, boot_arg_size) {
-            logi!("location: suppressing gpsd on SM-S936B / 24B156 (guest GNSS service unavailable)");
+            logi!("location: suppressing gpsd on 24B156 (guest GNSS SPI service unavailable)");
         }
         if config.apply_s25_locationd_workaround(build, boot_arg_size) {
             logi!("location: suppressing locationd on SM-S931 / 20F66 (libxpc configure-after-run crash loop)");
