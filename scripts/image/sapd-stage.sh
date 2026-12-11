@@ -1,20 +1,24 @@
 #!/bin/bash
-# scripts/image/sapd-stage.sh — stage the opt-in storefront-signing service (sapd) into an
-#     ALREADY-BUILT image set, from LOCAL materials only (the built out/sapd from
-#     scripts/sapd/build.sh; nothing is downloaded here, nothing of Apple's is committed).
-#     A thin wrapper over `oneios-tool image sapd-patch` (tools/oneios-tool/crates/oneios-sapd).
+# scripts/image/sapd-stage.sh — stage the storefront-signing service (sapd) from LOCAL materials
+#     only (the built out/sapd kit: `oneios-tool build guest sapd --ios --inject`, via the
+#     scripts/sapd/build.sh launcher; nothing is downloaded here, nothing of Apple's is committed).
+#     A thin wrapper over `oneios-tool image sapd-patch` (tools/oneios-tool/crates/oneios-sapd);
+#     the positional SET it forwards is parsed but unused — staging goes to --seed-tree/--overlay/
+#     --addon/--os-root. A bare run only verifies the materials.
 #
 # The honest what-this-is (docs/sapd.md): sapd is the Rust port of ipatool's SAP engine that
 # makes the App Store / Weather chain's X-Apple-ActionSignature by running Apple's x86-64 CoreFP
 # in the Unicorn emulator — storefront/catalog/Today/Weather browse WITHOUT an Apple ID, on the
-# phone's own Wi-Fi. It is opt-in (oneios-tool build image --patch-sapd); the default image is
-# byte-for-byte unchanged. It signs, but it does NOT decrypt content or bypass purchase: Apple's
-# servers still decide what the signature may buy.
+# phone's own Wi-Fi. In repo image builds it is ON by default (`oneios-tool build image`, opt out
+# with --no-sapd); with the patch off the image is byte-for-byte unchanged. It signs, but it does
+# NOT decrypt content or bypass purchase: Apple's servers still decide what the signature may buy.
 #
-#   scripts/image/sapd-stage.sh [--set SET] [--sapd-dir DIR] [--seed-tree D] [--overlay O]
+#   scripts/image/sapd-stage.sh [SET] [--sapd-dir DIR] [--seed-tree D] [--overlay O]
 #                                [--os-root R] [--procs "a b c"] [--store-conf "K=V;K=V"] [--no-launchd]
-#   (options as `oneios-tool image sapd-patch`, which see)
-# Exits: 0 staged; 1 no local materials or a failure; 2 a wrong command line.
+#                                [--addon D] [--merge DS] [--service-manager] [--no-service-manager] [--disable-sapd]
+#   (options as `oneios-tool image sapd-patch`, which see; --opt=value forms are rejected)
+# Exits: 0 ok (a bare run verifies only); 1 no local materials or a failure; 2 a wrong command line
+# (also --help).
 set -u
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 die() { echo "sapd-stage: $*" >&2; exit 1; }
