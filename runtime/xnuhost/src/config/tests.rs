@@ -1417,6 +1417,7 @@ fn native_touch_wake_host_requires_matching_known_oled_hardware() {
         ("galaxy-s25-plus", "SM-S936B", "pa2q", "SM8750"),
         ("galaxy-s25-ultra", "SM-S938B", "pa3q", "SM8750"),
         ("galaxy-s26", "SC-51G", "m1q", "SM8850"),
+        ("galaxy-s26-plus", "SM-S947U", "m2q", "SM8850"),
         ("galaxy-s26-ultra", "SM-S948B", "m3q", "SM8850"),
     ] {
         let host = bhw::host_find(row).unwrap();
@@ -2250,6 +2251,7 @@ fn session_mode() {
                 | "galaxy-s25-plus"
                 | "galaxy-s26-ultra"
                 | "galaxy-s26"
+                | "galaxy-s26-plus"
                 | "galaxy-s23"
         );
         assert_eq!(e.takeover, want_takeover, "{}", e.name);

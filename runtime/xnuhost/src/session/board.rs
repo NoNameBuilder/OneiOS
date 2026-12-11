@@ -729,9 +729,9 @@ impl Session {
         if pool_bytes != 0 {
             // The GPU's level and priorities (gpu3d_kgsl, drm2kgsl patch 0008; docs/gpu.md 2.2b) read these.
             std::env::set_var("ONEIOS_GPU_LEVEL", config.gpu_level.as_str());
-            let ultra = config.host.is_some_and(|h| h.0.name == "galaxy-s26-ultra");
-            // Device defaults and user overrides affect only the S26 Ultra profile.
-            let hz = if ultra && config.s26_gpu_refresh_budget { self.fb.2 } else { 0 };
+            let s26_big = config.host.is_some_and(|h| h.0.name == "galaxy-s26-ultra" || h.0.name == "galaxy-s26-plus");
+            // Device defaults and user overrides affect only the S26 Ultra / S26+ profiles (same SoC, GPU, panel size).
+            let hz = if s26_big && config.s26_gpu_refresh_budget { self.fb.2 } else { 0 };
             crate::gpu3d_kgsl::set_refresh_budget(hz);
             std::env::set_var("ONEIOS_GPU_KGSL_UI_RB", if config.gpu_kgsl_ui_rb { "1" } else { "0" });
             if !config.gpu_priority {
@@ -862,7 +862,8 @@ impl Session {
         }
         let (base, spi) = slots.next();
         let Some(input_dev) = input_dev else { return Err(BootFailed) };
-        let prepare_blobs = config.s26_gpu_blob_prep && config.host.is_some_and(|h| h.0.name == "galaxy-s26-ultra");
+        let prepare_blobs = config.s26_gpu_blob_prep
+            && config.host.is_some_and(|h| h.0.name == "galaxy-s26-ultra" || h.0.name == "galaxy-s26-plus");
         let gpu_dev = if config.gpu_frame_offload && have_3d && kgsl {
             logi!("gpu: S25 Ultra frame transfers run outside the virtio core lock");
             virtio_gpu::create_3d_offloading_frames(base, spi, fb_width, fb_height, gpu, prepare_blobs)

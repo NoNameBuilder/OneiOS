@@ -3759,6 +3759,7 @@ fn native_touch_wake_host(host: &HostDevice, facts: &bhw::HostFacts) -> bool {
                 | "galaxy-s25-ultra"
                 | "galaxy-s26"
                 | "galaxy-s26-ultra"
+                | "galaxy-s26-plus"
         )
     {
         return false;

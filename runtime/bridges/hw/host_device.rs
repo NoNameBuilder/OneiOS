@@ -86,7 +86,7 @@ const NONE: &[&str] = &[];
 //     here. Marks as in docs/s25.md: [F] read from the source named, [I] inferred, [U] unknown until a phone shows it.
 // Match strings: the model prefixes and codenames are the phone gates' (scripts/port/verify-host.sh, docs/a56-oneos-fork.md);
 // a SoC or platform match alone means "this SoC's entry" (the S24 and S24+ on SM8650 get the S24 Ultra's: pen=auto finds no pen there).
-static TABLE: [HostDevice; 13] = [
+static TABLE: [HostDevice; 15] = [
     // The home device. [F] SM-S928*, e3q, SM8650 (verify-host.sh, the OneOS fork's gate); platform pineapple [F] (the
     // stock device tree, qcom/pineapple-v2.dts, docs/hardware.md). Defaults: pen=auto, encoder=auto (below).
     // The model prefix takes every S24 Ultra model number (docs/hardware.md 7h, "The S24 Ultra's models"; the record
@@ -667,6 +667,57 @@ static TABLE: [HostDevice; 13] = [
             "session-mode=hosted",
         ],
         env: NONE,
+        takeover: false,
+    },
+    // Galaxy S26+ (Snapdragon 8 Elite Gen 5 / SM8850; OneOS app Profiles.kt probe 2026-10-25). [F] SM-S947U, m2q,
+    // SM8850, One UI 9.0 / Android 17, one 1440x3120 panel on port 147 at density 600 (the S26 Ultra's panel size;
+    // platform canoe [I], as on the SM8850 S26s). No session through this tree yet [U]: the config clones
+    // galaxy-s26-ultra (same SoC, GPU and panel size), hz=60 and clocks-top=oneui included. Placed last in the
+    // table so bare SM8850/canoe without a model or device keeps matching galaxy-s26-ultra.
+    HostDevice {
+        name: "galaxy-s26-plus",
+        label: "Galaxy S26+ (SM-S947, SM8850)",
+        models: &["SM-S947"],
+        devices: &["m2q"],
+        socs: &["SM8850"],
+        platforms: &["canoe"],
+        config: &[
+            "encoder=auto",
+            "session-mode=takeover",
+            "display-ack=send",
+            "gpu-level=deadline",
+            "s26-gpu-refresh-budget=1",
+            "s26-gpu-blob-prep=1",
+            "gpu-anim-hold-ms=1200",
+            "cpu-ui-hold-ms=250",
+            "sensors-hz=20",
+            "ram-session-reserve=2048M",
+            "thermal-cap-uclamp-max=448",
+            "thermal-cap-dwell-ms=120000",
+            "hz=60",
+            "clocks-top=oneui",
+            "boot-args-add=oneios-malloc-reclaim=backboardd,SpringBoard oneios-icons-generation=8 oneios-disable-jobs-add=com.apple.PerfPowerServices,com.apple.mediaanalysisd,com.apple.mediaanalysisd.service,com.apple.intelligenceflowd,com.apple.intelligenceplatformd oneios-airfair-deadline=1 oneios-gpu-role=1 oneios-screenrec=1 oneios-prewarm=1 oneios-prewarm-archive=1 oneios-prox=1 oneios-baro=1",
+        ],
+        env: &[
+            "ONEIOS_BRIGHT_MAX=2300",
+            "ONEIOS_AUDIO_PROBE_PREFILL=1",
+            "ONEIOS_CPU_FAST_FIRST=1",
+            "ONEIOS_CPU_PIN_CORE_CTL=1",
+        ],
+        takeover: true,
+    },
+    // Galaxy S26+ (Exynos 2600 / s5e9965; probe 2026-10-25). [F] SM-S947B, m2s, s5e9965, One UI 9.0 / Android 17,
+    // one 1440x3120 panel on port 129 at density 600 (platforms as galaxy-s26-exynos [I]). Clones
+    // galaxy-s26-exynos (gpu=2d, takeover false) with this phone's panel fallback.
+    HostDevice {
+        name: "galaxy-s26-plus-exynos",
+        label: "Galaxy S26+ (SM-S947, s5e9965)",
+        models: &["SM-S947"],
+        devices: &["m2s"],
+        socs: &["s5e9965"],
+        platforms: &["s5e9965", "erd9965"],
+        config: &["gpu=2d", "panel-fallback=1440x3120@60", "hw-backend-haptics=treble", "hw-backend-fallback=1"],
+        env: &["ONEIOS_CPU_FAST_FIRST=1"],
         takeover: false,
     },
 ];

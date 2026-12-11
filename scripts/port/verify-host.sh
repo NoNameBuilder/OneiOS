@@ -7,7 +7,8 @@
 #   SM-S931* pa1q SM8750   Galaxy S25 (docs/s25.md)                      Adreno 830, KGSL
 #   SM-S936* pa2q SM8750   Galaxy S25+ (docs/s25.md)                     Adreno 830, KGSL
 #   SM-S948* m3q  SM8850   Galaxy S26 Ultra (docs/s26.md)            Adreno 840, KGSL
-#   SM-S942*/SM-S941* m1q SM8850 Galaxy S26 / S26+  (SC-51G/SCG36)      Adreno 840, KGSL
+#   SM-S942*/SM-S941* m1q SM8850 Galaxy S26  (SC-51G/SCG36)             Adreno 840, KGSL
+#   SM-S947* m2q SM8850 Galaxy S26+ (Snapdragon; m2s s5e9965 Exynos)    Adreno 840, KGSL
 #   SM-F741* b6q SM8650   Galaxy Z Flip6 (docs/flip6.md)                Adreno 750, KGSL
 #   SM-S911* dm1q SM8550   Galaxy S23 (docs/s23.md, issue #111)    Adreno 740, KGSL
 #   SM-S906* g0q  SM8450   Galaxy S22+ (docs/s22.md)                Adreno 730, KGSL (kernel 5.10, no udmabuf)
@@ -44,10 +45,16 @@ case "$MODEL" in
     esac
     ;;
   SC-51G*|SCG36*) HOST=s26 WANT_DEVICE=m1q WANT_SOC=SM8850 ;;
+  SM-S947*)
+    case "$DEVICE:$SOC" in
+      m2s:*|*:s5e9965) HOST=s26-plus-exynos WANT_DEVICE=m2s WANT_SOC=s5e9965 ;;
+      *) HOST=s26-plus WANT_DEVICE=m2q WANT_SOC=SM8850 ;;
+    esac
+    ;;
   SM-A566*) HOST=a56 WANT_DEVICE=a56x WANT_SOC=s5e8855 ;;
   SM-A556*) HOST=a55 WANT_DEVICE=a55x WANT_SOC=s5e8845 ;;
   "Mi A3"*) HOST=xiaomi-mi-a3 WANT_DEVICE=laurel_sprout WANT_SOC=SM6125 ;;
-  *) echo "verify-host: unsupported model (need SM-S928, SM-S938, SM-S931, SM-S936, SM-S948, SM-F741, SM-S911, SM-S906, SM-S942/SM-S941/SC-51G/SCG36, SM-A566, SM-A556 or Mi A3)" >&2; exit 2 ;;
+  *) echo "verify-host: unsupported model (need SM-S928, SM-S938, SM-S931, SM-S936, SM-S948, SM-F741, SM-S911, SM-S906, SM-S942/SM-S941/SC-51G/SCG36, SM-S947, SM-A566, SM-A556 or Mi A3)" >&2; exit 2 ;;
 esac
 if [ "$HOST" = xiaomi-mi-a3 ]; then
   case "$SOC:$BOARD" in

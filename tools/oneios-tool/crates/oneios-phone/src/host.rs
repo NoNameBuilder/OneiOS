@@ -375,6 +375,49 @@ pub const TABLE: &[HostDevice] = &[
         env: &[],
         takeover: false,
     },
+    HostDevice {
+        name: "galaxy-s26-plus",
+        label: "Galaxy S26+ (SM-S947, SM8850)",
+        models: &["SM-S947"],
+        devices: &["m2q"],
+        socs: &["SM8850"],
+        platforms: &["canoe"],
+        config: &[
+            "encoder=auto",
+            "session-mode=takeover",
+            "display-ack=send",
+            "gpu-level=deadline",
+            "s26-gpu-refresh-budget=1",
+            "s26-gpu-blob-prep=1",
+            "gpu-anim-hold-ms=1200",
+            "cpu-ui-hold-ms=250",
+            "sensors-hz=20",
+            "ram-session-reserve=2048M",
+            "thermal-cap-uclamp-max=448",
+            "thermal-cap-dwell-ms=120000",
+            "hz=60",
+            "clocks-top=oneui",
+            "boot-args-add=oneios-malloc-reclaim=backboardd,SpringBoard oneios-icons-generation=8 oneios-disable-jobs-add=com.apple.PerfPowerServices,com.apple.mediaanalysisd,com.apple.mediaanalysisd.service,com.apple.intelligenceflowd,com.apple.intelligenceplatformd oneios-airfair-deadline=1 oneios-gpu-role=1 oneios-screenrec=1 oneios-prewarm=1 oneios-prewarm-archive=1 oneios-prox=1 oneios-baro=1",
+        ],
+        env: &[
+            "ONEIOS_BRIGHT_MAX=2300",
+            "ONEIOS_AUDIO_PROBE_PREFILL=1",
+            "ONEIOS_CPU_FAST_FIRST=1",
+            "ONEIOS_CPU_PIN_CORE_CTL=1",
+        ],
+        takeover: true,
+    },
+    HostDevice {
+        name: "galaxy-s26-plus-exynos",
+        label: "Galaxy S26+ (SM-S947, s5e9965)",
+        models: &["SM-S947"],
+        devices: &["m2s"],
+        socs: &["s5e9965"],
+        platforms: &["s5e9965", "erd9965"],
+        config: &["gpu=2d", "panel-fallback=1440x3120@60", "hw-backend-haptics=treble", "hw-backend-fallback=1"],
+        env: &["ONEIOS_CPU_FAST_FIRST=1"],
+        takeover: false,
+    },
 ];
 
 /// What was read (an empty string: not there).
@@ -555,6 +598,9 @@ mod tests {
         assert_eq!(name(&facts("", "", "canoe", "")), "galaxy-s26-ultra");
         assert_eq!(name(&facts("SC-51G", "m1q", "canoe", "SM8850")), "galaxy-s26");
         assert_eq!(name(&facts("SM-S942U", "m1q", "canoe", "SM8850")), "galaxy-s26");
+        // The S26+ (SM-S947, m2q/m2s): never the Ultra's or base S26's row.
+        assert_eq!(name(&facts("SM-S947U", "m2q", "canoe", "SM8850")), "galaxy-s26-plus");
+        assert_eq!(name(&facts("SM-S947B", "m2s", "s5e9965", "s5e9965")), "galaxy-s26-plus-exynos");
         assert_eq!(name(&facts("SM-S942B", "m1s", "s5e9965", "s5e9965")), "galaxy-s26-exynos");
         assert_eq!(name(&facts("", "m1s", "", "")), "galaxy-s26-exynos");
         assert_eq!(name(&facts("SM-A566E", "a56x", "s5e8855", "s5e8855")), "galaxy-a56");

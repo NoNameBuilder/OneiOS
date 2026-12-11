@@ -51,7 +51,7 @@ fn host_device() {
     // variables a bridge (or the audio helper, which inherits them) reads. The S24 Ultra's entry holds no environment
     // default: its bridges behave as today.
     let t = host_table();
-    assert!(t.len() == 13 && t[0].name == "galaxy-s24-ultra");
+    assert!(t.len() == 15 && t[0].name == "galaxy-s24-ultra");
     for (i, e) in t.iter().enumerate() {
         assert!(!e.name.is_empty() && !e.label.is_empty() && !e.models.is_empty());
         assert!(std::ptr::eq(host_find(e.name).unwrap(), e));
@@ -118,9 +118,9 @@ fn host_device() {
         }
     }
     for e in t {
-        let is_ultra = e.name == "galaxy-s26-ultra";
-        assert_eq!(e.config.contains(&"s26-gpu-refresh-budget=1"), is_ultra, "{}", e.name);
-        assert_eq!(e.config.contains(&"s26-gpu-blob-prep=1"), is_ultra, "{}", e.name);
+        let is_big_s26 = e.name == "galaxy-s26-ultra" || e.name == "galaxy-s26-plus";
+        assert_eq!(e.config.contains(&"s26-gpu-refresh-budget=1"), is_big_s26, "{}", e.name);
+        assert_eq!(e.config.contains(&"s26-gpu-blob-prep=1"), is_big_s26, "{}", e.name);
     }
     // The home device (S24 Ultra): Boot 15k/15l stable defaults + Boot11-proved fast-first / core_ctl pins.
     assert!(
@@ -176,7 +176,7 @@ fn host_device() {
     assert!(std::ptr::eq(host_find("GALAXY-S23").unwrap(), &t[11]) && host_find("pixel").is_none());
     assert_eq!(
         host_names(),
-        "galaxy-s24-ultra, galaxy-s25-ultra, galaxy-s25, galaxy-s25-plus, galaxy-s26-ultra, galaxy-s26, galaxy-s26-exynos, galaxy-a56, galaxy-a55, xiaomi-mi-a3, galaxy-flip6, galaxy-s23, galaxy-s22-plus"
+        "galaxy-s24-ultra, galaxy-s25-ultra, galaxy-s25, galaxy-s25-plus, galaxy-s26-ultra, galaxy-s26, galaxy-s26-exynos, galaxy-a56, galaxy-a55, xiaomi-mi-a3, galaxy-flip6, galaxy-s23, galaxy-s22-plus, galaxy-s26-plus, galaxy-s26-plus-exynos"
     );
 
     // Each known phone by its model (the phone gates' properties).
@@ -211,6 +211,8 @@ fn host_device() {
         ("s26-sc51g", "SC-51G", "m1q", "canoe", "SM8850", "QTI", "galaxy-s26"),
         ("s26-snap", "SM-S942B", "m1q", "canoe", "SM8850", "QTI", "galaxy-s26"),
         ("s26-exynos", "SM-S942B", "m1s", "s5e9965", "s5e9965", "Samsung", "galaxy-s26-exynos"),
+        ("s26plus-snap", "SM-S947U", "m2q", "canoe", "SM8850", "QTI", "galaxy-s26-plus"),
+        ("s26plus-exynos", "SM-S947B", "m2s", "s5e9965", "s5e9965", "Samsung", "galaxy-s26-plus-exynos"),
         ("a56", "SM-A566E", "a56x", "s5e8855", "s5e8855", "Samsung", "galaxy-a56"),
         ("a55", "SM-A556B", "a55x", "s5e8845", "s5e8845", "Samsung", "galaxy-a55"),
         ("a55-225", "SM-A556E", "a55x", "s5e8845", "s5e8845", "Samsung", "galaxy-a55"),

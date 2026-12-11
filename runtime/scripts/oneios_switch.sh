@@ -1782,11 +1782,19 @@ elif [ "$S24U" = 1 ]; then
             echo "WARNING: verified on it (a magic close of /dev/watchdog was refused, EBUSY). A return that fails"
             echo "WARNING: restarts the phone into One UI." ;;
         # The Galaxy S26 (base), only on its three profiles (OneOS Profiles s-8850, s-8850-jp, s-9965).
-        SM-S942*:m1q:SM8850|SC-51G*:m1q:SM8850|SM-S942*:m1s:s5e9965)
+        SM-S942*:m1q:SM8850|SM-S941*:m1q:SM8850|SC-51G*:m1q:SM8850|SM-S942*:m1s:s5e9965|SM-S941*:m1s:s5e9965)
             echo "WARNING: Galaxy S26 (${P_SOC:-?}): using OneiOS's galaxy-s26 / galaxy-s26-exynos host row"
             echo "WARNING: (1080x2340@120 fallback); this switch, the watchdog hand-off and the return to One UI"
             echo "WARNING: in place are not verified on Galaxy S26 hardware here (another fork reports a session on"
             echo "WARNING: the SC-51G). A return that fails restarts the phone into One UI." ;;
+        SM-S947*:m2q:SM8850)
+            echo "WARNING: Galaxy S26+ (SM8850): using OneiOS's galaxy-s26-plus host row (the S26 Ultra's config);"
+            echo "WARNING: this switch, the watchdog hand-off and the return to One UI in place are not verified"
+            echo "WARNING: on Galaxy S26+ hardware here. A return that fails restarts the phone into One UI." ;;
+        SM-S947*:m2s:s5e9965)
+            echo "WARNING: Galaxy S26+ (Exynos): using OneiOS's galaxy-s26-plus-exynos host row (1440x3120@60"
+            echo "WARNING: fallback, 2D); this switch and the return to One UI in place are not verified on"
+            echo "WARNING: Galaxy S26+ hardware here. A return that fails restarts the phone into One UI." ;;
         # The Galaxy S25 Ultra, S25+ and S25 (OneOS Profiles s-ultra-8750, s-plus-8750, s-8750; OneiOS issue 100).
         SM-S938*:pa3q:SM8750|SM-S936*:pa2q:SM8750|SM-S931*:pa1q:SM8750)
             case "$P_DEVICE" in pa3q) S25_ROW=galaxy-s25-ultra ;; pa2q) S25_ROW=galaxy-s25-plus ;; *) S25_ROW=galaxy-s25 ;; esac

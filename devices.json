@@ -300,6 +300,51 @@
       ],
       "takeover": false,
       "tested": false
+    },
+    {
+      "devices": [
+        "m2q"
+      ],
+      "images": [
+        "24B156",
+        "24A446"
+      ],
+      "label": "Galaxy S26+ (SM-S947, SM8850)",
+      "models": [
+        "SM-S947"
+      ],
+      "name": "galaxy-s26-plus",
+      "platforms": [
+        "canoe"
+      ],
+      "socs": [
+        "SM8850"
+      ],
+      "takeover": true,
+      "tested": false
+    },
+    {
+      "devices": [
+        "m2s"
+      ],
+      "images": [
+        "24B156",
+        "24A446"
+      ],
+      "label": "Galaxy S26+ (SM-S947, s5e9965)",
+      "models": [
+        "SM-S947"
+      ],
+      "name": "galaxy-s26-plus-exynos",
+      "platforms": [
+        "s5e9965",
+        "erd9965"
+      ],
+      "socs": [
+        "s5e9965"
+      ],
+      "takeover": false,
+      "tested": false
     }
   ],
   "images": [
