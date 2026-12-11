@@ -3,7 +3,7 @@
 > Fork qualifier (this tree, `ios16-s25`): the release/tool default below is iOS 27 only.
 > `rt` is hard-rejected for iOS 16.5 `20F66` (`build_metal.rs`: "METAL_RUNTIME=rt has not been
 > ported to iOS 16.5 (20F66)"); the S25 fork ships 20F66 on the legacy `624bab3` bridge only
-> (standalone `userland/metal/build.sh` default). All patches 0001–0035 below are the iOS 27 stack.
+> (standalone `userland/metal/build.sh` default). All patches 0001–0036 below are the iOS 27 stack.
 
 The owner's decision of 2026-11-23: "We need to refactor our patches on top of the new upstream." The add-on moves
 from metal2vulkan `624bab3` (2026-10-29) to the newest `development` of
@@ -279,7 +279,7 @@ Its findings that hold for rt too: the pipeline cache and preprocess-pool commit
 | 0034 reflection-rate-map-data | Handle `constant metal::rasterization_rate_map_data &` in `reflection/derive.rs` (`size_align` and `pointee`), whose AIR metadata omits `air.arg_type_size` and `air.arg_type_align_size`, reflecting it as a read-only constant buffer binding (`DataType::None`, alignment 4, size 0) instead of refusing the entire pipeline reflection (`WeatherPoster` `custom_mesh_vert` / `particle_quad_vert` on boot11) | `reflection_accepts_rasterization_rate_map_data_buffer` unit test (awaiting host test run and boot12 verification) |
 | 0035 texture-view-1d-and-ms-array-casts | Extract `view_type_check` in `texture.rs` and allow `Type1D <-> Type1DArray` and `Type2DMultisample <-> Type2DMultisampleArray` texture view casts (plus `Type2DMultisampleArray` slice subranges and `slice_count == 1` checks for `Type1D`/`Type2DMultisample`), fixing `WeatherPoster` `a texture view that changes TextureType is not built` refusals on boot11 | `texture_view_type_casts_allow_1d_and_multisample_array_pairs` unit test (awaiting host test run and boot12 verification) |
 
-With all thirty-five: rt's unit tests (`build.sh test`), bridge unit tests, `oneios-ios` tests, and Intel Vulkan `m2v-rt-check --selftest` / `abi_smoke` / `--cfg m2v_gpu` cover the full patch stack (`0034` and `0035` added 2026-12-06, awaiting host test run and boot12 verification).
+With all thirty-six (0036's detailed table row is still pending; `0034` and `0035` added 2026-12-06, awaiting host test run and boot12 verification): rt's unit tests (`build.sh test`), bridge unit tests, `oneios-ios` tests, and Intel Vulkan `m2v-rt-check --selftest` / `abi_smoke` / `--cfg m2v_gpu` cover the full patch stack.
 
 **Note on `Dim::SubpassData` local-read input attachments (tested and reverted, 2026-12-02):** Lowering `[[color(n)]]` framebuffer fetch to `VK_DESCRIPTOR_TYPE_INPUT_ATTACHMENT` via `VK_KHR_dynamic_rendering_local_read` + `VK_KHR_push_descriptor` (tested as `0027` in S24 Ultra Batch 5 `out/session-logs/2026-12-02/s24u-batch5-120hz/xnuhost-settled.log`) regressed Adreno 750 GPU time **3.6–4.2×** on the same `evdev-swipe` workload (`3,484 us` -> `12,455–14,741 us`, `submit->retired mean 7,307 us` -> `18,832–19,946 us`, `over budget +624 of 658 frames`). In pinned Turnip `cecc0e9`, `dynamic_input_attachments_used` forces `FLUSH_PER_OVERLAP_AND_OVERWRITE` (`tu_pipeline.cc:3783`, `tu_cmd_buffer.cc:5541`) plus `TU_CMD_FLAG_CACHE_INVALIDATE | TU_CMD_FLAG_BLIT_CACHE_CLEAN | TU_CMD_FLAG_WAIT_FOR_IDLE` (`tu_cmd_buffer.cc:8443`) on dynamic input-attachment draws, serializing multi-layer `1440×3120` passes under `TU_DEBUG=nocb`. Reverted so `0023`–`0026` stay on the proven `3.48 ms` path.
 
