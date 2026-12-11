@@ -1,15 +1,18 @@
 #!/bin/bash
 # The runtime's whole host test suite with one command, on a Linux PC or on a Mac.
 #   runtime/host-tests.sh          Linux: the suite here.
-#                                  macOS: builds the Android parts here with the Mac's NDK (cargo, runtime/ndk-cc), then
+#                                  macOS: runs the return-chord fixture on the Mac, builds the Android parts here with
+#                                  the Mac's NDK (cargo, runtime/ndk-cc; the android-build lane), then
 #                                  runs the suite in an arm64 Ubuntu 24.04 container of Apple's `container` tool (its own
 #                                  small VM, booted with the kernel below) with the checkout mounted at its own path,
 #                                  then runtime/package/elf-check-test.sh and runtime/package/test.sh here (they need
 #                                  the NDK).
 #   runtime/host-tests.sh --kernel macOS: (re)build that kernel only, then stop
-#   runtime/host-tests.sh --suite  the suite alone, where it is (the container runs this, with STRICT=1 and PREBUILT=1:
-#                                  the Android xnuhost and test image are the Mac's and are never remade there)
-# The suite, one line each at the end (pass, FAIL or skipped). The runtime is the Rust workspace runtime/Cargo.toml
+#   runtime/host-tests.sh --suite  the suite alone, where it is (the container runs this, with STRICT=1, PREBUILT=1,
+#                                  RETURN_CHORD_ON_HOST=1, JOBS and its own CARGO_TARGET_DIR: the Android xnuhost and
+#                                  test image are the Mac's and are never remade there)
+# The suite, one line each at the end (pass, FAIL or skipped; on Linux links+package share one skipped entry). The
+# runtime is the Rust workspace runtime/Cargo.toml
 # (runtime/RUST.md):
 #   return-chord runtime/tests/return-chord.sh: the switch script's return volume-chord watcher against stand-in
 #             evdev nodes (a stale node path, a re-enumerated node, a reused node), without signalling a phone
@@ -17,11 +20,12 @@
 #             stand-in KGSL scenarios when external/virglrenderer is there (the memory ones need /dev/udmabuf), the display
 #             helper, the bridges (the binder tests on a binderfs in a user namespace: they say "skipped" when the kernel
 #             has no binderfs), the camera, the encoder (its stand-in streams decoded by ffmpeg when it is there)
-#   lint      cargo fmt --check and cargo clippy --workspace --all-targets -D warnings, on the host
+#   lint      cargo fmt --all --check and cargo clippy --workspace --all-targets --locked --keep-going -D warnings, on the host
 #   lint-android with the NDK: cargo clippy --workspace --all-targets --locked --target aarch64-linux-android
 #             -- -D warnings
+#   display-link-policy  CXX syntax-only compile of runtime/xnuhost/src/display_link_policy.cpp
 #   boot      only with QEMU=1 (skipped by default, CLAUDE.md 2026-11-24): runtime/xnuhost/check-arm64.sh smoke check: the vCPU machinery alone, then the static Android xnuhost
-#             booting the Rust test kernel three times (the normal boot, ram=auto, the restart loop) under qemu-aarch64 on
+#             booting the Rust test kernel five times under qemu-aarch64 on
 #             an x86_64 PC, as it is on an arm64 host (the container on a Mac: check only, with the Mac's binaries)
 #   port      scripts/port/test-verify-host.sh: the read-only phone preflight against stand-in phones (S24 Ultra, S25
 #             Ultra, S25, S26 Ultra, A56, and refusals)
@@ -41,17 +45,21 @@
 #             it (must fail) and on a stage of runtime/build.sh
 #   package   runtime/package/test.sh, when the NDK is there (on a Mac it runs on the Mac, after the container)
 # The kernel (macOS): the default kernel of `container` has neither binderfs nor udmabuf and loads no modules. The first
-# run builds, once, Linux $KVER (kernel.org, SHA-256 checked) with the default kernel's own configuration
-# (/proc/config.gz) plus ANDROID_BINDER_IPC, ANDROID_BINDERFS (no default devices) and UDMABUF, in a container, into
+# run builds Linux $KVER (kernel.org, SHA-256 checked; --kernel rebuilds even when present) with the default kernel's
+# own configuration
+# (/proc/config.gz) plus ANDROID_BINDER_IPC, ANDROID_BINDERFS (no default devices) and UDMABUF (USER_NS also asserted
+# =y), in a container, into
 # out/host-tests/vmlinux-$KVER-oneios (about 15 minutes on an M4). Only this script's containers boot it (`container run --kernel`);
 # the system's default kernel is not changed. On this path a binder test skipped for want of a binderfs, or a missing
 # /dev/udmabuf, is a FAIL (the lines the harness-less binder tests print; a library test's skip line is captured by cargo).
-# Capabilities: none but CAP_SETFCAP (--cap-drop ALL --cap-add SETFCAP). The binder tests re-run themselves in a user
-# namespace (runtime/bridges/hal/binderfs.rs) that maps uid 0, which the kernel allows only with CAP_SETFCAP; the binderfs
-# mount in that namespace needs nothing more (there is no seccomp filter). Nothing else of the Mac is mounted.
+# Capabilities (the suite container): none but CAP_SETFCAP (--cap-drop ALL --cap-add SETFCAP). The binder tests re-run
+# themselves in a user namespace (runtime/bridges/hal/binderfs.rs) that maps uid 0, which the kernel allows only with
+# CAP_SETFCAP; the binderfs mount in that namespace needs nothing more (there is no seccomp filter). The kernel-build
+# container instead carries no cap flags and mounts $KOUT:/k. Nothing else of the Mac is mounted in the suite container.
 # Env: IMAGE (oneios-hosttests:4, built from the Containerfile below when missing), NDK (the SDK's ndk/28.2.13676358),
 #      JOBS (the container's CPUs; default: the Mac's CPUs), MEMORY (the container's, 8G), CARGO_TARGET_DIR
-#      (runtime/target/host-tests), KERNEL (another kernel file for the container).
+#      (default runtime/target/host-tests; the Mac android build and the suite container each override it), KERNEL
+#      (another kernel file for the container).
 set -uo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
