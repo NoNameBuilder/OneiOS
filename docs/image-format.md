@@ -93,14 +93,14 @@ file of the set is from that one restore file except `kernel.kc` (24A446's kexts
 
 ## 2. Profile
 
-`profiles/<name>.toml` pins one build, as MysticGSI's patch sets and UniXNU's `profiles/os/*/profile.toml` do.
+`profiles/<name>.toml` pins one build, as MysticGSI's patch sets and UniXNU's `profiles/os/*/profile.toml` do. The 11 `profiles/host-galaxy-*.toml` plus `host-xiaomi-mi-a3-sm6125.toml` host records (no code reads them) and the reference-only `ios-27.0.1-a56.toml` are not IPSW profiles.
 
 | Table | Keys |
 | --- | --- |
 | top | `schema = 1` |
-| `[os]` | `name`, `version`, `build`, `device`, `board`, `chip_id`, `board_id`, `arch`, `family` |
+| `[os]` | `name`, `version`, `build`, `device`, `board`, `platform`, `chip_id`, `board_id`, `arch` (`family` is only a manifest fallback, not a profile key) |
 | `[ipsw]` | `url` (Apple's CDN), `size`, `sha256` (whole file), `metadata` (where the URL came from), `variant` (the BuildManifest identity), `need_gib` |
-| `[[member]]` | `role`, `component` (BuildManifest key), `path` (ZIP member), `size`, `crc32`, `buildmanifest_digest` (recorded by the fetch, not enforced; below), then `sha384` or `sha256`, or `aea = true`; `udif = true` (a volume whose `.dmg` is a UDIF disk image) with `plain_sha256` |
+| `[[member]]` | `role`, `component` (BuildManifest key), `path` (ZIP member), `size`, `crc32`, `buildmanifest_digest` (recorded by the fetch, not enforced; below), then `sha384` or `sha256`, or `aea = true`; `udif = true` (a volume whose `.dmg` is a UDIF disk image) with `plain_sha256` (AEA members carry `plain_sha256` too: both 24A446 AEA files pin it) |
 | `[image]` | `format = 1`, `id`, `stage`, `archive`, `chunk`, `seed`, `kernel` |
 | `[image.files]` | role -> path in the set |
 | `[data]` | `volume_uuid`, `volume_name`, `store_gib`, `source`, `epoch` |
@@ -265,8 +265,7 @@ The list's own SHA-256 is in the manifest, so one hash of a few hundred KiB at s
 chunk read later. `oneios-tool image verify` checks each image against its list.
 
 Every multi-byte field is little endian. The two readers validate the chunk size differently, and both
-accept the writer's default (1 MiB; `write_hashes` itself takes any chunk 1..=4 GiB-1 — from `--chunk` or a
-profile — so a list outside the intersection below can be written, just not read by both): the tool reader (`oneios-image`) requires chunk ≥ 4096 and a
+accept the writer's default (1 MiB; `write_hashes` itself takes any chunk 1..=4 GiB-1 — from `--chunk` only, since a profile `[image] chunk` must be a power of two ≥4096 or the profile loader rejects it — so a list outside the intersection below can be written, just not read by both): the tool reader (`oneios-image`) requires chunk ≥ 4096 and a
 power of two, with no upper bound; the runtime verifier (`xnuhost` `Verify::open`) requires
 4096..=16 MiB and 512-byte alignment, requires the header size field to equal the manifest's file size,
 and caps the list file at 64 MiB. A chunk size outside the intersection (for example 4608, or 32 MiB)
@@ -340,11 +339,11 @@ changed, so every tweak to the system is a change to the Data seed, a file in `o
 | `ONEIOS_OWNERS` | file to append owner rules to: `PATH<tab>UID<tab>GID<tab>MODE` and an optional `<tab>R` for the whole tree below. `PATH` is relative to `ONEIOS_DATA`, `MODE` octal or `-` |
 | `ONEIOS_INFO` | file to write one JSON value to; it becomes `tweaks.info` in the manifest |
 | `ONEIOS_EPOCH`, `ONEIOS_DATA_UUID` | the profile's `[data]` values |
-| `ONEIOS_ALLOW_NO_METAL=1` | explicitly allow an intentionally CPU-only S24 Ultra image: the repository build skips its Metal check, and the hook places no bundle |
+| `ONEIOS_ALLOW_NO_METAL=1` | explicitly allow an intentionally CPU-only S24 Ultra image: the builder reads it itself (its Metal check and the built-in hook place no bundle); it is not in the env list passed to external hook processes |
 
 For `ONEIOS_DEVICE=iPhone18,2`, the built-in hook checks a given `NativeAdrenoMetal.bundle`: its `oneios-target`
 and the adjacent `NativeAdrenoMetal.build.json` must name `<device> <build>`, or the hook stops before it replaces
-the image set (a bundle built for another image, or one with no target or record, is refused). A missing bundle is
+the image set (a bundle built for another image is refused; a bundle with no `oneios-target` or no build record is refused only when the target is required — `ONEIOS_DEVICE=iPhone18,2` without `ONEIOS_ALLOW_NO_METAL=1` — while a present-but-mismatched record is refused either way). A missing bundle is
 not refused by the hook. On a PC, `oneios-tool build image --repo .` refuses an S24 Ultra image with no matching
 bundle before it mounts anything; set `ONEIOS_ALLOW_NO_METAL=1` there only when CPU composition is intentional. `--no-hook` /
 `--no-tweaks` still explicitly skips the hook.
