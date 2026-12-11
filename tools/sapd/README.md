@@ -1,8 +1,9 @@
 # tools/sapd
 
 The App Store's storefront-signing service, in Rust (OneiOS's port of ipatool v2.7.0's SAP engine;
-docs/sapd.md). On the iOS boot it listens on `127.0.0.1:8099` and signs the App Store / Weather chain's
-requests so the catalog can be browsed without an Apple ID.
+docs/sapd.md). When staged and enabled it listens on `127.0.0.1:8099` and signs the App Store / Weather chain's
+requests so the catalog can be browsed without an Apple ID (staging/enabling is opt-in; it does not run on
+every boot unconditionally). The guest-side FairPlay companion, `fairplay_serve.c`, lives in this directory too.
 
 Build and everything else: `docs/sapd.md`, `oneios-tool build guest sapd`, `scripts/sapd/host-test.sh`.
 The legacy `scripts/sapd/build.sh` entry point only dispatches to the Rust build.
@@ -14,8 +15,9 @@ cache of the four pinned Apple files, downloading only when it is absent or inva
 signature may buy; content/install/streaming stay server-gated.
 
 The four Apple files (CoreFP, CommerceKit, CommerceCore, CoreFP.icxs) and the Unicorn build output are
-**Apple's / GPL code and are never committed** — they live only in git-ignored `out/` and `inputs/`.
-Everything in this directory is source, scripts and docs.
+**Apple's / GPL code and are never committed** — they live in git-ignored `out/` and `inputs/` (plus the
+`$HOME/.cache` fallback and cargo intermediates under `target/`).
+Everything tracked in this directory is source and docs (the scripts live in `scripts/sapd/`).
 
 Credit: the engine is a clean Rust re-implementation of `github.com/majd/ipatool/v2@v2.7.0`
 `internal/sap` (MIT); the iOS patch in `patches/` is ipatool's; the inject libraries it pairs with
