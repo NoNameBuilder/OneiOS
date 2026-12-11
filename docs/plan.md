@@ -14,7 +14,7 @@ iPhone18,2. Main track: iOS 27 as a OneOS/OneLineage-style guest on the running 
 Gunyah VM is a side note (section 8). The OnePlus phones and the native reboot-switch are dropped
 (section 9). (Today the tree carries a 15-row host table — S22…S26 families, Flip6, A55/A56, Mi A3 —
 in `host_device.rs`, and an iOS 16.5 profile alongside iOS 27; file paths, script names, driver
-names and the M0 deliverables named below are as of 2026-11-10 and most have since moved:
+names, milestone gates and the M0 deliverables named below are as of 2026-11-10 and have since moved or been built differently (prelink Python retired for Rust steps; current stage/scripts/manifest/virtio names are the ones now used below):
 `android/vphone-native` → `runtime/xnuhost`, probe scripts still in `tools/probe/` (only pc-side
 helpers went to `oneios-tool`), stage dir → `/data/local/tmp/oneios/image`.)
 
@@ -54,7 +54,7 @@ but depends on a hypervisor that is unreliable on this SoC with a kernel we cann
 | Guest starts in a mount namespace with `/system` = image and `/data` = stage; `zygote_exec` stands in for init | [F] `OneOS/switcher/native/zygote_launcher.c`, `docs/zygote-sockets.md` | `xnuhost` stands in for the whole kernel: it is started in a namespace that contains only the stage and the device nodes it uses |
 | Guards on the guest framework (own vold, no weaver/gatekeeper writes, storage and installd guards, app ids from 15000) | [F] `OneOS/docs/new-guest-systems.md` "Safety patches" | Mostly not needed [I]: an iOS guest has no binder client and no path to One UI's vold, keystore or gatekeeper. The one guard that matters is the namespace: nothing of One UI's `/data` is visible |
 | Return in place when a baseline taken at the switch still holds, else reboot; failsafe reboot on any failed check | [F] `OneOS/docs/inplace-return.md` | Same structure, shorter: kill the guest tree, check nothing of the stage is mounted or mapped, start zygote. Reboot as failsafe |
-| Volume Up + Volume Down for 3 s returns | [F] `OneOS/README.md` | Same: `xnuhost` reads the key events itself |
+| Volume Up + Volume Down for 3 s returns | [F] `OneOS/README.md` | Same (as built: the switch's volume-key readers, not xnuhost itself) |
 | Works with temporary root; root is reactivated after a reboot return | [F] `OneLineage/README.md` Requirements ("Can be temp-root too"); `OneOS/README.md` step 8 | Same. A reboot return loses KernelSU until it is loaded again |
 | Has run on the S24 Ultra (SM-S928) with KernelSU | [F] `OneOS/README.md` status table (Infinity-X 4.1) | The stop/start mechanics are proven on this phone model |
 
@@ -96,7 +96,7 @@ Analogue of OneOS's `system.raw` + package set + stage. Everything Apple's is bu
 build machine from the owner's iPhone18,2 27.0.1 restore files and never enters git or a release
 (same rule as OneOS's images, `OneOS/README.md` "Where the images come from").
 
-Stage folder: `/data/local/tmp/vphone-ios/` (root-owned, mode 700).
+Stage folder: `/data/local/tmp/oneios/` (root-owned, mode 700; this plan wrote `/data/local/tmp/vphone-ios/`).
 
 | File | What it is | Built from / with |
 | --- | --- | --- |
@@ -105,9 +105,9 @@ Stage folder: `/data/local/tmp/vphone-ios/` (root-owned, mode 700).
 | `kernel.kc` | Source-built xnu-12377.121.6 with the Darwin 26 system calls, plus the original iPhone18,2 kexts prelinked, plus our host drivers | UniXNU `XnuPrelink` and a new OS profile (section 6) |
 | `xnuhost` | ELF executable: loads `kernel.kc`, provides the "hardware" (section 5) | New; Rust, in `android/vphone-native` next to `launcher.rs` |
 | `stub` | Small static ELF every iOS task runs inside | New |
-| `data.seed`, `data.store` | Data volume seed (setup skipped, preferences) and a sparse file of changed blocks. The stage's `/data` | UniXNU's Data store format [F] (`UniXNU-droidvm/README.md` "Data disk", `package/DroidVMDataStore.c`); `scripts/seed-data-skip-setup.py` |
-| `overlay/` | Metal plugin bundle, owner trust bundle with its CDHashes, debug tools (`applebox`, `ownervisor`, dropbear) | Droid-VM/NativeMetal, `metal2vulkan` (also our submodule), Turnip; `make-owner-trust-bundle.py` [F] |
-| `image.json` | Sizes and SHA-256 of all of the above; the app refuses anything else | As `OneOS/app-android/.../Images.kt` |
+| `data.seed`, `data.store` | Data volume seed (setup skipped, preferences) and a `data/` directory of changed blocks. The stage's `/data` | UniXNU's Data store format [F] (`UniXNU-droidvm/README.md` "Data disk", `package/DroidVMDataStore.c`); `scripts/seed-data-skip-setup.py` (since retired; the seed format changed 2026-11-21) |
+| `overlay/` | Metal plugin bundle, owner trust bundle with its CDHashes, debug tools (`applebox`, `ownervisor`, dropbear) | Droid-VM/NativeMetal, `metal2vulkan` (also our submodule), Turnip; `make-owner-trust-bundle.py` [F] (since retired; Rust prelink steps now) |
+| `manifest.json` | Sizes and SHA-256 of all of the above; the app refuses anything else | As `OneOS/app-android/.../Images.kt` |
 
 The existing vphone VM disk is **not** the image. Its Data volume's keys live in that VM's sepOS
 storage [I], and its kernel is the vresearch101 one (approach 4). It stays useful as an oracle: a
@@ -116,18 +116,18 @@ running, correct iOS 27.0.1 where the same daemon's system calls, IORegistry and
 
 Session scripts (new, modelled on `OneOS/switcher/assets/`, shipped as app assets):
 
-- `ios_switch.sh`: preflight (root, `image.json` hashes, battery >= 30 %, temperature, nothing left
+- `oneios_switch.sh` (plan: `ios_switch.sh`): preflight (root, `manifest.json` hashes, battery >=30% or charging/full, temperature, nothing left
   mounted under the stage, enough free RAM after the stop), then baseline (boot id, pids of vold,
   keystore2, surfaceflinger, the Wi-Fi state), then stop zygote and keep it stopped
   (`oneos_switch.sh` [4b/6] pattern).
-- `ios_start.sh`: new mount namespace with the stage, `/dev/kgsl-3d0`, the input event nodes, a tun
+- `ios_start.sh` (as built: part of `oneios_switch.sh`): new mount namespace with the stage, `/dev/kgsl-3d0`, the input event nodes, a tun
   device and nothing else of `/data`; start `xnuhost`; start the display helper.
-- `return_to_oneui.sh`: kill the `xnuhost` tree, check no process is left in the namespace and no
+- `return_to_oneui.sh` (as built: `oneios_return.sh`): kill the `xnuhost` tree, check no process is left in the namespace and no
   stage file is mapped, release the display layer, `start zygote`; any failed check ends in the
   reboot failsafe (`OneOS/docs/inplace-return.md` gates A and "Before anything starts").
 - Two session modes. **Overlay** (development, milestones 0-6): One UI stays up, the guest is a
   full-screen activity of the existing app, no root. **Takeover** (milestone 7): the OneOS-style
-  session above.
+  session above. (As built: hosted is the default session mode and also stops zygote; takeover is opt-in.)
 
 ## 5. xnuhost: what must run under iOS 27 so launchd, backboardd and SpringBoard come up
 
@@ -135,7 +135,7 @@ Session scripts (new, modelled on `OneOS/switcher/assets/`, shipped as app asset
  One UI's Linux kernel (unchanged)
  ├─ xnuhost  (one Linux process: "the XNU kernel")
  │    ├─ kernel.kc: xnu-12377 (UniXNU arm64e + iOS 27 profile) + original iPhone18,2 kexts
- │    │     + host drivers: HostBlock, HostDisplay, HostHid, HostGpu, HostNet, HostAudio
+ │    │     + virtio host drivers: block/display/input/GPU/net/audio (plan names: HostBlock, HostDisplay, HostHid, HostGpu, HostNet, HostAudio)
  │    ├─ host layer (Rust): memory (one memfd = guest RAM), task/thread control, timers,
  │    │     "interrupts" (eventfd threads), the Linux side of each host driver
  │    └─ N vCPU threads running XNU's scheduler
@@ -196,7 +196,7 @@ Session scripts (new, modelled on `OneOS/switcher/assets/`, shipped as app asset
 
 iOS user code reads its thread-specific data base from `TPIDRRO_EL0`. Linux leaves that register at 0
 for every native task [F] (Darling hit it: "dyld's `_tlv_get_addr` read `TPIDRRO_EL0`, which Linux
-always leaves at 0", PR 1818). User space cannot set it. Two ways, decided by milestone 0:
+always leaves at 0", PR 1818). User space cannot set it. Two ways (as built: option 1, text fixup — `TPIDRRO_EL0` reads rewritten to `TPIDR_EL0`, CPU-number reads to `mov xN, #0`, writes to nop):
 
 1. **Text fixup, no root** [I]: when a page is mapped executable, rewrite
    `mrs xN, TPIDRRO_EL0` to `mrs xN, TPIDR_EL0` (same length), keep the TSD base in `TPIDR_EL0`
@@ -230,11 +230,11 @@ Each replaces a virtio driver of the DroidVM board with a direct use of One UI's
 | --- | --- | --- |
 | Root and Data disks | `NativeVirtioBlock`, `NativeRamBlock`, `DroidVMDataStore.c`, verified root | `pread`/`pwrite` on the stage files |
 | Display (backboardd's IOMobileFramebuffer) | `GopFramebuffer`/`DroidVMVirtioGpuDisplay.cpp` under the original `IOMobileFramebufferLegacy` | Overlay mode: the app's Surface. Takeover: a root SurfaceControl layer on One UI's surfaceflinger, as OneOS's `OneOSBootStatus.dex` draws without ActivityManager [F] (`OneOS/docs/boot-status.md`); zero-copy through AHardwareBuffer [I] |
-| Touch, keys, sensors | `NativeHidInput`, `DroidVMVirtioInput.c` | Overlay: the app's touch events (our `touch.rs`). Takeover: `/dev/input/event*` |
+| Touch, keys, sensors | `NativeHidInput`, `DroidVMVirtioInput.c` | Overlay: the app's touch events (our `input.rs` (plan: `touch.rs`)). Takeover: `/dev/input/event*` |
 | GPU (Metal) | NativeMetal plugin + metal2vulkan + Turnip in the guest, virtio-gpu native context to the host's `drm2kgsl` | Same plugin and Turnip; the kernel side forwards the KGSL calls to `/dev/kgsl-3d0` directly and backs GPU buffers with the task's memfd pages (the import path DroidVM's host uses: udmabuf, `gunyah_host_mod/README.md` "udmabuf") [I] |
 | Network | `DroidVMVirtioNet.c` + `DroidVMVirtioEthernet.cpp` on IONetworkingFamily-177 | Overlay: user-mode NAT as today (`net.rs`). Takeover: tun device; Wi-Fi association kept by driving One UI's wpa_supplicant [I] |
-| Audio | virtio-snd device | AAudio, as `audio.rs` does now |
-| Video codecs | VideoToolbox paravirtualisation over virtio-media (`706338e`, `1479852`) | Later; the vtpv message contract is the one reims-vgpu documents (`macOS-DroidVM/docs/reims-vgpu-vtpv-contract.md`) |
+| Audio | virtio-snd device | AAudio, as the audio bridges under `runtime/bridges/` do now (plan: `audio.rs`) |
+| Video codecs | VideoToolbox paravirtualisation over virtio-media (`706338e`, `1479852`) | Later in this plan (as built: shipped over MediaCodec since 2026-11-24); the vtpv message contract is the one reims-vgpu documents (`macOS-DroidVM/docs/reims-vgpu-vtpv-contract.md`) |
 
 **Can the IOGPU / ParavirtualizedGraphics user-client protocol feed reims-vgpu directly?** No.
 reims-vgpu is the host end of the *device* protocol that Apple's AppleParavirtGPU kext speaks; the
@@ -252,7 +252,7 @@ Everything UniXNU and DroidVM have published at 27.0.1 is iPadOS (iPad17,3 J820A
 | Piece | Carries over | What changes for iOS 27.0.1 on iPhone18,2 |
 | --- | --- | --- |
 | XNU base: xnu-12377.121.6 "with the Darwin 26 system calls added", arm64e profile, 4 KiB patches, `ipados27-bringup.patch`, scheduler/idle patches | Yes [I] | The VM-specific ones (`non-apple-vcpu-*`, `droidvm-amp`, `droidvm-timebase-24mhz`) are replaced by the xnuhost machine layer. If iPhone userland calls a system call the iPad one does not, add it to the series [U] |
-| `XnuPrelink` and the kext root list | Tool yes | New pins from the iPhone18,2 kernelcache: its SHA-256, the AMFI early-init address, `abi/original-classes.json`, the reviewed fileset, the regression policy. This is a new OS profile `ios-27.0.1-<build>`; it is review work, not design work |
+| `XnuPrelink` and the kext root list | Tool yes | New pins from the iPhone18,2 kernelcache: its SHA-256, the AMFI early-init address, `abi/original-classes.json`, the reviewed fileset, the regression policy. This is a new OS profile (as built: `profiles/ios-27.0.1-iPhone18,2.toml`; plan wrote `ios-27.0.1-<build>`); it is review work, not design work |
 | Verified root, owner trust bundle, Data seed and store | Yes | New volume UUIDs and manifests; the seed's skip-setup preferences need the iPhone setup panes (SIM, Face ID) added [I] |
 | `AppleKeyStoreState`, `SoftwareAES` | Yes [I] | An iPhone has more SEP clients (biometrickitd, Secure Element, Wallet); keep them from blocking boot [U] |
 | Device identity | Mechanism yes | ADT `model`/`target-type`/`compatible` for iPhone18,2 instead of `iPad17,3`/`J820AP`; drop `ipad_identity = true` (`UniXNU-droidvm/board.toml`); MobileGestalt must report a phone so SpringBoard builds the phone UI |
@@ -269,15 +269,15 @@ rules (`ios26-port-status.md` section 1), and the userland root tweaks list (`ro
 Their SoC drivers (UFS, Adreno register code, Wi-Fi) are not needed, because One UI's kernel keeps
 driving the hardware.
 
-## 7. Milestones
+## 7. Milestones (original sequence, superseded)
 
-Effort in person-weeks (pw). Each ends with a test on the S24 Ultra. Milestones 0-2 are go/no-go
+Effort in person-weeks (pw) as estimated then. Each was to end with a test on the S24 Ultra. Milestones 0-2 are go/no-go
 gates; if one fails, stop and take section 8.
 
 ### M0. Phone and kext probes (1-2 pw)
 
 Deliverables:
-- `tools/xnuhost-probe/` (new): one static arm64 binary, run both from `adb shell` (through KernelSU)
+- `tools/xnuhost-probe/` (new in this plan; never built — M0 dropped): one static arm64 binary, run both from `adb shell` (through KernelSU)
   and from inside the app's sandbox, reporting: kernel release, page size, user VA bits; PAC features
   and that a pointer signed before `fork` authenticates in the child and not after `exec`;
   `PR_PAC_SET_ENABLED_KEYS`; a trapped `svc #0x80` round trip through seccomp and its cost in ns;
@@ -288,7 +288,7 @@ Deliverables:
   EL1-only instructions and hard-coded high-half address tests per kext.
 - Optional [U]: whether a harmless out-of-tree module loads (DroidVM's app does this from its Kernel
   Module tab, `gunyah_host_mod/README.md`); decides 5.3 option 2 and section 8.
-- `docs/xnuhost-probes.md` with the numbers.
+- `docs/xnuhost-probes.md` with the numbers (never written; M0 dropped).
 
 Test: the probe prints all results on the phone in both contexts. Gate: seccomp trap, executable
 memfd and fork-shared PAC keys work; census shows a rewritable number of sites (tens to low
@@ -307,14 +307,14 @@ measured against M0.
 ### M2. XNU boots in user mode, with Apple's kexts (16-24 pw; the heart of the plan)
 
 Deliverables:
-- New XNU machine configuration `LINUXHOST` beside `BCM2837` in the UniXNU tree (fork of
-  https://github.com/UniXNU/UniXNU, patches in a new `patches/xnu-linuxhost/` series): new pmap,
+- New XNU machine configuration `XNU_HOSTED` gate (plan wrote `LINUXHOST`) beside `BCM2837` in the UniXNU tree (fork of
+  https://github.com/UniXNU/UniXNU; as built, patches are the `kernel/patches/oneios-hosted/` series): new pmap,
   context switch, trap entry, timers, idle, copyio; kernel linked low.
 - `xnuhost` loads the kernel collection, starts N vCPUs, reaches `bsd_init`.
 - Prelink of the original kexts for this layout with the M0 rewrites (extend
-  `kits/XnuPrelink/emit_prelink.py`), first corecrypto + IOSurface + IOHIDFamily, then the full root
+  `kits/XnuPrelink/emit_prelink.py` — since retired for Rust prelink steps), first corecrypto + IOSurface + IOHIDFamily, then the full root
   list.
-- `HostBlock` driver; source-only kernel boots a small RAM root first (as UniXNU bring-up profiles
+- virtio block/data-store driver (plan: `HostBlock`); source-only kernel boots a small RAM root first (as UniXNU bring-up profiles
   do, `UniXNU/docs/devices/erhai.md`).
 
 Test on the phone: kernel log shows IOKit matching quiet with the full root list; a static test
@@ -325,7 +325,7 @@ not the profile's.
 ### M3. launchd and a shell from the iOS 27 image (5-8 pw) - first user-visible milestone
 
 Deliverables: the iPadOS profile's `os.img`/`systemos.img` first, then the new
-`profiles/os/ios-27.0.1-<build>` (section 6) and its images; verified root; dyld shared cache mapped
+`profiles/ios-27.0.1-iPhone18,2.toml` (plan: `profiles/os/ios-27.0.1-<build>`) (section 6) and its images; verified root; dyld shared cache mapped
 with 16 KiB fixups; the thread-register solution of 5.3; Data seed and store; dropbear from the
 overlay.
 Test: on the phone, Apple's `launchd` is pid 1, `launchctl list` answers, a shell over the guest's
@@ -334,9 +334,9 @@ dropbear runs `sw_vers` (reporting iOS 27.0.1) and `ps`; 30 minutes without a ke
 
 ### M4. backboardd and SpringBoard, CPU-rendered (8-12 pw)
 
-Deliverables: `HostDisplay` under the original IOMobileFramebufferLegacy; `HostHid` digitizer;
+Deliverables: virtio-GPU display (plan: `HostDisplay`) under the original IOMobileFramebufferLegacy; input bridge digitizer (plan: `HostHid`);
 `AppleKeyStoreState`, `SoftwareAES`; iPhone identity and device-tree values; telephony and hardware
-daemons idled; app-side full-screen Surface in overlay mode (reuse the Compose screen and `touch.rs`).
+daemons idled; app-side full-screen Surface in overlay mode (reuse the Compose screen and `input.rs` (plan: `touch.rs`)).
 Build on: `UniXNU-droidvm/ipados27/scripts/build-droidvm-legacy-display.py`,
 `build-droidvm-hid-input.py`, `package/` sources.
 Test: lock screen, swipe to the home screen, open Settings, on the phone's own screen inside the
@@ -345,7 +345,7 @@ app. Record boot-to-lock-screen time and frame rate (compare: about 1 minute in 
 
 ### M5. Metal on the Adreno 750 (6-10 pw)
 
-Deliverables: `HostGpu` (KGSL forwarder and buffer import); NativeMetal plugin, metal2vulkan (our
+Deliverables: virtio-GPU/KGSL forwarder and buffer import (plan wrote `HostGpu`); NativeMetal plugin, metal2vulkan (our
 submodule's fixes included) and Turnip built for the iPhone shared cache; plugin in the owner trust
 bundle; sandbox grants.
 Build on: Droid-VM/NativeMetal, Droid-VM/UniXNU `patches/mesa/turnip-darwin-virtgpu.patch`,
@@ -357,16 +357,16 @@ reims-vgpu path of 5.5.
 
 ### M6. Network, audio, apps (4-8 pw)
 
-Deliverables: `HostNet` (user-mode NAT in overlay mode), `HostAudio` over AAudio, app install
-(`ipatool`/`lsdiag`), thread placement and ADPF hints from `adpf.rs`/`rootboost.rs` applied to task
+Deliverables: virtio-net (plan: `HostNet`; user-mode NAT in overlay mode), virtio-audio over AAudio (plan: `HostAudio`), app install
+(`ipatool`/`lsdiag`), thread placement and ADPF hints (plan named `adpf.rs`/`rootboost.rs`; as built, the Treble hint flag in `treble_power.rs`) applied to task
 threads.
 Test: Safari loads a page, a video plays with sound, one App Store app installed from an IPA runs.
 
 ### M7. The OneOS-style switch (4-6 pw; needs root)
 
-Deliverables: `ios_switch.sh`, `ios_start.sh`, `return_to_oneui.sh`, the root display helper, direct
+Deliverables: `oneios_switch.sh`/`oneios_return.sh` (plan: `ios_switch.sh`, `ios_start.sh`, `return_to_oneui.sh`), the root display helper, direct
 input, tun networking with Wi-Fi kept up, volume-key return, a session log, the app's Switch /
-Back to One UI screens, `image.json` checks.
+Back to One UI screens, `manifest.json` checks.
 Build on: `OneOS/switcher/assets/oneos_switch.sh` (preflight and zygote stop), `return_to_oneui.sh`
 and `docs/inplace-return.md` (baseline, gates, failsafe), `docs/boot-status.md` (root SurfaceControl
 layer), `docs/zygote-sockets.md` (why One UI's zygote must stay stopped).
@@ -386,7 +386,7 @@ The spread is M2; the estimate has no precedent to calibrate against.
   it unchanged.
 - It needs root each boot, `/dev/gunyah` (present in this phone's root-boost log), and DroidVM's host
   modules loaded into the running kernel: `gunyah_host_share` (the pseudo-unprotected mode that
-  shares RAM with the guest, "No kernel patch"), `gh_unmovable`, `udmabuf`, and on 6.1 kernels
+  shares RAM with the guest, "No kernel patch"), `gh_unmovable` (probed, never required), `udmabuf`, and on 6.1 kernels
   `gunyah_kvcalloc` [F] (`gunyah_host_mod/README.md`).
 - SM8650 specifically: "fails to boot normally due to a ... Gunyah memory allocation issue ... may
   boot successfully with a small probability", fixed by two kernel patches [F]
