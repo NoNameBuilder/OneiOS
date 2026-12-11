@@ -17,6 +17,7 @@
  *                        exist) and /dev/btwake (27's opens it before the pipe)
  *   oneios_bt.c          start, kill switch oneios_bt=0, the result line, bluetoothd's transport (oneios-bt-hci)
  *   oneios_bt_env.h      BT_HCI_TRANSPORT for bluetoothd (no kernel calls; host test test_bt_env.c)
+ *   oneios_bt_coex.h     AWDL coex clamping (used by oneios_bt_h4.c)
  *   OneiOSBluetooth.cpp  the device tree's "bluetooth" nub: the address in use, hidden when off
  * Not ported (the phone's HAL does them): UART, clocks, rails, power pulses, firmware download.
  */

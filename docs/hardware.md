@@ -1322,6 +1322,8 @@ join enabled requested by "..." enabled 1`). The Settings switch off and on, or 
 - `hci.rs`: packet length checks both ways, the state, the address file. It logs `bluetooth: the controller hears
   devices: N report(s) so far (LE advertising|inquiry result)` for the first report and for each power of two after
   it: a scan of bluetoothd's that finds devices can be read in xnuhost's log (2026-11-12; not yet seen on the phone).
+- `hci_sim.rs`: the simulated controller backend (`bluetooth=sim`); `le_scan.rs`: LE scan result handling;
+  `le_adv.rs`: LE extended advertising replay for strict BT 5.x controllers.
 
 ### First session with the HAL bridge on (prelink's session 2, 2026-11-12) and what 24A446's bluetoothd opens
 
