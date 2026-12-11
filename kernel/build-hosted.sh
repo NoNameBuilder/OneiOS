@@ -3,7 +3,8 @@
 # `oneios-tool build kernel` calls it directly, without this script. UniXNU's pinned compiler driver remains external.
 #   scripts/bg.sh kernel-hosted env HOSTED_OUT=<name> kernel/build-hosted.sh
 #   XNU_FILESET_REFERENCE=1 ...  also the RELEASE reference -> out/kernel/current-hosted*/reference.macho
-#   ONEIOS_OS_PROFILE=ios-27.0.1-24A446 ...  the kernel for iOS 27.0.1 (default ios-27.2.1-24B156 since 2026-12-04:
+#   ONEIOS_OS_PROFILE=ios-27.0.1-24A446 ...  the kernel for iOS 27.0.1 (any existing kernel/unixnu/profiles/os/<name>/
+#                                         dir works through this script; default ios-27.2.1-24B156 since 2026-12-04:
 #                                         the phone boots iOS 27.2.1; a kernel or plug-in built for another build on a
 #                                         27.0.1 image crash-looped backboardd)
 #   ONEIOS_CRYPTO=original ...  append original-corecrypto-only.patch and audit that no source corecrypto is linked
@@ -24,8 +25,10 @@ oneios_tool "$ROOT"
 case "$ONEIOS_TOOL" in /*) ;; *) ONEIOS_TOOL=$PWD/$ONEIOS_TOOL ;; esac
 REFERENCE=()
 [ "${XNU_FILESET_REFERENCE:-0}" != 1 ] || REFERENCE=(--reference)
-# The Rust builder keeps the former shell ordering and freshness invariants (host.sh greps this comment text;
-# it does not inspect hosted_build.rs):
+# The Rust builder keeps the former shell ordering and freshness invariants (Linux toolchain segment only —
+# macOS takes the mac_environment path instead; host.sh greps this comment text, it does not inspect
+# hosted_build.rs). The layout line below runs only when a freshness invariant fails; `-nt` means strictly
+# newer (equal mtime is fresh), and there is a second invariant of the same shape for clang-wrapper:
 #   "$ROOT/kernel/fetch.sh" Droid-VM-UniXNU
 #   "$ROOT/kernel/linux/setup-toolchain.sh"
 #   [ -x "$TOOLCHAIN/unixnu/CommandLineTools/usr/bin/xnu-host-cc" ] && [ -x "$TOOLCHAIN/unixnu/CommandLineTools/usr/bin/ld" ]
