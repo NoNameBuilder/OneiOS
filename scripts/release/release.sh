@@ -18,7 +18,8 @@
 #            kernel/<build>/gpuaddon, which xnuhost gives an image made by an older runtime, issue #86) and the kernels
 #            pinned in kernel/release-kernel.txt (one line
 #            each, the first the default; each after it another build's, kernel/<build>/: KERNEL_MORE_DIRS; downloaded and
-#            checked as CI does), then the package's checks: drm2kgsl in xnuhost and gpuctl, elf-check.sh, the members, the Metal
+#            checked as CI does; ONEIOS_RELEASE_KERNEL_24A446/ONEIOS_RELEASE_KERNEL_24B156 set together override the
+#            pinned file with local kernel dirs), then the package's checks: drm2kgsl in xnuhost and gpuctl, elf-check.sh, the members, the Metal
 #            bundle in runtime.json, and .github/scripts/check-phone-tool.sh;
 #            With them, the Galaxy A56's GPU plug-ins (docs/a56-gpu.md 6): oneios-tool build guest radeon
 #            with output in OUT/guest-a56 (Mesa radeonsi, the Metal layer, the OpenGL ES layer; about
@@ -42,11 +43,14 @@
 # then made public, which creates the tag (remote digests verified after undrafting). The tag's own CI plan job
 # sees the release exists and leaves it alone (only the static checks job reruns), so nothing is uploaded twice.
 # --build-only builds and checks, and publishes nothing. --runtime-only and --apk-only are CI's "runtime only" and
-# "apk only" (an APK-only release is not marked latest). --skip-tests leaves out the tests lane. By default the Metal
+# "apk only" (an APK-only release is not marked latest). --skip-tests leaves out the tests lane (owner rule: always
+# pass it in releases; host tests run separately first). By default the Metal
 # plug-in is built on metal2vulkan-rt (userland/metal/rt; release default since v0.1.50, with real
 # XR10/YCbCr conversion in rt 0011/0012); --metal-rt is accepted as an explicit no-op. --metal-legacy selects the old
 # 624bab3 fallback; publishing a legacy 624bab3 release (via --metal-legacy or a 624bab3 --metal-dir) is refused unless
 # ONEIOS_ALLOW_LEGACY_METAL=1 is set explicitly so a release cannot silently downgrade from metal2vulkan-rt.
+# (The gate keys on the runtime kind marker: a prebuilt --metal-dir without the marker reads `unknown` and is not
+# refused.)
 # (This fork's 20F66 delivery is legacy-only: rt is hard-rejected for 20F66 and METAL_TARGETS here is 24-only.)
 # --metal-dir DIR takes a Metal plug-in built before (userland/metal/build.sh's output folder, with camera/ holding
 # H9ISP.mediacapture when the capture plug-in goes too) instead of building one; --metal-more-dir DIR (with
@@ -61,8 +65,9 @@
 # The debug key: secrets/oneios-debug.keystore (git-ignored; store and key password "android", alias
 # androiddebugkey), the same key as the secret ONEIOS_DEBUG_KEYSTORE_B64 of akshaynexus/OneiOS and akshaynexus/OneOS,
 # so an APK from here and one from CI install over each other (docs/releases.md, "The debug key").
-# Needs: gh (logged in), git, zstd, sha256sum, jq, keytool, the Android SDK's build-tools 37.0.0 (ANDROID_HOME, or ~/Android/Sdk),
-# the NDK the tool pins (build_package.rs), Rust with aarch64-linux-android, JDK 21, external/virglrenderer
+# Needs: gh (logged in, only when publishing), git, zstd, sha256sum, jq, keytool, the Android SDK's build-tools 37.0.0
+# (ANDROID_HOME or ANDROID_SDK_ROOT, or ~/Android/Sdk), the NDK the tool pins (ANDROID_NDK_ROOT, build_package.rs),
+# Rust with aarch64-linux-android, JDK 21, external/virglrenderer
 # (scripts/setup/get-references.sh virglrenderer); the kit lane also needs the iOS cross toolchain, ldid and
 # codesign_allocate (scripts/setup/ios-toolchain.sh), or --no-kit.
 set -euo pipefail
@@ -142,7 +147,7 @@ if [ "$RUNTIME" = 1 ]; then
   esac
   if [ "$METAL_RUNTIME_KIND" = 624bab3 ]; then
     if [ "$PUBLISH" = 1 ] && [ "${ONEIOS_ALLOW_LEGACY_METAL:-0}" != 1 ]; then
-      die "refusing to publish legacy 624bab3 Metal plug-in without explicit owner approval (ONEIOS_ALLOW_LEGACY_METAL=1): metal2vulkan-rt is the release default since v0.1.38"
+      die "refusing to publish legacy 624bab3 Metal plug-in without explicit owner approval (ONEIOS_ALLOW_LEGACY_METAL=1): metal2vulkan-rt is the release default since v0.1.50"
     fi
     echo "release: WARNING: packaging legacy 624bab3 Metal plug-in (metal2vulkan-rt is the release default)" >&2
   fi
@@ -248,7 +253,8 @@ lane_runtime() {
   local k=$ROOT/out/release-local/kernel
   KERNEL_DIR=$OUT/no-kernel
   # kernel/release-kernel.txt: one "TAG SHA256" line per kernel; the first is the default (24B156's, kernel/), each
-  # line after it another iOS build's (iOS 27.0.1's 24A446: kernel/24A446/, pack KERNEL_MORE_DIRS)
+  # line after it another iOS build's (iOS 27.0.1's 24A446: kernel/24A446/, pack KERNEL_MORE_DIRS). The
+  # ONEIOS_RELEASE_KERNEL_24A446/24B156 env pair below preempts the file entirely.
   local more_kernels=""
   if [ -n "${ONEIOS_RELEASE_KERNEL_24A446:-}${ONEIOS_RELEASE_KERNEL_24B156:-}" ]; then
     [ -n "${ONEIOS_RELEASE_KERNEL_24A446:-}" ] && [ -n "${ONEIOS_RELEASE_KERNEL_24B156:-}" ] ||
