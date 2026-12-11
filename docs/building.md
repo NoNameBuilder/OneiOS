@@ -94,7 +94,7 @@ OS launchd cache intact and does not migrate an existing Data store.
 | Rust 1.88+ for the runtime, 1.95+ for `oneios-tool` (`cargo`; rustup) with `rustfmt` and `clippy` | the runtime (section 4: the Cargo workspace `runtime/Cargo.toml`, [runtime/RUST.md](../runtime/RUST.md)); `tools/oneios-tool`: the kernel's board archives and build record (section 2), the kernel collection's build (section 3), the image tools and the phone workflow (section 10) | the build scripts run `cargo build --release --manifest-path tools/oneios-tool/Cargo.toml --target-dir tools/oneios-tool/target` (whatever `CARGO_TARGET_DIR` says) when the binary is missing or older than the lib's freshness set (the tools workspace's Cargo files and `crates/`, plus `runtime/switches`; mtime only) (`scripts/lib/oneios-tool.sh`); `ONEIOS_TOOL=PATH` names a built one. Built with 1.98.0; needs a C compiler (`sha2`'s `asm`). The runtime and `oneios-tool build package` (which also builds oneios-tool for the phone) need `rustup target add aarch64-linux-android aarch64-unknown-none` (the phone's programs; the bare-metal task stub and test kernel) and `rustup component add rustfmt clippy` (the host tests' `lint` part); CI installs the same (`.github/scripts/setup-build.sh`) |
 | clang (stock, recent) | the kernel; the host tests' build of drm2kgsl's C (`runtime/xnuhost/drm2kgsl/build.rs` takes `$CC`, else `cc`) | the kernel build uses stock clang plus xnu-linux-toolchain's ld64 (set up by the kernel scripts, no root) |
 | libdispatch with BlocksRuntime (Linux only) | the kernel's toolchain (cctools' ld64) | Arch: `libdispatch` (6.2.2 on the PC of 2026-11-12: `/usr/include/dispatch`, `/usr/lib/libdispatch.so`, `libBlocksRuntime.so`); Debian/Ubuntu: `libdispatch-dev libblocksruntime-dev`. Without it `kernel/linux/setup-toolchain.sh` stops and no kernel builds. Also git, cmake, make, flex, bison, autoconf, automake, pkg-config ([kernel/README.md](../kernel/README.md)) |
-| Android NDK 28.2 | xnuhost, the helpers, the phone tools | `$HOME/Android/Sdk/ndk/28.2.13676358` (Linux), `$HOME/Library/Android/sdk/ndk/28.2.13676358` (macOS), or `$NDK` / `$ANDROID_NDK_ROOT` / `$ANDROID_NDK_HOME` (the runtime scripts' order: `$NDK`, else `$ANDROID_NDK_ROOT`, else `$ANDROID_NDK_HOME`; `build package` itself reads `ANDROID_NDK_ROOT`, then `NDK`, then `ANDROID_SDK_ROOT`, then the default path) |
+| Android NDK 28.2 | xnuhost, the helpers, the phone tools | `$HOME/Android/Sdk/ndk/28.2.13676358` (Linux), `$HOME/Library/Android/sdk/ndk/28.2.13676358` (macOS), or `$NDK` / `$ANDROID_NDK_ROOT` / `$ANDROID_NDK_HOME` (order differs by script: `runtime/tests/host.sh` and the Rust delegate use `$NDK`, else `$ANDROID_NDK_ROOT`, else `$ANDROID_NDK_HOME`, else the default path; `runtime/host-tests.sh`'s `ndk_ok` uses `$NDK` else the default only, and `runtime/xnuhost/testkernel/build.sh` uses `$NDK`, else `$ANDROID_NDK_HOME`, else the default (`ANDROID_NDK_ROOT` is not consulted there); `build package` itself reads `ANDROID_NDK_ROOT`, then `NDK`, then `ANDROID_SDK_ROOT`, then the default path) |
 | Android SDK build-tools (`d8`) and a JDK (`javac`) | the display helper's dex | the newest `build-tools/*/d8` beside the NDK's SDK; on a Mac the Homebrew JDK 17 (`brew install openjdk@17`), elsewhere `javac` from `PATH` |
 | Apple's `container` 1.7.1 (Mac only) | the runtime's host tests from a Mac | `brew install container`, then `container system start`; `runtime/host-tests.sh`, section 4 |
 | (no apfs-fuse/hdiutil needed by default) | the image build reads volumes with its own APFS reader; apfs-fuse/`hdiutil` mounts only for an external hook or custom roots | on macOS `hdiutil` attaches read-only for those paths (section 1) |
@@ -111,10 +111,13 @@ kernel/fetch.sh                        # the kernel's sources at the commits of 
 ```
 
 **Cleaning up (2026-12-05).** `./clean.sh` (repo root) removes build outputs and caches. Without `--yes` it is a dry
-run that lists each path and its size. Categories: `build` (the default: cargo `target/` and `target-*` dirs, the
-runtime's and the app's `build/` and `.gradle`), `kernel` (`out/kernel*`, `out/hosted-*`, `out/prelink*`), `tests`,
-`release`, `logs` (`logs/`, `out/session-logs`), `images` (`out/image*`, only when named), `worktrees` (only those
-merged into `origin/main` with no uncommitted changes), `all` (everything but `images` and `worktrees`). It never
+run that lists each path and its size. Categories: `build` (the default: every `target/`, `target-*`, `build/` and `.gradle` dir found under `runtime tools
+kernel userland scripts app`), `kernel` (`out/kernel*`, `out/hosted-*`, `out/prelink*`), `tests` (`out/host-tests`,
+`out/test*`, `runtime/target/host-tests-*`), `release` (`out/release`, `out/package*`, `out/stage*`), `logs` (`logs/`,
+`out/session-logs`), `images` (`out/image*`, only when named), `worktrees` (only those merged into `origin/main` with
+no tracked changes — untracked files alone do not block; a dry run still fetches `origin/main` and prunes worktree
+metadata), `all` (everything but `images` and `worktrees`). `-y` is an alias for `--yes`; `-h`/`--help` prints the
+header and exits 0, an unknown argument exits 2. It never
 touches `inputs/`, `secrets/`, `external/`, `Firmware/`, tracked files or a directory that holds one. It checks
 each path with git, the `app/` submodule's paths with that submodule's git.
 
@@ -185,7 +188,16 @@ fairplay-patch`). The actual FairPlay piece is the kernel-side **FairPlayIOKit b
 series 0118, `oneios-tool kernel gen fairplay`, on by default in this branch — `oneios-fairplay=0` disables; build the kernel
 with the archive and pass it as `--kernel-kc`). What it is and its honest limits:
 [userland.md](userland.md) 4a. On an **already-built** set the same patch runs in place:
-`oneios-tool image fairplay-patch out/image/24B156 --kernel /path/kernel.kc` (section 10 "corefp").
+`oneios-tool image fairplay-patch out/image/24B156 --kernel /path/kernel.kc` (section 10 "corefp"). Standalone,
+`scripts/image/corefp-stage.sh [SET] [--set][--libs][--kernel][--kernel-out][--seed-tree][--overlay]` only forwards to
+that patch (injecting `--libs inputs/corefp` when that dir exists and no `--libs` was given; exits 0 patched, 1 no
+inputs/verify failure, 2 wrong command line) — `out/corefp` and `COREFP_SRC` are handled by the Rust builder, not
+this wrapper.
+
+Standalone SAPD staging is `scripts/image/sapd-stage.sh [SET] [--sapd-dir][--seed-tree][--overlay][--os-root][--procs][--store-conf][--no-launchd][--addon][--merge][--service-manager][--no-service-manager][--disable-sapd]`: a wrapper
+over `oneios-tool image sapd-patch` that injects `--sapd-dir out/sapd` only when that dir exists and no `--sapd-dir`
+was given; the positional `SET` is parsed but unused, a bare run only verifies the materials, and `--opt=V` forms
+are rejected; exits 0 ok, 1 no materials/failure, 2 wrong command line (also `--help`).
 
 **On the phone, from the installed Apple Music (2026-12-10).** A set already staged on the phone takes the same
 kit from the phone's own Apple Music, no PC and no download, through `oneios-tool image corefp-place --stage
@@ -338,7 +350,9 @@ scripts/bg.sh kernel-hosted env HOSTED_OUT=me kernel/build-hosted.sh
   `llvm-objdump -d --disassemble-symbols=_oneios_drivers_start xnu.macho | grep oneios_hid_input_start`.
 - `HOSTED_OUT=<name>` gives you your own tree and output; setting it is required (the script exits 2
   without it). `HOSTED_OUT=lead` selects the lead's suffix-less default tree (`out/kernel-hosted`,
-  `out/kernel/current-hosted/`).
+  `out/kernel/current-hosted/`). `JOBS` is forwarded by `build-hosted.sh`; the VM scripts also read `STAGE=prepare`,
+  `CLEAN=1`, `KERNEL_DEFCONFIG`, `KERNEL_OUT`, `XNU_LINUX_PREFIX`, `ONEIOS_OS_PROFILE` (plus `KDK_HEADERS`/`KDKROOT`/
+  `XCODE_APP` on macOS), and `kernel/lib/stage.sh` reads `ONEIOS_OS_PROFILE`/`KERNEL_OUT`/`KERNEL_DEFCONFIG`.
 - The build compiles UniXNU's sources from `external/` (`scripts/setup/get-references.sh`): among them
   `NativeHidInput` at 24f1f3f for the touch screen and buttons; a checkout from before 2026-11-11 is older and the
   build says so (remove `external/NativeHidInput` and fetch again).
@@ -432,7 +446,8 @@ includes, drm2kgsl's pinned renderer and its glue). The C runtime, its Makefiles
 the same port; the records below that name `make` targets or `.c` files are of that C tree.
 
 What has run: every workspace test passes and clippy is clean (`cargo clippy --workspace --all-targets -- -D warnings`),
-`runtime/xnuhost/check-arm64.sh check`'s three boots pass with the Rust xnuhost under qemu-aarch64, and the trap path
+`runtime/xnuhost/check-arm64.sh check`'s boots passed with the Rust xnuhost under qemu-aarch64 (three boots then; the
+check runs five now), and the trap path
 was benchmarked against the C build under qemu (booter.md 2.6a). The Rust runtime first booted on the phone 2026-11-23 13:03 (xnuhost `58a378e2...`, built from `00c174d` with `runtime/build.sh`, staged with `oneios-tool phone stage runtime-asis DIR` over runtime 0.1.16, kernel.kc `988c2a7b...`): iOS reached the Home Screen, first frame with content 50.1 s after xnuhost's start (the C 0.1.16 on the same kernel and image, 03:28 that day: 51.9 s), touch, the GPU through drm2kgsl, Wi-Fi, audio and haptics ran (docs/booter.md 2.6a, "On the phone, Rust against C"). The return to One UI at 13:10 was clean: xnuhost stopped on signal 15 with `exit 0` in 0.66 s, the return's gates A, B and C passed, One UI restored in place (Enforcing) 67 s after `oneios-tool phone return`. Not checked in that boot: the camera's picture (the Camera app ran), the pen.
 
 Build hosts: a Linux x86_64 PC, or a Mac (Apple Silicon; macOS 27 tested). Needs rustup's stable toolchain with the
@@ -448,9 +463,11 @@ runtime/build.sh STAGE            # -> STAGE/bin/xnuhost (static, the task stub 
                                   #    display helper, and the phone checks (gpuctl, bridgectl, wifictl, brightctl,
                                   #    batteryctl, thermalctl, sensorctl, simctl, cellctl: `sensorctl qrtr` is read only, 2026-11-25, displayctl, camctl, encctl: its `encctl decode FILE` tests the decoder, 2026-11-24); then the NEEDED and symbol
                                   #    check of the stage (runtime/package/elf-check.sh, below)
-runtime/build.sh --with-gunyah STAGE  # same as above, requiring static bin/oneios-gunyah (also built automatically when
-                                  #    runtime/gunyah/Cargo.toml is present, or WITH_GUNYAH=1; docs/gunyah.md)
-runtime/build.sh gunyah [OUT]     # build only static bin/oneios-gunyah into OUT/bin/oneios-gunyah (default out/gunyah)
+runtime/build.sh --with-gunyah STAGE  # same as above; gunyah is built only when runtime/gunyah/Cargo.toml is present
+                                  #    (`--with-gunyah`/`WITH_GUNYAH=1` only makes a missing Cargo.toml fatal; docs/gunyah.md)
+runtime/build.sh gunyah [OUT]     # build only static bin/oneios-gunyah into OUT/bin/oneios-gunyah (default out/gunyah;
+                                  #    GUNYAH_STAGE overrides the default stage)
+runtime/build.sh display OUT      # display only (rejected with --with-gunyah); -h/--help exits 0, any other unknown -* option exits 2
 oneios-tool build package 0.1.0-dev      # -> out/release/oneios-runtime-0.1.0-dev-arm64.tar.zst + .sha256 + oneios-runtime-0.1.0-dev-arm64.runtime.json,
                                   #    with bin/oneios-tool (below), and oneios-tool-0.1.0-dev-android-arm64 + .sha256;
                                   #    --with-gunyah (or WITH_GUNYAH=1, optional GUNYAH_BIN=PATH) requires bin/oneios-gunyah
@@ -463,8 +480,10 @@ oneios-tool build package 0.1.0-dev      # -> out/release/oneios-runtime-0.1.0-d
                                   #    image of that build (gpu.md, issue #86)
 runtime/package/elf-check.sh DIR  # can Android load every library and dynamic helper under DIR? (a stage, or one file)
 runtime/host-tests.sh             # every host test of the runtime, one summary line per part (below)
-runtime/build.sh --test           # the same as runtime/host-tests.sh
-runtime/tests/host.sh             # what CI runs for the runtime: cargo test, fmt, clippy, check-arm64.sh smoke check
+runtime/build.sh --test           # the same as runtime/host-tests.sh (in this shell only as first arg, extra args dropped;
+                                  #    the Rust CLI accepts it in any pre-`--` position)
+runtime/tests/host.sh             # what CI runs for the runtime: return-chord, the eUICC fixture, cargo test, fmt, clippy,
+                                  #    check-arm64.sh smoke check (plus the conditional Android clippy/boot gates)
 ```
 
 `KERNEL_DIR=DIR ONEIOS_GPUADDON=FILE oneios-tool build package V` also packs a boot addon: `FILE` and `FILE.cdhashes` (the
@@ -474,7 +493,8 @@ the image set has no `kernel.kc.gpuaddon` of its own and adds its CDHashes to th
 (`runtime/xnuhost/src/addon.rs`, [booter.md](booter.md), [gpu.md](gpu.md) section 7); it needs a kernel in the package,
 and `runtime/package/test.sh` checks the packing and the refusals. Without it the runtime carries no addon.
 
-`runtime/build.sh STAGE` runs `cargo build --release --locked --target aarch64-linux-android` twice: the static programs
+`runtime/build.sh STAGE` builds in two target groups (`cargo build --release --locked --target aarch64-linux-android`,
+several invocations per group; the display helper builds in parallel): the static programs
 (`crt-static`; target dir `runtime/target/android-static`: `xnuhost` and `gpuctl` of the `xnuhost` crate; `bridgectl`,
 `wifictl`, `brightctl`, `batteryctl`, `thermalctl`, `sensorctl`, `simctl` of `onebridges`; `cellctl` of `onecell`) and the dynamic ones that call Android's libraries
 (`runtime/target/android`: `oneios-audio` of `onebridges`, `oneios-camera` and `camctl` of `onecamera`,
@@ -495,11 +515,12 @@ cargo run -p onebridges --bin thermalctl -- report    # a phone check on this ma
 cargo build --release --target aarch64-linux-android -p onebridges --bin brightctl \
   --config 'target.aarch64-linux-android.rustflags=["-C","target-feature=+crt-static"]'   # one static phone program
 runtime/xnuhost/check-arm64.sh smoke check      # the static xnuhost under qemu-aarch64: the vCPU machinery, then the
-                                                #   test kernel's three boots (more below)
+                                                #   test kernel's five boots (more below)
 ```
 
-Several people building at once give each their own `CARGO_TARGET_DIR` (e.g. `runtime/target/NAME`), so cargo's lock
-never makes one wait for another.
+Full-stage builds ignore `CARGO_TARGET_DIR`: `All` uses fixed `runtime/target/android-static` and
+`runtime/target/android`; only the display-only build honours `CARGO_TARGET_DIR` (relative to `runtime/`). Several
+people building full stages at once therefore still share those two dirs.
 
 **`bin/oneios-tool`, the Rust tools for the phone** (2026-11-15). `oneios-tool build package` builds `tools/oneios-tool` for
 `aarch64-linux-android` with Cargo. Install the target with `rustup target add aarch64-linux-android`. The package
@@ -516,8 +537,9 @@ the file beside it is the same; `.github/scripts/check-phone-tool.sh VERSION` do
 
 `external/virglrenderer` (`scripts/setup/get-references.sh virglrenderer`) must be there before a build that goes to
 the phone: without it xnuhost and gpuctl build with the 2D GPU only and say so at run time ([releases.md](releases.md)).
-Since 2026-11-22 `runtime/build.sh STAGE` (and so `oneios-tool build package`) **refuses** to build a stage without it (`build:
-no GPU renderer: ... is missing` (it checks `drm2kgsl_renderer.c`), exit 1; when `external` is a link whose target
+Since 2026-11-22 `runtime/build.sh STAGE` (and so `oneios-tool build package`) **refuses** to build a stage without it (`no GPU renderer under DIR. Fetch it with scripts/setup/get-references.sh
+virglrenderer, or set XNUHOST_2D_ONLY=1 for a 2D-only stage` — it checks `src/drm/drm2kgsl/drm2kgsl_renderer.c`
+under `VIRGL` or `external/virglrenderer`; the top level prints `build runtime: <err>` and exits 1; when `external` is a link whose target
 is gone it says so); `XNUHOST_2D_ONLY=1` builds the 2D-only xnuhost on purpose, `VIRGL=DIR` names another checkout.
 Ported from `YumikoHayamato/OneiOS` (b7efdea): there `external` was a link into a tmpfs that a reboot emptied, a
 runtime came out 2D-only without a word, and an S25 Ultra session drew iOS on the CPU. Without the checkout
@@ -533,7 +555,7 @@ checks still run there.
 |---|---|
 | `return-chord` | `sh runtime/tests/return-chord.sh`: the switch script's return volume-chord watcher against stand-in evdev nodes (stale path, re-enumerated node, reused node), without signalling a phone |
 | `workspace` | `cd runtime && cargo test --workspace --locked`: every crate's tests. drm2kgsl's and the stand-in KGSL scenarios when `external/virglrenderer` is there (the memory ones need `/dev/udmabuf`); the binder tests on a binderfs in a user namespace (`runtime/bridges/hal/binderfs.rs`; they print "skipped" where the kernel has none); the encoder's stand-in streams decoded by `ffmpeg` when it is there |
-| `lint` | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` |
+| `lint` | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked --keep-going -- -D warnings` |
 | `lint-android` | only with the NDK: `cargo clippy --workspace --all-targets --locked --target aarch64-linux-android -- -D warnings` |
 | `thermal-cap` | the thermal cap policy tests |
 | `display-link-policy` | a CXX `-fsyntax-only` compile (static asserts, no link or run; CXX defaults to `c++`) of `userland/metal/tests/display_links_policy.cpp`: the `DisplayLinks.inc` policy predicates only, not the live hooks. Local `host-tests.sh` lane; CI does not run it |
@@ -662,7 +684,9 @@ on macOS and names `runtime/host-tests.sh`. On a Mac that script:
    --target aarch64-linux-android -p xnuhost --bin xnuhost`, crt-static, `runtime/target/host-tests-static`), the
    test kernel (`runtime/xnuhost/testkernel/build.sh`) and its image (`cargo run -p xnuloader --bin mkkernel`), into
    `out/host-tests/xnuhost` and `out/host-tests/testimage`, so the container needs no NDK;
-2. runs `runtime/host-tests.sh --suite` (with `STRICT=1 PREBUILT=1`, `CARGO_TARGET_DIR=runtime/target/host-tests-linux`)
+2. runs `runtime/host-tests.sh --suite` (with `STRICT=1 PREBUILT=1`, `CARGO_TARGET_DIR=runtime/target/host-tests-linux`
+   — a user's `CARGO_TARGET_DIR` is overridden there and by `android-build`; return-chord also runs on the Mac host
+   first, with `RETURN_CHORD_ON_HOST=1` passed into the container)
    in an arm64 Ubuntu 24.04 container of Apple's `container` tool (each container is its own small VM on
    Virtualization.framework). The image `oneios-hosttests:4` is built with `container build` from the Containerfile
    inside the script the first time (build-essential, clang, lld, OpenJDK 17, zstd, patch, ffmpeg, rustup's stable
@@ -685,7 +709,8 @@ minutes on an M4 with 10 CPUs:
 
 - the source: Linux 6.18.56 from cdn.kernel.org, SHA-256 checked (`4633bbda...efbf89`), kept in `out/host-tests/`;
 - the configuration: the default kernel's own (`/proc/config.gz`, saved as `out/host-tests/config.default`) plus
-  `ANDROID_BINDER_IPC=y`, `ANDROID_BINDERFS=y`, `ANDROID_BINDER_DEVICES=""` and `UDMABUF=y`
+  `ANDROID_BINDER_IPC=y`, `ANDROID_BINDERFS=y`, `ANDROID_BINDER_DEVICES=""`, `UDMABUF=y` and `LOCALVERSION="-oneios"`
+  (the build then asserts `CONFIG_USER_NS=y` too, before compiling)
   (`out/host-tests/config.oneios`);
 - the result: `out/host-tests/vmlinux-6.18.56-oneios` (arm64 `Image`, 25 MB). Only the suite's container boots it
   (`container run --kernel`); `container system kernel set` is not used, and the default kernel of other containers
@@ -708,8 +733,9 @@ container system start --enable-kernel-install      # the services and the defau
 runtime/host-tests.sh                                # first run: the image (a few minutes) and the kernel (about 15)
 ```
 
-`IMAGE=`, `KERNEL=`, `JOBS=` (the container's CPUs; default: the Mac's), `MEMORY=` (default 8G) and `CARGO_TARGET_DIR`
-override the image, the kernel, the CPUs, the memory and cargo's target dir. The project uses neither docker nor colima
+`IMAGE=`, `KERNEL=`, `JOBS=` (the container's CPUs; default: the Mac's) and `MEMORY=` (default 8G) override the image,
+kernel, CPUs and memory; a user `CARGO_TARGET_DIR` is overridden by `android-build` (`target/host-tests-static`) and
+by the container run (`runtime/target/host-tests-linux`). The project uses neither docker nor colima
 any more.
 
 Checked on 2026-11-12 with the **C runtime**, Mac (M4, 10 CPUs, macOS 27, Xcode 27.2, NDK 28.2.13676358, Homebrew JDK
@@ -753,7 +779,9 @@ qemu-aarch64 on a PC, natively on an arm64 Linux host. It replaced the C Makefil
 --target aarch64-linux-android -p xnuhost`, crt-static, target dir `runtime/target/machine-static`), the test kernel
 (`runtime/xnuhost/testkernel/build.sh`, a `no_std` program for `aarch64-unknown-none`) and its image (`cargo run -p
 xnuloader --bin mkkernel -- testkernel.elf kernel.kc os.img`); logs and the data store go to `WORK`
-(`runtime/target/machine-check`).
+(`runtime/target/machine-check`). The test-kernel build reads `TESTKERNEL_TARGET_DIR` (default this folder's `target/`),
+unsets six outer cargo env vars, and exits 2 on usage / 1 on a missing NDK tool, a failed cargo build or a refused ELF
+(x18/entry).
 
 | Mode | What |
 |---|---|
@@ -765,12 +793,14 @@ xnuloader --bin mkkernel -- testkernel.elf kernel.kc os.img`); logs and the data
 | `ab` | Two binaries compared: the bench and rpc boots of `XNUHOST` (default the Rust one it builds) and `XNUHOST_B=FILE` in turn, `AB_ROUNDS` rounds (default 4), on the same host CPUs when `PIN` resolves (`PIN=CPUS`, `taskset -c`; for ab with PIN empty the default is one thread of each fastest core; unpinned when that resolves to nothing), then a table of each BENCH line's mean over the rounds for both and B's difference in % (logs in `WORK/ab`). `XNUHOST_B` is required (no default): e.g. a build of another commit |
 | `all` | smoke, check, bench, parallel, rpc |
 
-`XNUHOST=FILE` and `IMAGE=DIR` boot another binary and image (for numbers on the same host and load), `QEMU=FILE`
-another qemu, `PIN=CPUS` pins the smoke/bench/parallel/rpc/ab boots (not `check`, which is delegated and never reads `PIN`). Single runs are no comparison: on the i9-12900H laptop a boot's numbers moved
+`XNUHOST=FILE` and `IMAGE=DIR` boot another binary and image (for numbers on the same host and load), `QEMU=FILE` another qemu-aarch64 (ignored on an arm64 host; a non-executable value falls back to the `PATH` qemu, and
+with none the script prints `skipped` and exits 0 before building), `PIN=CPUS` pins the smoke/bench/parallel/rpc/ab boots (not `check`, which is delegated and never reads `PIN`). Single runs are no comparison: on the i9-12900H laptop a boot's numbers moved
 10-30% with the cores they landed on (P or E) and the load, while alternated rounds on the same P cores agree within
-about 3%.
+about 3%. Exits: usage errors, `PIN` without `taskset`, and `ab` without an executable `XNUHOST_B` exit 2;
+`smoke`'s 60 s timeout failure exits the script; `bench`/`parallel`/`rpc` timeouts (120 s/300 s/120 s per mode) are
+`||true`-masked, so a matched FAIL line still exits 0.
 
-Run with the Rust xnuhost under qemu-aarch64 on the PC (2026-11-23): `smoke` passed; `check`'s three boots passed
+Run with the Rust xnuhost under qemu-aarch64 on the PC (2026-11-23): `smoke` passed; `check`'s boots passed then (three then; five now)
 (`TESTKERNEL: all passed` with 3 vCPUs, 256 MiB, PAC yes; `ram=auto` 1024 MiB held with the `mlock` fallback; the
 restart loop, 9 starts, exit 3); `ab` against the C build, pinned to the same six P cores, 6 rounds: level on every
 BENCH line before 8c56fa5, and after it (the stub copies the trap's registers by 8-byte words) the null system call
@@ -1197,16 +1227,21 @@ restore the baseline (`phone-baseline.txt` next to that script) before you relea
    ```sh
    scripts/phone/stage.sh runtime DIR        # DIR: an unpacked runtime package; through oneios_root.sh begin/receive/finish
    scripts/phone/stage.sh image DIR          # DIR: kernel.kc, kernel.kc.hashes, manifest.json, overlay/... at their paths
-   scripts/phone/stage.sh sums               # the staged files' sha256
+   scripts/phone/stage.sh sums               # kernel trio + optional confs rehashed; recorded data.seed/runtime.sha256 lines printed, runtime files not rehashed
    ```
 
    Unpack a package with `mkdir -p D && zstd -dc out/release/oneios-runtime-V-arm64.tar.zst | tar -xf - -C D`.
    `image` replaces only the files given and writes their lines in `image.sha256` and `image.ids` again (the
-   preflight checks both); give it a `manifest.json` whose entries list the staged files: xnuhost checks the set against it and
+   preflight checks both); give it a `manifest.json` listing the staged set (this script never parses its entries — it
+finds the files, copies each, and rewrites their `image.sha256`/`image.ids` lines when present; non-conf files must
+already be staged on the phone, missing lines are lost, conf paths append): xnuhost checks the set against it and
    refuses a file the manifest does not list (2026-11-12: another set's manifest ended a session 2 s in).
    `oneios-tool phone manifest DIR --stage` makes it from the phone's and stages both; `phone image-check` checks. Never stage `data.seed` from the Mac's
    `out/image/24A446`: it differs from the phone's, and a new seed makes the Data store start over.
-   `runtime-asis DIR` puts back a backed-up stage whose files were replaced by hand.
+   `runtime-asis DIR` puts back a backed-up stage whose files were replaced by hand. Needs: adb reaching the phone (no
+device-count/serial check), any root `su`, the fork stage at `/data/local/tmp/oneios`, `bin/oneios_root.sh` for the
+runtime verbs, and for runtime only an executable-path `ONEIOS_TOOL` plus host `sha256sum`/`shasum`; `die` exits 1,
+usage exits 2, extra args after `DIR` are ignored, and `sums` does not open-check a session.
    A rebuilt capture, Metal plug-in, or compat shim set reaches the phone's Data store without a new seed as the boot addon (hosted 0090):
    `oneios-tool ios addon OUT --camera out/userland/camera [--metal out/userland/NativeAdrenoMetal.bundle] [--compat out/compat]`, then
    `oneios-tool phone addon OUT` (the sidecar `image/kernel.kc.gpuaddon`, its CDHashes into `owner-trust.json`, a
@@ -1325,7 +1360,10 @@ render node, 2D only in this tree) and udmabuf limits, and exits 2 otherwise. Ho
 The Ultra's host record is `profiles/host-galaxy-s25-ultra-sm8750.toml`; its bring-up deltas (Adreno 830 fence
 default, `virgl_fence_table_init`) are in [s25.md](s25.md), "Galaxy S25 Ultra". While a session runs, the guest's
 debug shell (dropbear on port 2222, `userland/helpers/build-dropbear.sh`) is reachable through
-`scripts/phone/ssh-forward.sh start` (phone-side busybox `nc` relay + `adb forward tcp:2222 tcp:7222`).
+`scripts/phone/ssh-forward.sh start` (phone-side busybox `nc` relay + `adb forward tcp:2222 tcp:7222`; `start` — also
+the no-arg default — checks only that the recorded xnuhost pid is alive, with no wifi/tap/dropbear probe, so success
+means the relay pid is alive, not that dropbear answered; `stop`/`status` exist too, and `GUEST_IP`/`GUEST_PORT`/
+`PHONE_PORT`/`LOCAL_PORT`/`ADB_SERIAL`/`ADB` override the defaults unvalidated).
 
 **Getting the image set onto the phone:** it is about 11 GB and not published in a release. Serve it from the PC
 over several Cloudflare quick tunnels at once, so a download manager fetches it in parallel parts from all of them
@@ -1339,7 +1377,9 @@ scripts/serve/serve-image.sh out/image/OneiOS_iOS27.2.1_24B156_iPhone18-2.tar.zs
 scripts/serve/serve-image.sh --stop                                                    # when done
 ```
 
-URLs are also in `logs/serve-urls.txt`; each tunnel's log is `logs/serve-tN.log`. Check the download against the
+URLs are also in `logs/serve-urls.txt` (successful tunnels only); each tunnel's log is `logs/serve-tN.log`. `[PORT]`
+defaults to 8787; a missing file, missing `cloudflared` or a failed rangeserve build exits 2; the `.sha256` sidecar
+is served only when present. Check the download against the
 `.sha256` (same URL plus `.sha256`), then in the app: iOS 27 (OneiOS) → I have the file → the download.
 
 ## 7. The OneOS fork app
@@ -1504,11 +1544,14 @@ plug-ins occupy `kernel/` and `lib/guest/`; 24A446 occupies their `24A446/` subd
 not skip the package checks. The stricter local SAPD preflight rejects incomplete kits; see
 [the SAPD build notes](sapd.md) for which files are checked.
 
-`scripts/release/release.sh VERSION [--build-only]` (run under `scripts/bg.sh`) builds the same files on the build
-machine, runs CI's checks and the host tests in parallel, and publishes the release without waiting for the
-runners. Its runtime carries the Metal plug-in and the capture plug-in, built from HEAD in the runtime lane
-(`userland/metal/build.sh`, `userland/camera/build.sh`; `--metal-dir DIR` takes a built one, `--no-metal` leaves them
-out), and the Galaxy A56's GPU plug-ins (`userland/metal-amd`, or `--metal-amd-dir DIR`, `--no-metal-amd`: releases.md); CI's runtime requires both the Metal and camera plug-ins (`.github/scripts/check-release-runtime.sh` checks both targets), so a phone-made image with a CI runtime keeps its GPU path. It signs the APK with the debug key CI uses, `secrets/oneios-debug.keystore`, which is git-ignored (releases.md,
+`scripts/release/release.sh VERSION [--build-only|--runtime-only|--apk-only] [--skip-tests] [--metal-rt|--metal-legacy]
+[--metal-dir DIR [--metal-more-dir DIR]...|--no-metal] [--metal-amd-dir DIR|--no-metal-amd] [--no-kit]` (run under
+`scripts/bg.sh`) builds its files on the build machine (in explicit contrast to CI's checks, whose lanes it mirrors
+rather than runs identically), runs the host tests unless `--skip-tests`, and publishes the release without waiting
+for the runners. Its runtime carries the Metal plug-in and the capture plug-in, built by the Rust guest builders in the runtime lane
+(`oneios-tool build guest metal/camera/compat`, cached; `--metal-dir DIR` takes a built one, `--metal-legacy`/
+`ONEIOS_ALLOW_LEGACY_METAL=1` selects the legacy plug-in, `--no-metal` leaves them out but publishing is then refused
+— use `--build-only`), and the Galaxy A56's GPU plug-ins (`userland/metal-amd`, or `--metal-amd-dir DIR`, `--no-metal-amd`: releases.md); CI's runtime requires both the Metal and camera plug-ins (`.github/scripts/check-release-runtime.sh` checks both targets), so a phone-made image with a CI runtime keeps its GPU path. It signs the APK with the debug key CI uses, `secrets/oneios-debug.keystore`, which is git-ignored (releases.md,
 "Releasing from a build machine" and "The debug key").
 `oneios-tool build package VERSION` builds the phone's `bin/oneios-tool` with `ONEIOS_VERSION=VERSION`: its `serve` hello's
 `tool` is the release's version (up to v0.1.16 every release said the crate's `0.1.0`; issue 75).
