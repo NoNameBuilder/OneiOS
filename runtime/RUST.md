@@ -1,14 +1,15 @@
 # The runtime in Rust
 
 The host side of OneiOS (xnuhost, its loader, the bridges, the camera and encoder helpers, the display helper, the
-package's small programs) is Rust: the Cargo workspace `runtime/Cargo.toml`, plus the task stub and the test kernel,
-two bare-metal programs with workspaces of their own. It was ported from C on branch `rust-runtime` (2026-11-23), one C
+package's small programs) is Rust: the Cargo workspace `runtime/Cargo.toml` (14 members, including `gunyah` and
+`bridges/cell`), plus the task stub, the test kernel and `keystore-tee`, bare-metal programs with workspaces of their
+own. It was ported from C on branch `rust-runtime` (2026-11-23), one C
 file to one Rust module, keeping the behaviour, the settings, the protocols and the log lines. Each port commit
 (`git log --oneline main..rust-runtime`) names the C files it replaced, the C tests it carried over and the C bugs it
 fixed on the way.
 
 **What has run:** every workspace test passes (`cargo test --workspace`), `cargo fmt --check` and `cargo clippy
---workspace --all-targets -- -D warnings` are clean, `runtime/xnuhost/check-arm64.sh check`'s three boots of the test
+--workspace --all-targets -- -D warnings` are clean, `runtime/xnuhost/check-arm64.sh check`'s five boots of the test
 kernel pass with the Rust xnuhost under qemu-aarch64, and the trap path was benchmarked against the C build under qemu
 (docs/booter.md 2.6a, docs/building.md section 4). **On the phone** (2026-11-23 13:03, xnuhost `58a378e2...` from
 `00c174d`): iOS booted to the Home Screen, first frame with content 50.1 s after xnuhost's start (the C: 51.9 s on the
@@ -23,18 +24,21 @@ picture, the pen. Every other phone result in the docs dated before 2026-11-23 i
 | `xh-core` | `core/` | The base every crate builds on: the one log of xnuhost and the bridges (`loge!`/`logi!`/`logd!`, the console, the signal-safe line), the interrupt and guest-RAM hooks devices call, a trapped context's registers, AArch64 load/store and `mrs`/`msr` decoding, the MMIO bus, the virtio-mmio transport and its test driver (`virtio::testing`), the pixel formats (`pixels.h`), `evdev` (the event codes, `input_event`, the EVIOC* ioctls), and the small helpers: `bytes`, `fs` (sysfs, /proc, meminfo), `parse` (numbers and sizes as `strtoull`/`xh_parse_size`), `thread` (named threads, the lock), `fd` (memfds, socket pairs, SCM_RIGHTS), `sys` (errno texts), `ioctl`, `text`, `time`, `inflate` (zlib streams: the gpuaddon's files xnuhost reads) | none |
 | `xnuhost-abi` | `abi/` | `no_std`: what xnuhost shares with the hosted kernel and the task stub: `hostcall` (`hostcall.h`), `stub` (the stub's region, trap pages, the service page), `free_report` (`free_report.h`, `free_report_runs.h`) | none |
 | `xnuloader` | `loader/` | The XNU loader: Mach-O, the Apple device tree, the boot arguments, the machine layout; `fixture` builds test kernels | `xnuloader-inspect` (`kernel FILE`, `adt FILE`, `board NCPU`: what the loader sees in a kernel collection or a device tree), `mkkernel` (wraps the test kernel's ELF as a `kernel.kc` and writes its test disk) |
-| `xnuhost` | `xnuhost/` | XNU as a process on Android's Linux kernel, one module per part of the machine (`src/lib.rs` lists them): `arch` (context switch and trap entry, `global_asm!`), `cpu`, `task`, `kctx`, `hostcalls`, `gic`, `sysreg`, `mem`, `discard`, `ramfix`, `uart`, `perf`; `session` (`main`, the main loop, the stop; `session/board.rs`, `bridges.rs`, `host.rs`, `memory.rs`), `config`, `imageset`, `blk`, `virtio_blk`, `usb`, `ready`, `ret`; the devices `display`, `virtio_gpu`, `gpu3d`, `gpu3d_kgsl` (+ `policy`), `gpu3d_amdgpu` (+ `uapi`, `fences`, `addon`, `selftest`; host builds also compile `gpu3d_amdgpu/layout.c` against Mesa's and libdrm's headers for its layout test), `input`, `input_script`, `pen`, `virtio_input`. `build.rs` builds the task stub and links its blob in | `xnuhost`; `gpuctl` (`tools/gpuctl.rs`, the GPU check on the phone); example `machine-smoke` (the vCPU machinery alone) |
+| `xnuhost` | `xnuhost/` | XNU as a process on Android's Linux kernel, one module per part of the machine (`src/lib.rs` lists them): `arch` (context switch and trap entry, `global_asm!`), `cpu`, `task`, `kctx`, `hostcalls`, `gic`, `sysreg`, `mem`, `discard`, `ramfix`, `uart`, `perf`, `addon`, `arm64_emu`, `frame_path`, `gpu3d_kgsl_svm`, `hostmem`, `motion`, `propwait`; `session` (`main`, the main loop, the stop; `session/board.rs`, `bridges.rs`, `host.rs`, `memory.rs`, `session/keystore.rs`), `config`, `imageset`, `blk`, `virtio_blk`, `usb`, `ready`, `ret`; the devices `display`, `virtio_gpu`, `gpu3d`, `gpu3d_kgsl` (+ `policy`), `gpu3d_amdgpu` (+ `uapi`, `fences`, `addon`, `selftest`; host builds also compile `gpu3d_amdgpu/layout.c` against Mesa's and libdrm's headers for its layout test), `input`, `input_script`, `pen`, `virtio_input`. `build.rs` builds the task stub and links its blob in | `xnuhost`; `gpuctl` (`tools/gpuctl.rs`, the GPU check on the phone); `oneios-drm-blit`; example `machine-smoke` (the vCPU machinery alone) |
 | `drm2kgsl-sys` | `xnuhost/drm2kgsl/` | Droid-VM's drm2kgsl renderer from `external/virglrenderer` (pinned), patched with `drm2kgsl/patches` and compiled from its C by `build.rs` (the NDK's clang for Android, `$CC` for the host), with a small C glue and a safe Rust front. Without the checkout it builds empty (`AVAILABLE` is false, a cargo warning says so) and xnuhost is 2D-only | none |
 | task stub | `xnuhost/stub/` (own workspace) | `no_std`, `aarch64-unknown-none`: the only Linux code inside an iOS task process, a flat position-independent blob. xnuhost's Cargo build script writes `stub.bin` and rejects a stub that needs relocation or data, can panic, starts away from offset zero or exceeds `XS_TEXT_MAX` (64 KiB) | (the blob) |
-| test kernel | `xnuhost/testkernel/` (own workspace) | `no_std`, `aarch64-unknown-none`: xnuhost's host-call ABI exercised as XNU's machine layer uses it (the boots of `check-arm64.sh`). `testkernel/build.sh OUT` writes `testkernel.elf`; `testkernel/check-arm64.sh XNUHOST IMAGE WORK` makes the three boots | (the ELF) |
+| test kernel | `xnuhost/testkernel/` (own workspace) | `no_std`, `aarch64-unknown-none`: xnuhost's host-call ABI exercised as XNU's machine layer uses it (the boots of `check-arm64.sh`). `testkernel/build.sh OUT` writes `testkernel.elf`; `testkernel/check-arm64.sh XNUHOST IMAGE WORK` makes the five boots | (the ELF) |
 | `oneios-display` | `display/` | The display helper: SurfaceControl on Android, the `xhd` protocol shared with xnuhost (`src/xhd/`), `frame_perf`, the JNI library (feature `jni`) and `java/OneiOSDisplay.java`. `oneios-tool build runtime display OUT` makes its four phone files | `oneios-display` (`src/bin/launcher.rs`), `displayctl` |
-| `onebridges` | `bridges/` | The host bridges, one folder each: `cpu`, `hw` (the backend layer, the host-device table), `haptics`, `net`, `audio`, `bt`, `wifi`, `hal` (the treble HAL client, one binder layer for AIDL and HIDL), `brightness`, `battery`, `thermal`, `sensors` (the sensor hub over QRTR), `devices` (the bridge device, virtio-net, virtio-snd), `proto` (the guest drivers' protocols), `log` | `bridgectl`, `wifictl`, `brightctl`, `batteryctl`, `thermalctl`, `sensorctl`, `oneios-audio` (the AAudio helper; dynamic); for tests: `fake-hal`, `hal_binder`, `test_hidl_binder`, `test_aidl_binder`, `brightness_inspect` |
+| `onebridges` | `bridges/` | The host bridges, one folder each: `cpu`, `hw` (the backend layer, the host-device table), `haptics`, `net`, `audio`, `bt`, `wifi`, `hal` (the treble HAL client, one binder layer for AIDL and HIDL), `brightness`, `battery`, `thermal`, `sensors` (the sensor hub over QRTR), `devices` (the bridge device, virtio-net, virtio-snd), `proto` (the guest drivers' protocols), `log`, `baseband`, `keystore`, `switches`, `telephony` | `bridgectl`, `wifictl`, `brightctl`, `batteryctl`, `thermalctl`, `sensorctl`, `oneios-audio` (the AAudio helper; dynamic), `simctl`; for tests: `fake-hal`, `hal_binder`, `test_hidl_binder`, `test_aidl_binder`, `brightness_inspect` |
 | `onecamera` | `bridges/camera/` | The camera bridge: the `oneios,camera` device, the helper's socket and ring, the Camera2 NDK and provider-HAL back ends | `oneios-camera`, `camctl` (both dynamic) |
 | `oneencoder` | `bridges/encoder/` | The video encoder bridge: the `droidvm,virtio-media` device and its back ends (MediaCodec through the helper, the stand-in) | `oneios-encoder`, `encctl` (both dynamic) |
 | `oneios-switches` | `switches/` | The switch catalog (docs/switches.md) and every key of `xnuhost.conf` with the rule of its values, no dependency and no I/O: xnuhost's `switches:` line is made from it, and `tools/oneios-tool` builds it too (a path dependency) for `oneios-tool switches` and `conf`, the OneOS app's Switches screen. xnuhost's `config::tests::the_catalog` checks it against the parser | none |
-| `oneios-package-tools` | `package/` | The package's small standalone programs | `test_a56_gpu` (the A56's GPU check). The placeholder xnuhost, `package/placeholder-xnuhost.rs`, is built by `runtime/package.sh` with rustc alone |
+| `oneios-package-tools` | `package/` | The package's small standalone programs | `test_a56_gpu` (the A56's GPU check). The placeholder xnuhost, `package/placeholder-xnuhost.rs`, is built by the Rust packager (`build_package.rs`) with rustc alone |
+| `onecell`, `onecell-parse` | `bridges/cell/`, `bridges/cell/parse/` | The cellular bridge (QMI parse + client) | `cellctl` (in `bridges/cell/`) |
+| `oneios-gunyah` | `gunyah/` | The Gunyah VM runner library | (via `build runtime gunyah`) |
 
-Which programs go to the phone, static or dynamic, is `runtime/build.sh`'s header; each folder's README has its
+Which programs go to the phone, static or dynamic, is listed in `build_runtime.rs` (STATIC/DYNAMIC); `runtime/build.sh`
+is a compat launcher delegating to `oneios-tool build runtime`. Each folder's README has its
 commands and what a good run prints.
 
 ## Building and testing
@@ -45,8 +49,8 @@ Prerequisites (docs/building.md section 0): rustup's stable toolchain with `rust
 `$ANDROID_NDK_ROOT`, else `$ANDROID_NDK_HOME`, else the SDK's `ndk/28.2.13676358`.
 
 ```sh
-runtime/build.sh STAGE                 # the phone's programs, stripped, into STAGE (static and dynamic), then elf-check
-runtime/host-tests.sh                  # the whole host suite: workspace, lint, boot, port, links, package
+runtime/build.sh [--with-gunyah] STAGE    # compat launcher: the phone's programs (static and dynamic), stripped, into STAGE, then elf-check
+runtime/host-tests.sh                  # the host suite: workspace, lint, port, links, package (+ boot only under QEMU=1)
 runtime/tests/host.sh                  # what CI runs: cargo test, fmt, clippy, check-arm64.sh smoke check
 cd runtime
 cargo test --workspace                 # every crate's tests
