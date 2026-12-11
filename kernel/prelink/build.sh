@@ -37,7 +37,7 @@ XNUPRELINK=${XNUPRELINK:-$ROOT/external/XnuPrelink}
 # The steps are `oneios-tool prelink STEP` (tools/oneios-tool; the Python steps they replaced were retired after
 # their outputs were compared byte for byte, except `hosted --x18`, `align --explain`, audit-with-failures and the Mac
 # kernel, which were not: tools/oneios-tool/README.md "prelink"). The binary is built when it is missing or older
-# than the freshness set (Cargo.toml/lock, crates/, runtime/switches; scripts/lib/oneios-tool.sh; ONEIOS_TOOL=PATH
+# than the freshness set (Cargo.toml/lock, crates/, runtime/switches — this lib itself is not in it; ONEIOS_TOOL=PATH
 # names another — a set ONEIOS_TOOL is used as-is).
 . "$ROOT/scripts/lib/oneios-tool.sh"
 oneios_tool "$ROOT"

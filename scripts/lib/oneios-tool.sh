@@ -1,5 +1,5 @@
-# Sourced by the build scripts: oneios_tool ROOT finds the Rust tools' binary (tools/oneios-tool, docs/building.md
-# section 10) and exports its path as ONEIOS_TOOL.
+# Sourced by the repository's build, image, phone, setup and CI scripts: oneios_tool ROOT finds the Rust tools'
+# binary (tools/oneios-tool, docs/building.md section 10) and exports its path as ONEIOS_TOOL.
 #   ONEIOS_TOOL=executable path set by the caller: that binary, as it is (an empty value counts as unset; a bare
 #   command name is not searched on PATH).
 #   Otherwise tools/oneios-tool/target/release/oneios-tool, built first with `cargo build --release` when it is
@@ -20,9 +20,9 @@ oneios_tool() {
   if [ ! -x "$bin" ] || [ -n "$(find "$dir/Cargo.toml" "$dir/Cargo.lock" "$dir/crates" "$1/runtime/switches" -type f -newer "$bin" -print 2>/dev/null | head -1)" ]; then
     cargo=$(command -v cargo || echo "$HOME/.cargo/bin/cargo")
     [ -x "$cargo" ] || { echo "oneios-tool is not built and there is no cargo: install Rust 1.95 or newer (https://rustup.rs; docs/building.md section 0)" >&2; return 1; }
-    echo "oneios-tool: building (cargo build --release --manifest-path tools/oneios-tool/Cargo.toml)" >&2
+    echo "oneios-tool: building (cargo build --release --manifest-path $dir/Cargo.toml --target-dir $dir/target)" >&2
     "$cargo" build --release --manifest-path "$dir/Cargo.toml" --target-dir "$dir/target" >&2 || { echo "oneios-tool: the build failed" >&2; return 1; }
-    touch "$bin"
+    touch "$bin" || return 1
   fi
   ONEIOS_TOOL=$bin; export ONEIOS_TOOL
 }
