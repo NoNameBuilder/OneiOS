@@ -16,6 +16,10 @@ guest rendering dimensions.
 Boot 11A notes report the corner-mask result on hardware; this module does not
 draw a mask. It only calculates where to place the capsule and dock controls.
 The latest landscape keyboard changes have not been retested on a phone.
-There is no runtime integration or packaged guest add-on in this PR; it does
-not change what any phone renders. An authorized UI renderer and hardware
+There is no runtime integration or packaged guest add-on in this PR; this
+module itself is not called outside its tests and changes nothing a phone
+renders. (Since PR #214 the loader separately publishes
+`island-notch-location=144` by default, expecting a `liboneios-s25u-ui.dylib`
+addon that no build step in this tree produces or packages yet — a phantom
+signal until that addon lands.) An authorized UI renderer and hardware
 validation are needed before exposing these calculations at runtime.
