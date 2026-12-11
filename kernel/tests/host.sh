@@ -1,7 +1,7 @@
 #!/bin/bash
-# Host tests of kernel/ that need no toolchain and no network: script syntax, the pin tables, the patch series
-# files, the profile, the build-record writer, and two checks of the hosted patches (recount reads with interrupts
-# masked, function-pointer strips). Run by CI and by hand: kernel/tests/host.sh
+# Host tests of kernel/ that need no network; the tool/CC/CXX/clang-gated blocks skip when those are absent:
+# script syntax, the pin tables, the patch series files, the profile, the build-record writer, and the many
+# checks of the hosted patches (recount reads with interrupts masked, function-pointer strips, ...). Run by CI and by hand: kernel/tests/host.sh
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$ROOT"
@@ -16,7 +16,9 @@ ok "script syntax"
 # UniXNU, and unixnu-layout.sh removed the old layout before it found its inputs missing. build-hosted.sh must fetch
 # Droid-VM-UniXNU before it calls the layout, and lay out again when the layout is older than its script (and still
 # when ld is a broken link); the layout must check its inputs before its rm -rf, and keep the old layout when one is
-# missing (run on a made-up toolchain whose UniXNU lacks a shim: nothing fetched, nothing built).
+# missing. build-hosted.sh is never run here (its fetch-before-layout line order and -nt/-x ld presence are matched
+# as strings only); the run below is unixnu-layout.sh alone on a made-up toolchain lacking xcrun (nothing fetched,
+# nothing built).
 awk '
   index($0, "\"$ROOT/kernel/fetch.sh\" Droid-VM-UniXNU") && !fetch { fetch = NR }
   index($0, "\"$ROOT/kernel/linux/unixnu-layout.sh\"") && !layout { layout = NR }
@@ -40,7 +42,7 @@ echo kept > "$t/tc/unixnu/marker"
 grep -q 'scripts/linux/xcrun is missing' "$t/err" || fail "unixnu-layout.sh: no line for the missing shim ($(cat "$t/err"))"
 [ "$(cat "$t/tc/unixnu/marker" 2>/dev/null)" = kept ] || fail "unixnu-layout.sh removed the old layout before it checked its inputs"
 rm -rf "$t"
-ok "clean checkout: UniXNU fetched before its shims are laid out, the old layout kept when an input is missing"
+ok "clean checkout: build-hosted.sh fetches before layout (line order), the old layout kept when an input is missing"
 
 # The portable helpers (kernel/lib/host.sh) with this host's tools: GNU on Linux, BSD on macOS.
 . kernel/lib/host.sh
@@ -88,10 +90,10 @@ if [ -x "$tool" ]; then
   rm -rf "$t"
   ok "build-hosted's device edits take the committed board.toml and hosted defconfig"
 else
-  echo "skipped: patch series and profile, build record (no $tool: cargo build --release --manifest-path tools/oneios-tool/Cargo.toml)"
+  echo "skipped: patch series and profile, build record, build-hosted's device edits (no $tool: cargo build --release --manifest-path tools/oneios-tool/Cargo.toml)"
 fi
-# Hosted 0118's FairPlayIOKit bridge (kernel/patches/oneios-hosted/fairplay): the archive is in the build list and
-# the defconfig's force-load order; the patch wires oneios_fairplay_start into oneios_board_late_start; the start
+# Hosted 0118's FairPlayIOKit bridge (kernel/patches/oneios-hosted/fairplay): the archive is in the build list; the
+# patch wires oneios_fairplay_start into oneios_board_late_start; the start
 # gate is checked before the service is allocated; the boot default is on in this branch (`oneios-fairplay=0`
 # disables; not published as a release default before its S24 Ultra A/B boot).
 fairplay=kernel/patches/oneios-hosted/fairplay/OneiOSFairPlay.cpp
@@ -164,8 +166,8 @@ grep -q 'kProvisioningHead  = 12 + 20' "$fairplay" || fail "0118: the provisioni
 grep -q 'static_assert(kProvisioningPayload == kIdentitySize' "$fairplay" || fail "0118: the provisioning payload must be exactly the 104-byte certificate"
 grep -q 'memcpy(frame + kProvisioningHead, &blob, wrote);' "$fairplay" || fail "0118: the certificate goes at the header offset (32), not 24"
 ! grep -q 'memcpy(frame + 4 + 20, &blob' "$fairplay" || fail "0118: the provisioning write must not use the 4+20 offset"
-# The mirrored Rust table agrees with the kernel (the recovered numbers and the kept ones; the names are the
-# same six, so the tuple greps also pin the pairing).
+# The mirrored Rust table agrees with the kernel (the recovered numbers and the kept ones, plus PROVISIONING=100;
+# the name tuples pinned here are the same six — HW_INFO's number only — so they also pin the pairing).
 grep -q 'pub const SCOPED_SIGN: u32 = 21' "$sel" && grep -q 'pub const DEVICE_IDENTITY: u32 = 22' "$sel" \
   && grep -q 'pub const HW_INFO: u32 = 23' "$sel" && grep -q 'pub const DEVICE_TYPE: u32 = 26' "$sel" \
   && grep -q 'pub const KEY_SEED: u32 = 7' "$sel" && grep -q 'pub const VERIFY_IDENTITY: u32 = 8' "$sel" \
@@ -223,7 +225,9 @@ ok "hosted patches strip function pointers through (void *) or ptrauth_nop_cast"
 # casting/dereferencing IOKit pointers (CLAUDE.md, 2026-11-29). Found: 0102/0103 read
 # ((IODataQueueInternal *) notifyMsg)->queueSize in their call sites before checking oneios-dq-head/oneios-hid16,
 # causing an OOB data abort on IOSharedDataQueue (24-byte header) in v0.1.41; fixed by 0110. 0062 also moved
-# OSDynamicCast(IORegistryEntry, *service) inside hosted_iokit_match after hosted_iokit_traced().
+# OSDynamicCast(IORegistryEntry, *service) inside hosted_iokit_match after hosted_iokit_traced(). This check
+# bans the cast forms in hook arguments outright instead of verifying gate order; 0102/0103's exact legacy
+# call lines are exempted below.
 hosted_hook_unguarded_cast() {
   awk '
     /^\+/ && !/^\+\+\+/ && /hosted_[A-Za-z0-9_]*\([^;]*(OSDynamicCast\(|\(\(IODataQueueInternal[[:space:]]*\*\))/ {
@@ -323,7 +327,7 @@ ok "0113: NECP SIGNING_IDENTIFIER outside APP_ID with drop-flag 0x08 retry"
 # DroidVMVTHost.cpp includes): the NV12 copy of a tile and the HEVC SPS's conformance-window crop, built for the host
 # with the sanitizers (without them where the compiler has no sanitizer runtime: a slim Linux container); warnings
 # are errors with clang, the kernel's compiler; then real encoders' streams cropped and decoded by ffmpeg (tests/crop.sh:
-# skipped without it).
+# skipped without ffmpeg — its skip exits 0, so the ok below prints either way).
 if command -v "${CC:-cc}" > /dev/null; then
   t=$(mktemp -d)
   werror=; "${CC:-cc}" --version 2>/dev/null | grep -q clang && werror=-Werror
@@ -450,7 +454,9 @@ else
   echo "skipped: clang-wrapper PAC flags (no clang with an arm64e-apple-ios target here)"
 fi
 # 0120 (the MACF audit): the root domain's sandbox grant. The grant 0033 consumes (NativeSandboxGrantProcess) is
-# set beside the user client class line (inside IOPMrootDomain::init, before that function's registerService())
+# set beside the user client class line (the patch puts it inside IOPMrootDomain::init, before that function's
+# registerService(); this check pins only that the added line follows the #if XNU_HOSTED gate and the ucClassName
+# line, not the init/registerService placement)
 # and every entry is a process name native_sandbox_grant can match: printable, comma-free and within the 16
 # characters proc_selfname yields (0033 compares each entry by its full length against the caller's name; a
 # longer entry can never match, and a name the registry does not carry silences exactly the open it meant to
@@ -520,7 +526,9 @@ else
 fi
 
 # 0124: the sapd DYLD-inject hook must be gated (boot-arg kill-switch checked before any image field is read),
-# keep its opt-out, inject the Mescal dylib the stage installs, and gate on 0121's enabled marker.
+# keep its opt-out, inject the Mescal dylib the stage installs, and gate on 0121's enabled marker. This block
+# also pins 0124's FairPlay stub, app list and appleid-compat TUNABLE; the CS_GET_TASK_ALLOW check is
+# within-3-lines of the gate line, not brace scope.
 p0124=kernel/patches/oneios-hosted/0124-sapd-dyld-inject.patch
 grep -qF '0124-sapd-dyld-inject.patch' kernel/patches/oneios-hosted/series ||
   fail "0124 must stand in the series"
@@ -633,7 +641,8 @@ ok "0124: the sapd DYLD-inject hook is gated before any image read, keeps its op
 
 # 0121 + OB_CH_OSLOG: the service boot addon accepts both oneios/bin/oneios-init and oneios/bin/oneios-oslog
 # (mode 0755, non-empty) and tracks the installed bin leaf for the mount probe; drivers/bridge defines OB_CH_OSLOG=8
-# and registers root-only /dev/oneios-oslog (0600, EPERM for non-root, ENXIO when host omits channel, drop on full).
+# and registers root-only /dev/oneios-oslog (0600, EPERM for non-root, ENXIO when host omits channel; drop-on-full
+# is the bridge's behaviour, not grepped here).
 p0121=kernel/patches/oneios-hosted/0121-oneios-service-boot-addon.patch
 grep -qF '0121-oneios-service-boot-addon.patch' kernel/patches/oneios-hosted/series ||
   fail "0121 must stand in the series"
@@ -858,8 +867,9 @@ ok "0130: hosted boot line is 4096 bytes and the collection exports oneios_boot_
 
 # Hosted 0131-0134 (the S25/iOS16 fork's patches, 2026-12-09): the 20F66 addon's sealed-entry probe, and the
 # three hosted early-accepts that kept log 9's boot failing at the coredump key, the NVRAM sync and the panic
-# log buffer. Each must stand in the series, stay inside #if XNU_HOSTED where it has one, and sit before the
-# stock refusal it replaces (a merge that drops or reorders one brings the log-9 failure back silently).
+# log buffer. Each must stand in the series (0131 is pinned by series+strings only); 0132-0134 also stay inside
+# #if XNU_HOSTED and sit before the stock refusal they replace (a merge that drops or reorders one brings the
+# log-9 failure back silently).
 p0131=kernel/patches/oneios-hosted/0131-gpu-addon-probe-ios16.patch
 grep -qFx '0131-gpu-addon-probe-ios16.patch' kernel/patches/oneios-hosted/series || fail "0131: missing from series"
 grep -qF 'PE_parse_boot_argn("oneios-legacy-registered-ports"' "$p0131" &&
@@ -902,7 +912,8 @@ grep -qF 'gPanicSize = (unsigned int)sizeof(oneios_panic_buf);' "$p0134" &&
 ok "0134: hosted debug_log_init falls back to a static 0x80000 panic log buffer"
 
 # Hosted 0135 (upstream 0132, renumbered): a normal hosted poweroff unmounts through the verified-root
-# path instead of the stock vfs_unmountall(FALSE). Same pinning as 0131-0134.
+# path instead of the stock vfs_unmountall(FALSE). Pinned by series, hosted-call/header greps and gate-before-call
+# only (no stock-order or absence check).
 p0135=kernel/patches/oneios-hosted/0135-verified-root-poweroff.patch
 grep -qFx '0135-verified-root-poweroff.patch' kernel/patches/oneios-hosted/series || fail "0135: missing from series"
 gate135=$(grep -n '^+#if XNU_HOSTED$' "$p0135" | head -1 | cut -d: -f1)
@@ -916,7 +927,8 @@ grep -qF 'vfs_unmountall_hosted_poweroff();' "$p0135" &&
 ok "0135: hosted normal poweroff takes the verified-root unmount path"
 
 # Hosted 0137 (upstream 0131, renumbered): in native cellular mode only, repair Messages' migration
-# metadata (kIMDPersistenceLastBuild) before launchd, so notification posting is not suppressed all boot.
+# metadata (kIMDPersistenceLastBuild) before launchd (the patch's placement; this check pins series+strings
+# only, no launchd ordering), so notification posting is not suppressed all boot.
 p0137=kernel/patches/oneios-hosted/0137-cellular-messages-migration.patch
 grep -qFx '0137-cellular-messages-migration.patch' kernel/patches/oneios-hosted/series || fail "0137: missing from series"
 grep -qF 'oneios_cellular_messages_read' "$p0137" &&
@@ -924,7 +936,7 @@ grep -qF 'oneios_cellular_messages_read' "$p0137" &&
   grep -qF 'kIMDPersistenceLastBuild' "$p0137" &&
   grep -qF 'oneios-cellular-messages:' "$p0137" ||
   fail "0137: the cellular Messages repair must gate on oneios-native-cellular, write kIMDPersistenceLastBuild and log oneios-cellular-messages:"
-ok "0137: native-cellular Messages migration metadata is repaired before launchd"
+ok "0137: native-cellular Messages migration metadata repaired (kIMDPersistenceLastBuild)"
 
 # Hosted display (OneiOSDisplay.cpp, no number): on a legacy-ports image (20F66) the probe's own
 # retire_on_offer default (1) must be turned off, or it completes each virtio swap at offer and defeats
@@ -940,7 +952,8 @@ grep -qF 'extern volatile uint32_t droidvm_virtio_retire_on_offer;' "$disp" &&
 ok "display: 20F66 swaps retire at the host copy answer, not at offer (oneios-retire-on-offer=1 rolls back)"
 
 # Hosted HID publish (OneiOSHidInput.cpp): the audio MACF panic (2026-12-09) was setProperty on a device whose
-# init() had not run (registry lock still null). publish() must keep device->init() before attach+start, or the
+# init() had not run (registry lock still null). publish() must keep device->init() before attach+start (checked
+# by first occurrence in the file, not scoped to publish()), or the
 # HID devices' start()-time setProperty calls (HIDDefaultBehavior, Built-In, ...) fault the same way.
 hid=kernel/patches/oneios-hosted/hid/OneiOSHidInput.cpp
 init_hid=$(grep -n '!device->init() || !device->attach(resource)' "$hid" | head -1 | cut -d: -f1)
