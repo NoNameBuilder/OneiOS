@@ -2,7 +2,7 @@
 
 Android's standard ADB screenshot does not see the guest's takeover scanout (direct DRM when `display=drm`, the SurfaceControl helper layer otherwise). This helper asks iOS to take its normal screenshot and downloads only the new image from the guest's Data store. It does not read raw scanout or bypass iOS capture policy.
 
-Run it while the supported Samsung phone is in takeover, unlocked, and displaying the intended guest screen:
+Run it while the supported Samsung phone is in takeover, unlocked, displaying the intended guest screen, and with battery case temperature between 15.0 and 40.0 °C (`lrp` 150-400 tenths; the chord script refuses outside that range):
 
 ```sh
 oneios-tool phone --serial SERIAL screenshot --out /tmp/oneios-screen.png   # the output path must be new (not exist yet)
