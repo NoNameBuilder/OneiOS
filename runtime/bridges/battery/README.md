@@ -3,7 +3,7 @@
 The iOS side: `drivers/battery/`. The mapping table: `docs/hardware.md` section 7c.
 
 iOS's battery UI comes from `powerd`, which reads an `IOPMPowerSource`. This bridge reads Android's `power_supply`
-class and tells the guest what it finds. It writes nothing to the phone.
+class (Samsung backend; the Treble backend reads the health HAL instead) and tells the guest what it finds. It writes nothing to the phone.
 
 **One phone session** (2026-11-12 23:45, on the charger): `battery: on: /sys/class/power_supply, status "Full", 100%,
 plugged in; read every 3000 ms while iOS listens` at +0.2 s, and iOS played a "plugged in" sound before its lock
@@ -12,7 +12,7 @@ screen (`drivers/battery/README.md`, "The charging chime"). The nodes were also 
 
 ```sh
 cd runtime
-cargo test -p onebridges battery::  # 11 tests (the C's 96 checks, every one ported): the sysfs parse, the mapping, the
+cargo test -p onebridges battery::  # 12 tests: the sysfs parse, the mapping, the
                                     # change test, sessions on a fake sysfs (one on the charger), and the base S25's tree
                                     # (max77775 gauge + cps4038 `wireless`, microamps, battery_cycle)
 ONEIOS_BATTERY_DIR=DIR cargo run -p onebridges --bin batteryctl   # on the PC, against a folder laid out as the class
@@ -33,22 +33,22 @@ Units are normalized, because drivers disagree. On the owner's phone (2026-11-11
 - `voltage_now`: >= 100000 is µV, otherwise mV.
 - `current_now`: >= 20000 is µA and from then on the supply stays in µA; below that it is mA. The sign comes
   from `status` (Charging is +, Discharging is -), since drivers differ; other statuses keep the node's own sign.
-- `charge_full`, `charge_full_design`: >= 100000 is µAh, otherwise mAh. Neither there: 5000 mAh.
+- `charge_full`, `charge_full_design`: >= 100000 is µAh, otherwise mAh. Neither there: `ONEIOS_BATTERY_MAH` if set, else 5000 mAh.
 - The level is `capacity`; `charge_counter` is not used. Remaining mAh is `charge_full` x level.
 
 ## The two backends (hw-backend-battery, 2026-11-15)
 
-`hw-backend=samsung|treble` or `hw-backend-battery=...` (`hw/hw_backend.rs`, `docs/hardware.md` 7e);
-`br_battery_options.backend` forces one (tests), `br_battery_backend()` says which runs. The open logs
+`hw-backend=samsung|treble|auto` or `hw-backend-battery=...` (`hw/hw_backend.rs`, `docs/hardware.md` 7e);
+`Options.backend` forces one (tests), `Battery::backend()` says which runs (its nodes source always reports Samsung). The open logs
 `hw: battery: backend X (why)`.
 
 - **samsung** (the default): the nodes above, unchanged.
 - **treble**: the health HAL, `android.hardware.health.IHealth/default`, asked for by name from servicemanager on
   `/dev/binder` (`hal/`: the binder layer the Wi-Fi supplicant's client uses too, no Android library), its descriptor checked and
   its version logged. Each read is one `getHealthInfo()` (code 12 of the frozen `IHealth.aidl`) and its
-  `HealthInfo` (`hal_health_decode`: the fields up to `batteryFullChargeDesignCapacityUah`; an older HAL's shorter
+  `HealthInfo` (`HealthInfo::decode`: the fields up to `batteryFullChargeDesignCapacityUah`; an older HAL's shorter
   parcelable leaves the rest 0, a newer one's extra fields are skipped) becomes what the nodes would have said
-  (`br_battery_from_health`): the level, the status's text, present, tenths of a degree, mV, µA (the unit fixed),
+  (`from_health`): the level, the status's text, present, tenths of a degree, mV, µA (the unit fixed),
   µAh, the cycles, plugged = any of `chargerAc/Usb/Wireless/DockOnline`. The same mapping, change rule and worker
   follow. Read only, as before: `update()` and the callbacks are never called.
 - Not registered (or SELinux denies the lookup): `hw: battery: treble: missing:
@@ -61,7 +61,7 @@ Units are normalized, because drivers disagree. On the owner's phone (2026-11-11
 
 `batteryctl` takes `ONEIOS_HW_BACKEND`, `ONEIOS_HW_BACKEND_BATTERY`, `ONEIOS_HW_FALLBACK`, and off the phone
 `ONEIOS_BATTERY_DIR` (the class folder) and `ONEIOS_BINDER`; it prints `backend: samsung|treble`. Tests:
-`tests.rs` `health` (the parcel both ways, an older HAL's, a bad one, the mapping), `tests/hal_binder.rs`
+`tests.rs` `health` (the mapping and status names; the parcel round-trip/old-HAL cases live in `hal/mod.rs`'s tests), `tests/hal_binder.rs`
 (the bridge against a fake servicemanager and health HAL on a real binder driver: a read, a change, the HAL's death,
 not registered, the fallback; `cargo test -p onebridges --test hal_binder`), and the stand-in phone (`tools/oneios-tool/tests/phone/
 hw-backend.sh`: `batteryctl` on the S24's nodes and through the fake health HAL, on a phone with only the HAL).
@@ -86,7 +86,7 @@ Done in `runtime/xnuhost/src/session/bridges.rs`: `Battery::open(&battery::Optio
 `BridgeConfig`; read only, so the stop (`Bridges::close`) has nothing to put back. `devices/bridge_dev.rs` serves
 `OB_CH_BATTERY`: the hello's bit, `OB_BATTERY_QUERY` -> `OB_BATTERY_STATE`, then changes until a reset.
 
-Needed in the session's namespace: `/sys/class/power_supply/` readable. It grabs no input device, has no realtime
+Needed in the session's namespace: `/sys/class/power_supply/` readable (Samsung backend) or `/dev/binder` (Treble backend). It grabs no input device, has no realtime
 thread, writes nothing under `/sys/power`, starts no process.
 
 ## On the phone
