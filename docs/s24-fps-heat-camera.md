@@ -2,7 +2,7 @@
 
 ## Main-branch update (2026-12-04; source changes prepared, not built or device-verified)
 
-- The default `display=shm` helper reports the native panel mode and votes its refresh rate on the Android surface. The optional `display=drm` backend selects the largest mode from a built-in DRM panel connector, queues up to three KMS buffers, copies matching-format scanout damage directly, and restores Samsung LTPO settings when the session ends.
+- The default `display=shm` helper reports the native panel mode and votes its refresh rate on the Android surface. The optional `display=drm` backend selects the largest mode from a built-in DRM panel connector, queues four KMS buffers (`DRM_BUFFERS = 4`), copies matching-format scanout damage directly, and restores Samsung LTPO settings when the session ends.
 - The guest receives the detected panel rate. Above 60 Hz, xnuhost adds `sheng-vsync-fixed=1`; the staged kernel reports one fixed interval to CoreAnimation. `DisplayLinks.inc` targets UIKit's in-process animation manager and leaves other processes' link rates alone. This still needs an S24 frame-rate capture.
 - The Metal Actions workflow selects the RT bridge and requires its `rt` marker in the release package. Turnip applies `turnip-gmem-mutable-swap.patch`, which fixes mutable-GMEM channel swaps and edge handling for linear attachments. RT defaults to GMEM/system-memory autotuning; `oneios-sysmem=1` forces system-memory rendering only for an A/B check.
 - The host KGSL edits adjust idle boost decay and release the vCPU boost when no GPU work is pending. The RT bridge has additional texture, format, barrier, and memory-accounting ports. These are source changes only until CI builds the artifact and the S24 is booted.
@@ -17,14 +17,14 @@ not black. Use what other ports on the iOSOnAnd tracker already solved.
 
 ## The fixes on this branch (2026-11-25; built and host-tested on the build laptop, not booted)
 
-Each is one switch in docs/switches.md, at its new behaviour by default (that file's rule); none has run on a phone.
+Each is one switch in docs/switches.md, at its new behaviour by default (that file's rule — except `astc` and `thermal-cap`, off by default in this fork); none has run on a phone.
 "Before" is the switch's other value.
 
 | Fix | Where | Switch (default; before) | Proof lines on the phone |
 |---|---|---|---|
 | **GPU memory: the pools' room.** metal2vulkan kept a 32 MiB free range in each pool and made a 64 MiB block whenever no block had it in one piece (backboardd: 440 MiB pooled, 264 MiB placed). Now 8 MiB | `userland/metal/KeepRoom.inc` (sets `METAL2VULKAN_KEEP_ROOM_MIB`, Droid-VM patch 0027) | `oneios-keep-room=8`; `0` | the `GM p A/BM u CM` rows: B nearer C; `oneios-mem: free` above the 1-36 MiB of the gpumem log; `oneios-perf: kernel_task` `VM_pageout_scan` and `VM_compressor` us per 30 s down; `oneios-wired` GPU blobs lower |
 | **Animation rate: UIKit's links.** The in-process animation manager (AnimationKit's in 24A446) asked 20..120, 30 preferred; its links now run at the display's rate. Ported from UniXNU-zizhan 42629e5 | `userland/metal/DisplayLinks.inc` | `oneios-dl-full=1`; `0` | iOS's log: `OneiOS display links: hooked (made M fps 1 range 1)` in SpringBoard, then `... SpringBoard in-process animation link at the panel's rate (asked 20..120, 30)` (or the `kept: CLASS asks ...` lines naming the class to match if not); xnuhost's `frame: 10 s` and `display: 10 s` frame counts during swipes |
-| **Animation rate: the panel's range.** Above 60 Hz, xnuhost passes `sheng-vsync-fixed=1`; the rebuilt kernel reports the panel's single rate rather than a 24..120 Hz range. `sheng-vsync-fixed=0` restores the variable range for comparison | `NativeLegacyDisplay.cpp` (`getRefreshAttributes`, kernel side) and `runtime/xnuhost/src/config.rs` | auto `sheng-vsync-fixed=1`; explicit `0` | at 120 Hz: `oneios-display: refresh range 120..120 Hz (fixed)` (once); the S24 Ultra animation result still needs a phone run |
+| **Animation rate: the panel's range.** Above 60 Hz, xnuhost passes `sheng-vsync-fixed=1`; the rebuilt kernel reports the panel's single rate rather than a variable range (60..120 Hz by default: `sheng-vsync-min` defaults to 60 in the staged kernel). `sheng-vsync-fixed=0` restores that variable range for comparison (an explicit `sheng-vsync-min` between 24 and the panel rate replaces the 60 floor) | `NativeLegacyDisplay.cpp` (`getRefreshAttributes`, kernel side) and `runtime/xnuhost/src/config.rs` | auto `sheng-vsync-fixed=1`; explicit `0` | at 120 Hz: `oneios-display: refresh range 120..120 Hz (fixed)` (once); the S24 Ultra animation result still needs a phone run |
 | **ASTC off by default in this fork** (`astc: false` in `config.rs`; on only with `astc=1`). `/product graphics-featureset-fallbacks` keeps APPLE2 and MTL2,2 (DeviceSupportsASTC): ASTC images go to the GPU, not ImageIO on the CPU (zizhan 46.9 -> 88.6 moving fps) | xnuhost `astc` -> `Machine::astc` (`runtime/loader/src/machine.rs`); the A56's table entry `astc=0` | `astc=1`; `0` | xnuhost: `gpu: astc=1: /product graphics-featureset-fallbacks keeps APPLE2 and MTL2,2 (DeviceSupportsASTC)`; icons, wallpapers and app-switcher cards drawn (a screenshot); where CoreUI lays ASTC data out through Metal, iOS's log has `native-metal: texture layouts are DroidVM's linear ones (block-compressed formats; format N first)` once a process |
 | **App snapshots not ATX.** With ASTC on, SplashBoard would compress each snapshot to ASTC on the CPU (blank switcher cards, the 10 s scene watchdog). JPEG or PNG instead, from ios-garnet | `userland/metal/SnapshotFormat.inc` (SpringBoard) | `oneios-snapshot-astc=0`; `1` | iOS's log: `OneiOS snapshots: JPEG or PNG, not ATX (hooked)`; no app killed by the scene-update watchdog when it leaves the screen |
 | **Camera: the compile deadline.** cameracaptured's compute pipelines failed `Compile(Budget(Time))` at 20 s; every client but backboardd now has 120 s | `userland/metal/m2v-compile-deadline.patch` (`Budget::standard`), `CompileDeadline.inc` | `oneios-compile-s=120` (legacy `624bab3` only; the RT bridge has its own 60 s deadline); `0` (20 s) | no `oneios-gpu-text: cameracaptured[N] problem compute pipeline ...: Compile(Budget(Time))` |
@@ -94,8 +94,7 @@ the DPU scanning out the render server's own surfaces. Ours, in three steps:
    allocate its framebuffer surfaces from that pool (IOSurface backing in the virtio GPU path) and the helper to hold a
    buffer until the guest's next swap retires it. Larger; only after 2 is measured.
 
-An experimental **DRM Takeover GPU copy** is separate from the Android layer path above. Set
-`display-drm-gpu-blit=1` in `xnuhost.conf` to try it on atomic KMS at native resolution. It imports the linear guest scanout and the
+An experimental **DRM Takeover GPU copy** is separate from the Android layer path above. On an S24 Ultra takeover session with `display=drm` it is on by default (`gpu-kgsl-ui-rb=1` + `display-drm-gpu-blit=1` injected by xnuhost); elsewhere set `display-drm-gpu-blit=1` in `xnuhost.conf` to try it on atomic KMS at native resolution. It imports the linear guest scanout and the
 existing KMS dumb buffer through DMA-BUF, transfers only dirty regions on a Qualcomm Vulkan queue, and waits for the
 GPU before allowing either the guest to reuse the source or KMS to display the destination. It doesn't change the
 panel mode, refresh rate, pixel layout, or dual-SSPP geometry. The transfer requires Vulkan DMA-BUF buffer import and
@@ -131,7 +130,7 @@ oneios-tool phone addon $H/addon/default.gpuaddon --cdhashes $H/addon/default.gp
 oneios-tool phone switch --version-code N                # then: phone log --save, phone pull-log DIR
 ```
 
-Current session config is `<stage>/config/xnuhost.conf` (there is no `overlay/userland/xnuhost.conf` in the repo): nothing to add for the defaults (not every fix is on by default in this fork — `astc` and `thermal-cap` are off; since the merge into main 2026-11-25 `oneios-m2v-shader-fix` too). The
+Current session config is `<stage>/config/xnuhost.conf` (there is no `overlay/userland/xnuhost.conf` in the repo): nothing to add for the defaults (not every fix is on by default in this fork — `astc` and `thermal-cap` are off; `oneios-m2v-shader-fix` is on by default since the 2026-11-25 merge into main). The
 first boot runs them all with `display-post=apart` and `display-present=ahb`; a second boot with
 `display-present=window` is the display helper's comparison (its share of a core, copy time, frames per 10 s), a third
 with `display-post=serial` the frame-pacing one. The first boot after this add-on recompiles every Turnip driver
@@ -141,7 +140,7 @@ them all): `astc=0` (and then `oneios-snapshot-astc` does nothing), `display-pre
 only the words wanted. The Turnip split and the reflection fix have no switch (a hang and a crash fix).
 
 **S24 Ultra row defaults today:** no `hz=` (effective 120 via the panel fallback; `display-hz=60` opts out),
-`gpu-anim-hold-ms=1200`, and `thermal-cap-uclamp-max=448` + `thermal-cap-dwell-ms=120000` present but inert
+`gpu-anim-hold-ms=1200`, and `thermal-cap-uclamp-max=640` + `thermal-cap-dwell-ms=30000` present but inert
 until `thermal-cap=1` (the global default is off).
 
 The lines that prove each fix are in the table above; the first ones to look for: `versions: ... 8ded46c ...`,
@@ -245,23 +244,21 @@ From our own logs and code:
   the camera list at the device's creation); no later line lists `camera#0`, also while the Camera app was open
   (+280-400 s). `ONEIOS CAMERA: user client opened by cameracaptured` (108506, 108746, 108838) is a device creation
   (`cameras_there()`), not a stream start. So the graph never called the stream's Start (`OneiOSCaptureDevice.c`
-  `stream_start` -> `worker`, about lines 1249-1345): the preview is black before frame delivery. cameracaptured ran at
+  `stream_start` -> `worker`, line 2308): the preview is black before frame delivery. cameracaptured ran at
   143-158% CPU meanwhile. That boot has no iOS log (`phone pull-log` was not run), so its plug-in lines are missing.
 - **The Metal plug-in failed CMCapture's compute pipelines on time.** The heap fix works (`problem heap options
   0x600... made without them`, no `heap refused`), but with the app open: `oneios-gpu-text: cameracaptured[62] problem
   compute pipeline ...: Compile(Budget(Time))` five times and more (function constants `kMotionThreshold`,
   `kDirection_float`, `kIIRUpdateCoefficient`: temporal noise reduction or stabilisation kernels, which can be in the
   preview graph: a guess). `Budget(Time)` is metal2vulkan's 20 s per compile
-  (`external/metal2vulkan/crates/metal2vulkan-air/src/budget/mod.rs` `STANDARD_DEADLINE`, through `pipeline/options.rs`
-  and `sources.rs`). Guess, not checked: the 20 s also counts the time a compile waits for a turn
+  (`Budget::standard()`; the rt bridge raises the wall clock to 60 s per translation — `COMPILE_DEADLINE` in `userland/metal/rt/bridge/src/abi/shader.rs`). Guess, not checked: the 20 s also counts the time a compile waits for a turn
   (`pipeline/budget.rs`).
 - **The boot of 2026-11-23 13:45 (its iOS log, `~/handoff-2026-11-23b/session-logs/boot-jobs/ioslog.txt`)** still has
   `Fig assert: "function" ... function is nil (FigMetalContext.m:565)` four times with no `missing NBLibrary` line
   (so not the selector fixed then), `binary archive refused: InvalidFile` 19 times, `Failed to prewarm PTRenderPipeline
   (-1)`. Those are Portrait and SDOF, not the preview.
 - **What could still keep it black after main's fixes (guesses from the code, ranked):** (1) the graph never reaches
-  Start (failed pipelines make a node fail to prepare); (2) `stream_set_property` (`OneiOSCaptureDevice.c` about
-  1092-1131) takes the handler only from `VideoOutputHandlers`' `PixelBufferHandler` and the outputs only as
+  Start (failed pipelines make a node fail to prepare); (2) `stream_set_property` (`OneiOSCaptureDevice.c` line 1774) takes the handler only from `VideoOutputHandlers`' `PixelBufferHandler` and the outputs only as
   `PrimaryScaler`, `SecondaryScaler`, `StillImage`: iOS 16's names, never seen on iOS 27; (3) the pool key `BufferPool`;
   (4) frames carry only PortType metadata; (5) the time base of `f->time` against `mach_absolute_time` (not checked in
   `drivers/camera`); (6) `all_streams[]` is overwritten at each of the about eight device creations a boot.
@@ -301,8 +298,7 @@ GPU driver and DPU scanout, and measures "moving fps" of a synthetic swipe, not 
 - **ASTC on** (`73df2a4`, `e3be892`, `bf7d7f2`, `636bf6f`): MobileGestalt answers DeviceSupportsASTC true in
   SpringBoard and backboardd, so CA uploads ASTC images to the GPU instead of decoding them in ImageIO; NativeMetal's
   frontend got `NBBlockTextureLayout` (compressed, mip and array textures, copied with bounds checks). Their result:
-  moving fps 46.9 -> 88.6. **Ours:** forced off in `runtime/loader/src/machine.rs` `set_featuresets` (APPLE2 and MTL2,2
-  dropped: SplashBoard's snapshots in AGX's ASTC layout). To do: port `NBBlockTextureLayout` into our staged
+  moving fps 46.9 -> 88.6. **Ours:** dropped in `runtime/loader/src/machine.rs` `set_featuresets` whenever `astc` is off (APPLE2 and MTL2,2 dropped then: SplashBoard's snapshots in AGX's ASTC layout). To do: port `NBBlockTextureLayout` into our staged
   `NativeBridgeMetalFrontend.mm` (a patch in userland/metal), keep APPLE2 and MTL2,2 behind a loader switch.
 - **Swap-fence snapshot and the zero-copy panel pool** (`49dee66`, their XNU patch `0039-zizhan-swap-fence-snapshot`,
   `drivers/PongAdreno/ZizhanZcFence.h`, `PongAdrenoScanout.cpp zcFlip`, `drivers/PongPower/ZizhanPanelPool.h`): the
