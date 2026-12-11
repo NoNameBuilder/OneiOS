@@ -2,16 +2,20 @@
 
 > **Historical (2026-11-10).** This is the original plan. The approach (XNU as a process, xnuhost) stands, but the
 > milestone order changed: the M0 probe phase was dropped and everything was built at once. For the current design
-> read [architecture.md](architecture.md), for the current state the README's Status, for the steps
+> read [architecture.md](architecture.md), for the current state the README's "What works", for the steps
 > [building.md](building.md).
 
-Date: 2026-11-10. Research only: nothing here has been run on the phone.
+Date: 2026-11-10. Research only at writing (2026-11-10): nothing here had been run on the phone then;
+since booted to the Home Screen (README "What works", tracker-synced 2026-12-08).
 
-Scope (set by the owner): one phone, the Galaxy S24 Ultra (SM8650, Adreno 750, One UI, Android 17,
+Scope (set by the owner at writing): one phone, the Galaxy S24 Ultra (SM8650, Adreno 750, One UI, Android 17,
 locked bootloader, KernelSU 3.3.0 loaded late, SELinux enforcing). Target guest: iOS 27.0.1 userland of
 iPhone18,2. Main track: iOS 27 as a OneOS/OneLineage-style guest on the running One UI kernel. The
 Gunyah VM is a side note (section 8). The OnePlus phones and the native reboot-switch are dropped
-(section 9).
+(section 9). (Today the tree carries a 15-row host table — S22…S26 families, A55/A56, Mi A3 —
+in `host_device.rs`, and an iOS 16.5 profile alongside iOS 27; file paths named below are as of
+2026-11-10 and most have since moved: `android/vphone-native` → `runtime/xnuhost`, probe scripts →
+`oneios-tool`, stage dir → `/data/local/tmp/oneios`.)
 
 Marks: **[F]** fact from a source (link or path given). **[I]** inference of this plan, not demonstrated
 anywhere. **[U]** unknown until measured on the phone.
