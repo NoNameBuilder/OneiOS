@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 //
 // OneiOS: UIKit's in-process animations at the panel's rate. Appended to the Metal plug-in's NativeAdrenoMetalPlugin.mm
-// by userland/metal/build.sh (stage), as DisplayWide.inc is: the plug-in is the OneiOS code that every process with a
+// by the Rust metal builder (build_metal.rs PLUGIN_INCLUDES, reached directly or via the build.sh stage launcher), as
+// DisplayWide.inc is: the plug-in is the OneiOS code that every process with a
 // Metal device loads (SpringBoard, Safari, WebKit's GPU process, the posters, backboardd: oneios-gpu-text lines of the
 // 2026-11-24 gpumem session).
 //

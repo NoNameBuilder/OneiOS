@@ -23,7 +23,9 @@
 #   lint      cargo fmt --all --check and cargo clippy --workspace --all-targets --locked --keep-going -D warnings, on the host
 #   lint-android with the NDK: cargo clippy --workspace --all-targets --locked --target aarch64-linux-android
 #             -- -D warnings
-#   display-link-policy  CXX syntax-only compile of runtime/xnuhost/src/display_link_policy.cpp
+#   display-link-policy  CXX -fsyntax-only compile (static asserts, no link or run) of
+#             userland/metal/tests/display_links_policy.cpp: the DisplayLinks.inc policy predicates only
+#             (ONEIOS_DISPLAY_LINKS_POLICY_ONLY), not the live hooks; local lane only, not run by CI
 #   boot      only with QEMU=1 (skipped by default, CLAUDE.md 2026-11-24): runtime/xnuhost/check-arm64.sh smoke check: the vCPU machinery alone, then the static Android xnuhost
 #             booting the Rust test kernel five times under qemu-aarch64 on
 #             an x86_64 PC, as it is on an arm64 host (the container on a Mac: check only, with the Mac's binaries)
@@ -57,6 +59,7 @@
 # CAP_SETFCAP; the binderfs mount in that namespace needs nothing more (there is no seccomp filter). The kernel-build
 # container instead carries no cap flags and mounts $KOUT:/k. Nothing else of the Mac is mounted in the suite container.
 # Env: IMAGE (oneios-hosttests:4, built from the Containerfile below when missing), NDK (the SDK's ndk/28.2.13676358),
+#      CXX (the C++ compiler for display-link-policy; default c++),
 #      JOBS (the container's CPUs; default: the Mac's CPUs), MEMORY (the container's, 8G), CARGO_TARGET_DIR
 #      (default runtime/target/host-tests; the Mac android build and the suite container each override it), KERNEL
 #      (another kernel file for the container).

@@ -536,7 +536,7 @@ checks still run there.
 | `lint` | `cargo fmt --all --check` and `cargo clippy --workspace --all-targets --locked -- -D warnings` |
 | `lint-android` | only with the NDK: `cargo clippy --workspace --all-targets --locked --target aarch64-linux-android -- -D warnings` |
 | `thermal-cap` | the thermal cap policy tests |
-| `display-link-policy` | the display link policy tests |
+| `display-link-policy` | a CXX `-fsyntax-only` compile (static asserts, no link or run; CXX defaults to `c++`) of `userland/metal/tests/display_links_policy.cpp`: the `DisplayLinks.inc` policy predicates only, not the live hooks. Local `host-tests.sh` lane; CI does not run it |
 | `boot` | only with `QEMU=1` (skipped by default since 2026-11-24: the phone is the test, CLAUDE.md): `env -u QEMU runtime/xnuhost/check-arm64.sh smoke check` (when the NDK is there; `QEMU` there is a qemu binary and is used only when executable, so `QEMU=1` never reaches it as one): the vCPU machinery alone, then the static Android xnuhost booting the Rust test kernel three times, under qemu-aarch64 on an x86_64 PC, as it is on an arm64 host |
 | `port` | `sh scripts/port/test-verify-host.sh` (the read-only phone preflight against stand-in phones) |
 | `net-script` | `sh runtime/bridges/net/test-oneios-net.sh`: the tap's net script against stand-in `ip`/`iptables` (up/follow/down; deletes name our selectors) |
