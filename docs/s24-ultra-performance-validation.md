@@ -15,7 +15,7 @@ GPU clock settings, locked RAM, or thermal/return safeguards. Host tests are not
   requested and actual sensor rate and guest delivery rather than assuming the received rate matches the configured rate.
   Set `s24-motion-coalesce=0` in the session configuration to restore per-event delivery without turning sensors off.
 
-## Latest SM-S928U log and current main (2026-12-09)
+## SM-S928U log and main as of 2026-12-09 (dated snapshot)
 
 The [SM-S928U issue #172 bundle](https://github.com/akshaynexus/OneiOS/issues/172) was captured on OneOS 0.5.146 and
 runtime 0.1.68, before the current main fixes:
@@ -29,7 +29,7 @@ runtime 0.1.68, before the current main fixes:
   is not proof of 120 rendered or presented frames/s. The same capture reported 716% of 8 host CPU cores busy,
   `xnuhost` at 326%, SoC 94.6 C, case 50.9 C, battery 43.0 C, while charging. GPU policy was `hold` and every
   counted render frame ran at the top level, so this capture does not support raising Adreno clocks further.
-- Current main includes the runtime work from [PR #173](https://github.com/akshaynexus/OneiOS/pull/173): less repeated
+- Main as of 2026-12-09 includes the runtime work from [PR #173](https://github.com/akshaynexus/OneiOS/pull/173): less repeated
   display, audio and DRM handoff work; bounded mild-pressure reclaim; and coalesced continuous motion delivery on
   SM-S928B/U. The PR's host checks and synthetic display comparison passed, but there is no post-change phone
   temperature or frame-rate measurement yet. Treat the fixes as built-source changes until the updated runtime is
@@ -130,7 +130,7 @@ to One UI alongside frame pacing. Both changes reduce host work per operation, n
 ## Medium-use acceptance target: SoC, not case
 
 Target 30–40 °C on the **SoC** sensor during medium use, at native 1440x3120 on the 120 Hz DRM
-path, with at least 100 presented frames per second during active scrolling after warm-up. This is
+path (a test condition; the S24 Ultra default display remains SHM), with at least 100 presented frames per second during active scrolling after warm-up. This is
 a validation goal, not a throttle point, a forecast, or a reason to change the thermal safeguards.
 The earlier SM-S928B capture reached a sampled 97.3 °C SoC and 53.2 °C case, and peaked at 101.8
 presented FPS in a roughly 10-second window. It does not establish sustained FPS. The owner's 33 °C
