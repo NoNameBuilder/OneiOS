@@ -1,4 +1,4 @@
-# Shell and Rust build timings
+# Shell and Rust build timings (2026-12-04, PR #118 — historical)
 
 Measured for [PR #118](https://github.com/akshaynexus/OneiOS/pull/118) on 2026-12-04 on the Linux build
 laptop (Core i9-12900H, Btrfs, 20 logical CPUs). Times are elapsed seconds from Bash `time` and include
@@ -22,7 +22,8 @@ comment was updated for the Rust command.
 The runtime runs each used the same eight logical CPUs (`0,2,4,6,8,10,12,13`), NDK 28.2.13676358,
 Rust 1.100.0, and virglrenderer `7e17c8e814e963912fc1e4e737137a31b5efa027`. Both built the
 drm2kgsl renderer, Android helpers, display DEX and Gunyah runner. All four stages had the same 19
-paths. Each passed the API 30 ELF check for six dynamic and eleven static binaries. The cold build
+paths. Each passed the API 30 ELF check for six dynamic and eleven static binaries (at the bench
+commits; HEAD stages 22 paths — 7 dynamic and 13 static binaries). The cold build
 comparison is one pair across different commits and includes changes to the build scheduling. In that
 pair, Rust used 91.296 user CPU seconds against 83.004 for the shell path while taking less wall time.
 
@@ -34,7 +35,8 @@ outside the timings. No runtime was booted. Local measurement logs are `logs/rew
 ## Reproduce
 
 Start from the repository root on the build laptop with the prerequisites in [Building OneiOS](building.md).
-Use a built version of the Rust CLI and pin it for both image paths. The measured binary's SHA-256 was
+Use a built version of the Rust CLI and pin it for both image paths (build it at `c51bf439` for exact
+reproduction; copying a HEAD-built binary does not reproduce the measured one). The measured binary's SHA-256 was
 `80ae3a8c0bfec8789b582448b18d118d014da8b55ae1c0aba468e2c1156ac87e`, and the kernel
 collection's SHA-256 was `ba16d37ed3e537fea3c5f98da8420a3c72874cba1931f8285210efb09fe10627`.
 Use the existing [background job runner](../scripts/bg.sh) for the timed commands and retain its log and exit result.
@@ -62,7 +64,8 @@ unset COREFP_SRC ONEIOS_CAMERA_PLUGIN
 `5dba3648`, because `runtime/build.sh` in `b6a1ddf8` already invokes the Rust CLI.
 
 Run the image pair twice, first shell then Rust, then Rust followed by shell. Use a new value of
-`round` for the second pair. The shell command uses apfs-fuse to read the local OS image.
+`round` for the second pair. The retired shell script used apfs-fuse to read the local OS image
+(the Rust image build reads volumes with its own APFS reader).
 
 ```sh
 round=1
