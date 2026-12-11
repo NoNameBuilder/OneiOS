@@ -59,7 +59,7 @@ kernel. Read first: [README.md](README.md) (status), [docs/architecture.md](docs
 > **Owner approval before disabling capabilities or downgrading backends (2026-11-29).** Never disable a working
 > capability flag (`supportsExtendedXR10Formats`, etc.) or revert a release backend (`metal2vulkan-rt` -> legacy
 > `624bab3`) as a stopgap without asking the owner first. `scripts/release/release.sh` defaults to `metal2vulkan-rt` and
-> refuses publishing legacy `624bab3` without `ONEIOS_ALLOW_LEGACY_METAL=1`.
+> refuses publishing legacy `624bab3` (when the metal-dir marker reads `624bab3`) without `ONEIOS_ALLOW_LEGACY_METAL=1`; a prebuilt `--metal-dir` without the marker reads `unknown` and is not refused.
 
 > **Always include a changelog with commit/PR links on updates (2026-11-29).** Every release, GitHub release note,
 > tracker update, and user-facing update summary must include a clear categorized changelog of what changed, with
@@ -116,7 +116,7 @@ not; mark guesses as guesses.
 
 | You changed | Update |
 |---|---|
-| How far the boot gets | `README.md` "Status", `kernel/patches/oneios-hosted/README.md` "How far it boots" |
+| How far the boot gets | `README.md` "What works", `kernel/patches/oneios-hosted/README.md` "How far it boots" |
 | A build or run step, a script's options, an output path | `docs/building.md` (and the script's header comment) |
 | How the parts fit together | `docs/architecture.md` |
 | xnuhost, the loader (`runtime/loader`, the device tree), `hostcall.h` | `docs/booter.md` |
@@ -129,7 +129,7 @@ not; mark guesses as guesses.
 | The GPU path | `docs/gpu.md` |
 | The display helper | `runtime/display/README.md` |
 | The runtime package, releases, CI, the `app/` submodule | `docs/releases.md` (and `oneos/interface.md` for the fork's ABI) |
-| `oneios-tool` (any command) | `tools/oneios-tool/README.md`, `docs/building.md` section 10 (phone and cycle: sections 6 and 7) |
+| `oneios-tool` (any command) | `tools/oneios-tool/README.md`, `docs/building.md` section 10 (phone and test cycle: section 6) |
 | A reference repo or pin | `docs/references.md`, `scripts/setup/get-references.sh` |
 
 ## The build host and long jobs
@@ -148,13 +148,13 @@ not; mark guesses as guesses.
   `build image`, and `build package` (`docs/building.md`, `kernel/prelink/README.md`). `scripts/bg.sh NAME CMD` runs a
   job in tmux if it must outlive the session.
 - Never end your turn while one of your builds, copies or boots runs: wait for its notice, read the result, commit.
-- **Disk:** check `df -h /System/Volumes/Data` before a kernel build or a copy. Do not keep copies of `data.img` (a
+- **Disk:** check `df -h .` (the Linux build laptop's checkout filesystem; formerly the macOS `/System/Volumes/Data`) before a kernel build or a copy. Do not keep copies of `data.img` (a
   32 GiB sparse file): read iOS's log with `phone pull-log`. Remove a worktree and its branch once it is merged.
 - **Clean out old builds and logs regularly (owner's rule, 2026-12-06).** At the end of a work block, and before a
   kernel build when less than 100 GiB is free, run `./clean.sh` (a dry run), then `./clean.sh --yes kernel tests
   release logs worktrees` (`build` only when no other agent builds or tests). Also remove what `clean.sh` does not
   know: the dated per-boot folders and logs in `out/` (`out/bootN-*`, `out/*-YYYYMMDD*`) once their findings are in
-  the docs, a superseded `out/kernel-hosted-*` or Metal tree, and worktrees under `~/.t3/worktrees/OneiOS` whose
+  the docs, a superseded Metal tree (a superseded `out/kernel-hosted-*` is already matched by `clean.sh`'s `kernel*` glob), and worktrees under `~/.t3/worktrees/OneiOS` whose
   branch is pushed and unused for 2 days. Keep what the phone runs now and the one you can stage back (`phone sums`),
   the latest boot's logs, `out/dsc-*`, `out/dsc-index`, `inputs/` and `secrets/`. Archive uncommitted work
   (`git diff`, the untracked files) to `out/worktree-archive-DATE/` before removing a worktree that has any.
