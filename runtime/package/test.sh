@@ -1,5 +1,6 @@
 #!/bin/bash
-# Host tests of `oneios-tool build package`: the package it makes, and what it must refuse. Needs the NDK.
+# Host tests of `oneios-tool build package`: the package it makes, and what it must refuse. Needs the NDK, cargo/rustc
+# (to build the tool), git and zstd.
 #   runtime/package/test.sh
 set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
@@ -11,13 +12,16 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 pass=0
 if command -v sha256sum >/dev/null; then SHA256=(sha256sum); else SHA256=(shasum -a 256); fi
 ok() { pass=$((pass + 1)); echo "ok $pass: $*"; }
-# The NDK, found as oneios-tool build package finds it (runtime/ndk-cc links the faulty library of the refusals with its clang).
+# The NDK (NDK, then ANDROID_NDK_ROOT, then ANDROID_SDK_ROOT's pinned ndk/28.2.13676358, else the SDK default's;
+# `build package` checks ANDROID_NDK_ROOT first. runtime/ndk-cc links the faulty library of the refusals with its
+# clang, found via NDK/ANDROID_NDK_ROOT/ANDROID_NDK_HOME).
 if [ "$(uname -s)" = Darwin ]; then SDK_DEFAULT=$HOME/Library/Android/sdk; else SDK_DEFAULT=$HOME/Android/Sdk; fi
 export NDK=${NDK:-${ANDROID_NDK_ROOT:-${ANDROID_SDK_ROOT:-$SDK_DEFAULT}/ndk/28.2.13676358}}
 [ -d "$HOME/.cargo/bin" ] && PATH=$HOME/.cargo/bin:$PATH
 
-# oneios-tool build runtime refuses a stage without external/virglrenderer; a tree without that checkout (a fresh worktree) tests
-# the package with the 2D-only xnuhost, on purpose. CI's release job fetches the checkout and checks it is there.
+# `oneios-tool build runtime` (All only) refuses a stage without external/virglrenderer (VIRGL overrides the dir);
+# a tree without that checkout (a fresh worktree) sets XNUHOST_2D_ONLY=1 and tests the package with the 2D-only
+# xnuhost, on purpose. CI's release job fetches the checkout and checks it is there.
 [ -f "$ROOT/external/virglrenderer/src/drm/drm2kgsl/drm2kgsl_renderer.c" ] || export XNUHOST_2D_ONLY=1
 . "$ROOT/scripts/lib/oneios-tool.sh"
 oneios_tool "$ROOT"
@@ -47,7 +51,8 @@ manifest_check() {
     if [ -x "$T/x/$path" ]; then want=0755; else want=0644; fi
     [ "$mode" = "$want" ] || { echo "mode $mode, not $want: $path"; return 1; }
   done < <("${J[@]}" lines "$M" files path size sha256 mode)
-  # the phone checks the OneOS fork's Hardware checks screen runs (oneios-tool build runtime stages them)
+  # every staged tool is 0755 in the manifest (the Hardware checks screen runs gpuctl/bridgectl/brightctl/
+  # displayctl/camctl of these; oneios-tool build runtime stages them all)
   for tool in xnuhost gpuctl bridgectl wifictl brightctl batteryctl thermalctl sensorctl simctl cellctl displayctl camctl oneios-camera oneios-audio oneios-display oneios-encoder encctl oneios-drm-blit oneios-net.sh; do
     [ "$("${J[@]}" get "$M" "files[path=bin/$tool].mode")" = 0755 ] || { echo "bin/$tool is not 0755"; return 1; }
   done
@@ -72,7 +77,7 @@ grep -q '"path": "lib/profiles/ios-27.0.1-iPhone18-2.toml"' "$T/x/runtime.json" 
 # the Galaxy A56's iOS 16.5 profile (docs/a56.md): the OneOS fork's Make iOS image sends it on an A56
 cmp -s "$T/x/lib/profiles/ios-16.5-a56.toml" "$ROOT/profiles/ios-16.5-a56.toml" || fail "lib/profiles/ has no A56 profile"
 ok "lib/profiles/: the IPSW profiles for the phone's fetch"
-# The switch catalog (oneios-tool build package step 1d): there, in runtime.json, version 1, and read back by `switches --runtime`
+# The switch catalog: there, in runtime.json, version 1, and read back by `switches --runtime`
 # (what the OneOS app runs on the phone) as this tree's catalog.
 grep -q '"path": "lib/switches.json"' "$T/x/runtime.json" || fail "lib/switches.json is not in runtime.json"
 [ "$("${J[@]}" get "$T/x/lib/switches.json" version)" = 1 ] || fail "lib/switches.json is not a catalog of version 1"
@@ -201,7 +206,8 @@ ok "two kernels: kernel/24B156/ beside kernel/, runtime.json \"kernels\" lists b
 
 # 5. The guest's plug-ins (METAL_DIR, CAMERA_DIR: lib/guest/): made-up signed Mach-Os (`debug fixture`), taken and named
 # in runtime.json; Apple's code or an executable there refused. lib/guest/NOTICE takes licence texts from
-# METAL_LICENSES_DIR (default external/); CI supplies the pinned licence files from the Metal build job.
+# METAL_LICENSES_DIR (default external/); skipped when either licence file is absent (CI's pinned-references step
+# fetches only virglrenderer and XnuPrelink, so this section is skipped there).
 guest_dir() { # DIR TARGET: userland/metal/build.sh's output folder, and DIR/camera as userland/camera/build.sh's
   local d=$1 b=$1/NativeAdrenoMetal.bundle p t
   mkdir -p "$b" "$d/camera"
@@ -295,9 +301,10 @@ else
   echo "not run: the guest plug-ins (no external/metal2vulkan or external/mesa-droidvm: scripts/setup/get-references.sh)"
 fi
 
-# 6. The Galaxy A56's GPU plug-ins (METAL_AMD_DIR, step 3c) beside the Adreno one: made-up signed Mach-Os in
-# userland/metal-amd's layout, their records made by oneios-tool build package (ios bundle-record), runtime.json "metal_a56", and
-# lib/guest/NOTICE with Mesa's, Jesvi-iOS's, iOSPlus10's and libdrm's notices. Needs external/Jesvi-iOS too.
+# 6. The Galaxy A56's GPU plug-ins (METAL_AMD_DIR) beside the Adreno one: made-up signed Mach-Os in
+# userland/metal-amd's layout, their records made by build package's bundle_record library call, runtime.json
+# "metal_a56", and lib/guest/NOTICE with Mesa's and Jesvi-iOS's licence texts, iOSPlus10 named as a source (no
+# licence text appended) and libdrm's notice. Needs external/Jesvi-iOS too (and the two licence files above).
 a56_dir() { # DIR TARGET-OF-METAL TARGET-OF-GL: userland/metal-amd's output folder
   local d=$1 m=$1/OneiOSRadeonMetal.bundle g=$1/gl/OneiOSRadeonGL.bundle
   mkdir -p "$m" "$g" "$d/libdrm-2.4.133/amdgpu"
